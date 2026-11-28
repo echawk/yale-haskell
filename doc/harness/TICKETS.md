@@ -43,7 +43,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-0.3 | `scripts/check.sh` | YHS-0.1, YHS-0.2 | todo | CI must call this script. |
 | YHS-0.4 | Ratchet counters | YHS-0.3 | todo | Mallet on mumble macros is **verify**. |
 | YHS-0.5 | Submodule in setup docs and tests | YHS-0.3 | todo | Tests skip with a message when the submodule is absent. |
-| YHS-0.6 | Stale facts | — | todo | Can start immediately; long run (extensions.py). |
+| YHS-0.6 | Stale facts | — | in-progress | Branch `ticket/YHS-0.6-stale-facts`; long run (extensions.py). |
 | YHS-0.7 | ECL and ABCL baselines | — | todo | Long runs; ECL is slow. Counts are used at every gate. |
 | YHS-0.8 | Conformance baselines | YHS-0.6 | todo | Creates `doc/harness/baselines.md`. |
 | YHS-0.9 | Hermetic build check | — | todo | Owns the "verify" on the 12.6 s build. |
