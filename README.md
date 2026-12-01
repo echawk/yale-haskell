@@ -130,17 +130,20 @@ place of GHC and cabal (and from Common Lisp); Hackage packages are in
 
 ## What to expect
 
-Measured on an Apple M4 with SBCL 2.6.9 and GHC 9.14.1, 2026-10-31.
+Performance and size figures below were measured on an Apple M4 with SBCL
+2.6.9 and GHC 9.14.1 on 2026-10-31. Conformance and package counts carry
+their own dates.
 
 **Language.**  Haskell 98 and 2010, and GHC2021/GHC2024 with most of
-GHC's extensions (101 of 104 extension probes;
+GHC's extensions (139 of 140 extension probes on 2026-11-27;
 doc/plans/GHC-EXTENSIONS.md).  Not there: quasi-quotes and parts of
 Template Haskell, unboxed types (`Int#` is `Int`), and a 64-bit `Int`:
 `Int` is SBCL's 63-bit fixnum.
 
 **Libraries.**  base, containers, text, bytestring, mtl, transformers,
 stm, parsec, time, process, directory, QuickCheck and the other common
-boot-style libraries are built in; about 80 Hackage packages (aeson,
+boot-style libraries are built in; about 160 Hackage packages as of
+2026-11-02 (aeson,
 vector, optparse-applicative, megaparsec, prettyprinter ..., the
 dependencies of Agda) build from source with MicroCabal.
 

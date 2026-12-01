@@ -11,6 +11,10 @@ nofib suites (`tools/conformance/nofib.py`, with `--suite real
 
 ## Summary
 
+Re-run on 2026-11-27 with a scratch unit cache: 139 of 140 probes pass.
+The only failure is GHCIntWraps, Yale Haskell's documented 63-bit `Int`
+exception. The table below records the earlier 2026-10-15 round.
+
 | measure | before this round | now |
 |---|---|---|
 | extension and library probes | 28 of 28 (only what was implemented) | 101 of 104 (2026-10-15; 83 of 87 before the last 17 probes) (59 probes added for GHC2021, the common non-2021 extensions, modern libraries, and what cubicaltt, LambdaPi, Mini-TT and husk-scheme needed) |
