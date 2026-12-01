@@ -1,6 +1,6 @@
 # YHS-0.9 — Hermetic build check
 
-- **Status:** review
+- **Status:** blocked
 - **Branch:** `ticket/YHS-0.9-hermetic-build-check`
 - **Builder:** Codex
 - **Date:** 2026-12-01
@@ -30,12 +30,28 @@ make clean
 find build/sbcl/asdf-cache -name '*.fasl' | wc -l
 make clean
 test ! -e build/sbcl/asdf-cache
+
+# Post-build suites, with a scratch unit cache.
+YALE_HASKELL_CACHE_DIR=/private/tmp/yhs09-unit-cache /usr/bin/time -p make test
+YALE_HASKELL_CACHE_DIR=/private/tmp/yhs09-unit-cache tests/run-tests -v -j 1 \
+  tests/haskell98/ffi/byte-array-arg.hs \
+  tests/haskell98/language/derived-read-large-record.hs \
+  tests/haskell98/language/lowercase-pragmas.hs
+YALE_HASKELL_CACHE_DIR=/private/tmp/yhs09-unit-cache make haskell-1.2
+YALE_HASKELL_CACHE_DIR=/private/tmp/yhs09-unit-cache /usr/bin/time -p \
+  tests/run-tests tests/haskell-1.2
 ```
 
 The pre-change scratch-cache build succeeded in **14.65 s real**. The post-change build succeeded and produced **195 FASLs** in the local cache. The final `make clean` check printed `ASDF cache removed by make clean`. An initial no-override pre-change build failed because it could not create the host cache directory, confirming that builds depended on an external write location.
 
 ## Environment notes
-SBCL 2.6.10 on Apple arm64. The pinned `ocicl/` directory was copied from the main checkout into this isolated worktree. YHS-0.7 ECL/ABCL suites ran concurrently during the final clean build; measured wall time is contention-affected. The final build used no ASDF environment override and created no cache outside the worktree. `make test` and the Haskell 1.2 suite were not run; this ticket changes only image-build cache placement, and `make` itself passed.
+SBCL 2.6.10 on Apple arm64. The pinned `ocicl/` directory was copied from the main checkout into this isolated worktree. YHS-0.7 ECL/ABCL suites ran concurrently during the final clean build; measured wall time is contention-affected. The final build used no ASDF environment override and created no cache outside the worktree. Unit caches for the suites were isolated at `/private/tmp/yhs09-unit-cache`; no host suite was running during the last full Haskell 98 retry.
+
+Validation results:
+- `make test` first reported **922 passed, 3 failed** after 2087.40 s real while host suites were running. The failures were 120 s timeouts for `byte-array-arg.hs`, `derived-read-large-record.hs` and `lowercase-pragmas.hs`.
+- Re-running those three cases together with `-j 1` passed: **7 passed, 0 failed** in 59.11 s, including four CLI probes. An isolated retry of `derived-read-large-record.hs` also passed: **5 passed, 0 failed** in 99.74 s, including four CLI probes. An isolated FFI retry passed **5/5**.
+- The Haskell 1.2 build succeeded; its suite reported **20 passed, 0 failed** in 7.16 s.
+- A quiet full `make test` retry (no ECL/ABCL suite active) reported **940 passed, 1 failed** in 655.21 s. Its only failure was the 120 s timeout for `derived-read-large-record.hs`, despite the focused retries passing. This remains the full-suite result for review.
 
 ## Deviations from the roadmap
 None. The baseline was taken with a fresh scratch ASDF cache because the default host cache was unwritable in this environment; the post-change acceptance measurement used the normal ASDF environment after `make clean`.
@@ -44,6 +60,7 @@ None. The baseline was taken with a fresh scratch ASDF cache because the default
 No north-star hooks are affected. ASDF FASLs remain outside compiler-unit cache semantics and are removed by `make clean`.
 
 ## Known gaps / follow-ups
+- The full Haskell 98 suite still times out on `derived-read-large-record.hs` although the isolated test passes. The build-cache change is not implicated by the focused result; the full suite remains non-green and needs review.
 - The measured 185.60 s cold build was under concurrent host-suite load; a quiet-machine timing can be taken later for comparison.
 
 ## Questions for the reviewer
