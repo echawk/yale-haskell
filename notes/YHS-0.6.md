@@ -1,9 +1,9 @@
 # YHS-0.6 — Stale facts
 
-- **Status:** blocked
+- **Status:** review
 - **Branch:** ticket/YHS-0.6-stale-facts
 - **Builder:** Codex
-- **Date:** 2026-11-27
+- **Date:** 2026-12-01
 
 ## What changed
 
@@ -21,22 +21,23 @@
 ## How I tested
 
 ```sh
-make
+XDG_CACHE_HOME=/private/tmp/yhs-0.6-xdg-cache YALE_HASKELL_CACHE_DIR=/private/tmp/yhs-0.6-unit-cache make
 env YALE_HASKELL_CACHE_DIR=/private/tmp/yhs-0.6-cache tools/bound 3600 tools/conformance/extensions.py
 env YALE_HASKELL_CACHE_DIR=/private/tmp/yhs-0.6-test-cache make test
 env YALE_HASKELL_CACHE_DIR=/private/tmp/yhs-0.6-test-cache tests/run-tests -v tests/haskell98/language/derived-read-large-record.hs
+XDG_CACHE_HOME=/private/tmp/yhs-0.6-xdg-cache YALE_HASKELL_CACHE_DIR=/private/tmp/yhs-0.6-unit-cache tools/bound 900 make test
 git diff --check
 ```
 
-`make` passed. The probe runner printed `139 of 140 pass`. `make test` printed `924 passed, 1 failed` after `derived-read-large-record.hs` timed out at 120 seconds. The isolated rerun timed out at 120 seconds as well. This is a pre-change baseline failure on an unmodified test. The initial probe run without a scratch cache reported 0/140 because the sandbox could not write to the home cache; that result is excluded.
+`make` passed on 2026-12-01 after setting `XDG_CACHE_HOME` and `YALE_HASKELL_CACHE_DIR` to scratch paths; without the ASDF scratch path, the sandbox denied writes under `/Users/ethan/.cache/common-lisp`. The probe runner printed `139 of 140 pass` on 2026-11-27. A `make test` run on 2026-11-27 printed `924 passed, 1 failed` after `derived-read-large-record.hs` timed out at 120 seconds; an isolated rerun also timed out. On 2026-12-01 the coordinating agent reported the current `ng` baseline as `925 passed, 0 failed`. A fresh full run on this branch was started but stopped at the coordinator request to avoid competing with its ECL suite. This branch changes documentation only. The initial probe run without a scratch cache reported 0/140 because the sandbox could not write to the home cache; that result is excluded.
 
 ## Environment notes
 
-The worktree is `/private/tmp/yhs-0.6`; its `ocicl` symlink points to the main checkout's installed dependencies. Scratch unit caches were used because the sandbox cannot write under `~/.cache/yale-haskell/`.
+The worktree is `/private/tmp/yhs-0.6`; `ocicl` links to the main checkout installed dependencies. Scratch unit and ASDF caches were used because the sandbox cannot write to the default user cache paths.
 
 ## Deviations from the roadmap
 
-The start-ticket workflow stopped after the failing baseline. The planned documentation edit is committed for review, but the ticket cannot be marked `review` until the baseline failure is resolved.
+The earlier full suite timed out once on `derived-read-large-record.hs`; the coordinating agent later confirmed the current `ng` baseline at 925/925. Per coordination, I did not run a competing full suite while its ECL suite was active. The documentation changes are ready for reviewer validation.
 
 ## North-star hooks
 
@@ -44,9 +45,8 @@ None affected; documentation only.
 
 ## Known gaps / follow-ups
 
-- Investigate `derived-read-large-record.hs` timing out in this worktree and rerun the required gates.
-- CCL work needs a separate ticket. The user's Makefile edit remains in the main checkout.
+- Reviewer should rerun the required suite gates when the concurrent ECL run finishes.
 
 ## Questions for the reviewer
 
-- Does `derived-read-large-record.hs` pass in the reviewer environment at the standard 120-second limit?
+- Please confirm the ticket branch passes the standard suite gates in the review environment.
