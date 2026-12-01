@@ -160,6 +160,24 @@ This is tested on SBCL only.
 - Check `rename-file-replacing` (cl-definitions.lisp) on each Lisp: the
   cache relies on renaming over an existing file.
 
+## ECL build repair of 2026-12-01 (YHS-0.7a)
+
+ECL 26.5.5 could not build the current Haskell 98 image because C API value
+imports used SBCL process and environment APIs from compiler code. The C API
+value compiler now uses the Mumble host helpers for the temporary directory,
+process ID and subprocess output; `ffi-capi-build` uses UIOP to build and
+capture the C stub on each supported host. The image also had unguarded
+SBCL-only base-runtime calls and an incomplete stand-in SB-POSIX export list;
+host APIs now sit behind Mumble helpers, with explicit unsupported-operation
+paths for file-descriptor waiting and pipe creation on non-SBCL hosts.
+
+Verification on this machine: `make LISP=ecl` passed; `capi-value.hs` ran
+directly under ECL and printed its expected three lines; `capi-header-function.hs`,
+`base-refs.hs` and `weak-pointers.hs` passed with `tests/run-tests -t 600`.
+The runner's extra standalone `-o` executable check still fails on ECL, and
+the full ECL suite was not run. SBCL's full suite passed 941 tests and its
+Haskell 1.2 suite passed 20 tests. No new ECL full-suite count is claimed.
+
 ## Next steps
 
 1. **CFFI-based POSIX layer** for the `#-sbcl` system primitives (ECL item 3).
