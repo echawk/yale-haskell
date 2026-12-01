@@ -178,6 +178,25 @@ The runner's extra standalone `-o` executable check still fails on ECL, and
 the full ECL suite was not run. SBCL's full suite passed 941 tests and its
 Haskell 1.2 suite passed 20 tests. No new ECL full-suite count is claimed.
 
+## Initial CCL support of 2026-12-01 (YHS-0.7b)
+
+Clozure CL 1.14 on macOS arm64 now has a Makefile host selection and launcher.
+The Mumble layer recognizes CCL's Common Lisp package and ANSI interfaces,
+assigns its own build directory, and supplies the host operations needed by the
+current compiler. CCL weak pointers use its documented weak-key hash tables.
+
+Verification so far: `make LISP=ccl` and `make LISP=ccl haskell-1.2` both built
+the compiler, Prelude and launchers. The Haskell 98 `smoke/hello.hs` output
+matched its fixture. The CCL runs of `capi-value.hs`, `base-refs.hs` and
+`weak-pointers.hs` passed. CCL's exit cleanup otherwise adds a final newline
+when a program leaves its output column nonzero; the CCL exit helper now resets
+the tracked output column, and the Haskell 1.2 demo output matches its fixture.
+The Haskell 1.2 suite's language tests and CLI checks pass. Its one remaining
+runner failure is the separate `yale-haskell build -o` probe: that path is
+implemented only for SBCL and no standalone executable is created on CCL. The
+full CCL Haskell 98 suite has not been run, and no CCL suite baseline is
+claimed.
+
 ## Next steps
 
 1. **CFFI-based POSIX layer** for the `#-sbcl` system primitives (ECL item 3).

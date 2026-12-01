@@ -52,7 +52,10 @@ exec ecl --norc --c-stack $stack --lisp-stack 268435456 --shell '~a' -- \"$@\"" 
 	#+abcl (format '#f "exec '~a/bin/java' -Xss512m -Xmx4g --add-opens java.base/java.lang=ALL-UNNAMED -cp '~a' org.armedbear.lisp.Main --noinit --noinform --batch --load '~a' -- \"$@\""
 		       (java:jstatic "getProperty" "java.lang.System" "java.home")
 		       (java:jstatic "getProperty" "java.lang.System" "java.class.path")
-		       start)))
+		       start)
+	;; CCL accepts application arguments after -- when startup is loaded
+	;; with --eval rather than --load.
+	#+ccl (format '#f "exec ccl --no-init --batch --eval '(load \"~a\")' -- \"$@\"" start)))
   (lisp:with-open-file (s (lisp:ensure-directories-exist out)
 			  :direction :output :if-exists :supersede)
     (format s "#!/bin/sh~%# yale-haskell on ~a: load the compiled system and run.~%~a~%~a~%"

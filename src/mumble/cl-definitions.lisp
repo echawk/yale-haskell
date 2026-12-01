@@ -46,7 +46,7 @@
       `(funcall ,fn ,@args)
       `(funcall (the system::procedure ,fn) ,@args)))
 
-#+(or sbcl ecl abcl cmu allegro akcl lispworks mcl)
+#+(or sbcl ecl abcl ccl cmu allegro akcl lispworks mcl)
 (define-mumble-macro mumble::funcall (fn . args)
   `(funcall (the function ,fn) ,@args))
 
@@ -54,7 +54,7 @@
 (define-mumble-macro mumble::funcall (fn . args)
   `(funcall (the lisp:procedure ,fn) ,@args))
 
-#-(or sbcl ecl abcl lucid cmu allegro akcl mcl lispworks wcl)
+#-(or sbcl ecl abcl ccl lucid cmu allegro akcl mcl lispworks wcl)
 (missing-mumble-definition mumble::funcall)
 
 
@@ -205,10 +205,10 @@
   (proclaim '(declaration mumble::ignorable))
   (define-mumble-import mumble::ignorable))
 
-#+(or sbcl ecl abcl cmu mcl allegro)
+#+(or sbcl ecl abcl ccl cmu mcl allegro)
 (define-mumble-import cl:ignorable)
 
-#-(or sbcl ecl abcl lucid cmu allegro akcl mcl lispworks wcl)
+#-(or sbcl ecl abcl ccl lucid cmu allegro akcl mcl lispworks wcl)
 (missing-mumble-definition mumble::ignorable)
 
 
@@ -311,7 +311,7 @@
 
 ;;; CMUCL doesn't complain about function redefinitions, but Lucid does.
 
-#+(or sbcl ecl abcl cmu akcl mcl lispworks wcl)
+#+(or sbcl ecl abcl ccl cmu akcl mcl lispworks wcl)
 (define-mumble-macro mumble::redefine (pattern . value)
   `(mumble::define ,pattern ,@value))
 
@@ -325,11 +325,11 @@
   `(let ((excl:*redefinition-warnings*  nil))
      (mumble::define ,pattern ,@value)))
 
-#-(or sbcl ecl abcl cmu lucid allegro akcl mcl lispworks wcl)
+#-(or sbcl ecl abcl ccl cmu lucid allegro akcl mcl lispworks wcl)
 (missing-mumble-definition mumble::redefine)
 
 
-#+(or sbcl ecl abcl cmu akcl mcl lispworks wcl)
+#+(or sbcl ecl abcl ccl cmu akcl mcl lispworks wcl)
 (define-mumble-macro mumble::redefine-syntax (pattern . body)
   `(mumble::define-syntax ,pattern ,@body))
 
@@ -345,7 +345,7 @@
      (let ((excl:*redefinition-warnings*  nil))
        (mumble::define-syntax ,pattern ,@body))))
   
-#-(or sbcl ecl abcl cmu lucid allegro akcl mcl lispworks wcl)
+#-(or sbcl ecl abcl ccl cmu lucid allegro akcl mcl lispworks wcl)
 (missing-mumble-definition mumble::redefine-syntax)
 
 
@@ -504,10 +504,10 @@
 (define-mumble-function mumble::gensym (&optional (prefix "G"))
   (gensym prefix))
 
-#+(or sbcl ecl abcl cmu allegro mcl lispworks)
+#+(or sbcl ecl abcl ccl cmu allegro mcl lispworks)
 (define-mumble-import gensym)
 
-#-(or sbcl ecl abcl lucid akcl wcl cmu allegro mcl lispworks)
+#-(or sbcl ecl abcl ccl lucid akcl wcl cmu allegro mcl lispworks)
 (missing-mumble-definition mumble::gensym)
 
 (define-mumble-function mumble::gensym? (x)
@@ -941,7 +941,7 @@
   (declare (ignore options))
   `(lcl:with-deferred-warnings ,@body))
 
-#+(or sbcl ecl abcl cmu mcl allegro lispworks)
+#+(or sbcl ecl abcl ccl cmu mcl allegro lispworks)
 (define-mumble-import with-compilation-unit)
 
 #+(or akcl wcl)
@@ -949,7 +949,7 @@
   (declare (ignore options))
   `(progn ,@body))
 
-#-(or sbcl ecl abcl lucid allegro cmu akcl mcl lispworks wcl)
+#-(or sbcl ecl abcl ccl lucid allegro cmu akcl mcl lispworks wcl)
 (missing-mumble-definition mumble::with-compilation-unit)
 
 
@@ -1297,6 +1297,10 @@
 (define-mumble-function mumble::getenv (string)
   (sb-ext:posix-getenv string))
 
+#+ccl
+(define-mumble-function mumble::getenv (string)
+  (ccl:getenv string))
+
 #+(or ecl abcl)
 (define-mumble-function mumble::getenv (string)
   (ext:getenv string))
@@ -1313,18 +1317,18 @@
   )
 
 
-#-(or sbcl ecl abcl lucid allegro cmu akcl mcl lispworks wcl)
+#-(or sbcl ecl abcl ccl lucid allegro cmu akcl mcl lispworks wcl)
 (missing-mumble-definition mumble::getenv)
 
 
 ;;; Run a subprocess and capture its output and exit status.  UIOP provides
-;;; the same interface on SBCL, ECL and ABCL, unlike their process APIs.
+;;; the same interface on SBCL, ECL, ABCL and CCL, unlike their process APIs.
 
-#+(or sbcl ecl abcl)
+#+(or sbcl ecl abcl ccl)
 (lisp:eval-when (:compile-toplevel :load-toplevel :execute)
   (lisp:require :asdf))
 
-#+(or sbcl ecl abcl)
+#+(or sbcl ecl abcl ccl)
 (define-mumble-function mumble::host-run-program-captured (program arguments)
   (multiple-value-bind (output error-output status)
       (uiop:run-program (cons program arguments)
@@ -1371,6 +1375,13 @@
 (define-mumble-function mumble::exit (&optional (code 0))
   (sb-ext:exit :code code :abort t))
 
+#+ccl
+(define-mumble-function mumble::exit (&optional (code 0))
+  ;; CCL's process-exit cleanup emits a fresh-line on *STDOUT*. Mark the
+  ;; stream column as zero after Haskell output so cleanup adds no byte.
+  (ccl::stream-set-column lisp:*standard-output* 0)
+  (ccl:quit code))
+
 #+ecl
 (define-mumble-function mumble::exit (&optional (code 0))
   (ext:quit code))
@@ -1380,7 +1391,7 @@
   (ext:exit :status code))
 
     
-#-(or sbcl ecl abcl lucid allegro cmu akcl mcl lispworks wcl)
+#-(or sbcl ecl abcl ccl lucid allegro cmu akcl mcl lispworks wcl)
 (missing-mumble-definition mumble::exit)
 
 
@@ -1396,7 +1407,7 @@
 ;;; *readtable* to it; files loaded with the host's LOAD (tools/build/*)
 ;;; switch to it themselves.
 
-#+(or sbcl ecl abcl cmu mcl allegro lispworks)
+#+(or sbcl ecl abcl ccl cmu mcl allegro lispworks)
 (defparameter *mumble-readtable* (copy-readtable nil))
 
 #+(or lucid akcl wcl)
@@ -1405,7 +1416,7 @@
   (setq *readtable* *mumble-readtable*)
   )
 
-#-(or sbcl ecl abcl lucid allegro cmu akcl mcl lispworks wcl)
+#-(or sbcl ecl abcl ccl lucid allegro cmu akcl mcl lispworks wcl)
 (missing-mumble-definition *mumble-readtable*)
 
 
@@ -1459,7 +1470,7 @@
 #+cmu
 (define-mumble-function mumble::gc-messages (onoff)
   (setf extensions:*gc-verbose* onoff))
-#+(or sbcl ecl abcl)
+#+(or sbcl ecl abcl ccl)
 (define-mumble-function mumble::gc-messages (onoff)
   onoff)
 #+(or lispworks akcl wcl mcl)
@@ -1471,7 +1482,7 @@
   onoff)
 
 
-#-(or sbcl ecl abcl lucid cmu allegro akcl mcl lispworks wcl)
+#-(or sbcl ecl abcl ccl lucid cmu allegro akcl mcl lispworks wcl)
 (missing-mumble-definition mumble::gc-messages)
 
 
@@ -1586,7 +1597,8 @@
   #+sbcl (sb-unix:unix-getpid)
   #+ecl (ext:getpid)
   #+abcl (java:jcall "pid" (java:jstatic "current" "java.lang.ProcessHandle"))
-  #-(or sbcl ecl abcl) 0)
+  #+ccl (ccl::getpid)
+  #-(or sbcl ecl abcl ccl) 0)
 
 ;;; Weak pointers used by System.Mem.Weak.
 
@@ -1594,7 +1606,10 @@
   #+sbcl (sb-ext:make-weak-pointer object)
   #+ecl (ext:make-weak-pointer object)
   #+abcl (java:jnew "java.lang.ref.WeakReference" object)
-  #-(or sbcl ecl abcl) (error "Weak pointers are unsupported on ~A"
+  #+ccl (let ((table (make-hash-table :test #'eq :weak :key)))
+         (setf (gethash object table) t)
+         table)
+  #-(or sbcl ecl abcl ccl) (error "Weak pointers are unsupported on ~A"
                               (lisp:lisp-implementation-type)))
 
 (define-mumble-function mumble::host-weak-pointer-value (pointer)
@@ -1602,7 +1617,13 @@
   #+ecl (ext:weak-pointer-value pointer)
   #+abcl (let ((value (java:jcall "get" pointer)))
            (values value (not (null value))))
-  #-(or sbcl ecl abcl) (error "Weak pointers are unsupported on ~A"
+  #+ccl (let ((referent nil) (found nil))
+         (maphash (lambda (key value)
+                    (declare (ignore value))
+                    (setf referent key found t))
+                  pointer)
+         (values referent found))
+  #-(or sbcl ecl abcl ccl) (error "Weak pointers are unsupported on ~A"
                               (lisp:lisp-implementation-type)))
 
 ;;; Waiting for a file descriptor is only implemented on SBCL.  The other

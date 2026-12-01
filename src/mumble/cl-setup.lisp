@@ -21,6 +21,12 @@
    (rename-package "COMMON-LISP" "COMMON-LISP"
                    (cons "LISP" (package-nicknames "COMMON-LISP")))))
 
+;;; Clozure CL has no legacy LISP nickname for COMMON-LISP.
+#+ccl
+(unless (find-package "LISP")
+  (rename-package "COMMON-LISP" "COMMON-LISP"
+                  (cons "LISP" (package-nicknames "COMMON-LISP"))))
+
 #+ecl
 (unless (find-package "LISP")
   (handler-bind
