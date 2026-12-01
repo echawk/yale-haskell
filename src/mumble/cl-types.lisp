@@ -14,11 +14,11 @@
 
 #+lucid
 (define-mumble-type mumble::procedure () 'system::procedure)
-#+(or sbcl ecl abcl cmu akcl allegro mcl lispworks)
+#+(or sbcl ecl abcl ccl cmu akcl allegro mcl lispworks)
 (define-mumble-type mumble::procedure () 'function)
 #+wcl
 (define-mumble-type mumble::procedure () 'lisp:procedure)
-#-(or sbcl ecl abcl lucid cmu akcl allegro mcl lispworks wcl)
+#-(or sbcl ecl abcl ccl lucid cmu akcl allegro mcl lispworks wcl)
 (missing-mumble-definition procedure)
 
 (define-mumble-type mumble::pair () 'cons)

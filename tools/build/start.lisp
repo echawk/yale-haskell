@@ -3,8 +3,13 @@
 ;;; $Y2, quietly, then run the command line with this process's
 ;;; arguments.
 
+#+ccl (require :asdf)
+
 (let ((cwd *default-pathname-defaults*)
-      (y2 (let ((dir (or (ext:getenv "Y2") (error "Y2 is not set"))))
+      (y2 (let ((dir (or #+ecl (ext:getenv "Y2")
+                         #+abcl (ext:getenv "Y2")
+                         #+ccl (ccl:getenv "Y2")
+                         (error "Y2 is not set"))))
             (pathname (if (char= (char dir (1- (length dir))) #\/)
                           dir
                           (concatenate 'string dir "/"))))))
@@ -27,7 +32,9 @@
 
 (funcall (find-symbol "MAIN" "YALE-HASKELL-CLI")
          ;; the arguments after --, which the launcher passes
-         (rest (member "--" #+ecl ext:*command-args*
-                       #+abcl (cons "--" ext:*command-line-argument-list*)
-                       :test #'string=)))
-(uiop:quit 0)
+         #+ecl (rest (member "--" ext:*command-args* :test #'string=))
+         #+ccl ccl:*unprocessed-command-line-arguments*
+         #+abcl (rest (member "--" ext:*command-line-argument-list*
+                              :test #'string=)))
+#+ccl (mumble:exit 0)
+#-ccl (uiop:quit 0)

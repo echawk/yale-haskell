@@ -436,7 +436,7 @@
 		    ;; the BOA constructor.  Bogus!!!
 		    ;; If you do this in WCL, it will just quietly ignore
 		    ;; the BOA.
-		    #-(or akcl wcl sbcl ecl abcl) (:constructor nil)
+            #-(or akcl wcl sbcl ecl abcl ccl) (:constructor nil)
 		    (:constructor ,(td-%constructor td) ,(make-boa-args slots))
 		    (:predicate ,predicate)
 		    (:copier    nil))

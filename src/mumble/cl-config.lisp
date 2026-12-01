@@ -14,6 +14,8 @@
   (concatenate 'string "." (c:backend-fasl-file-type c:*backend*))
   #+sbcl
   (concatenate 'string "." sb-fasl:*fasl-file-type*)
+  #+ccl
+  (concatenate 'string "." (pathname-type (compile-file-pathname "x.lisp")))
   #+akcl
   ".o"
   #+mcl
@@ -24,7 +26,7 @@
   ".o"
   ;; ECL's compile-file writes an intermediate .o beside the output,
   ;; so the fasl must have its own type; other hosts use their default.
-  #-(or sbcl lucid allegro cmu akcl mcl lispworks wcl)
+  #-(or sbcl ccl lucid allegro cmu akcl mcl lispworks wcl)
   (concatenate 'string "." (pathname-type (compile-file-pathname "x.lisp")))
   )
 
@@ -34,12 +36,13 @@
   #+(and allegro (not next)) "allegro"
   #+cmu "cmu"
   #+sbcl "sbcl"
+  #+ccl "ccl"
   #+akcl "akcl"
   #+mcl "mcl"
   #+lispworks "lispworks"
   #+wcl "wcl"
   #+ecl "ecl"
   #+abcl "abcl"
-  #-(or ecl abcl sbcl lucid allegro cmu akcl mcl lispworks wcl)
+  #-(or ecl abcl sbcl ccl lucid allegro cmu akcl mcl lispworks wcl)
   (error "Don't know how to initialize *LISP-IMPLEMENTATION-NAME*.")
   )

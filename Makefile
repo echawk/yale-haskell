@@ -20,7 +20,7 @@
 # $YALE_HASKELL_DIALECT, $YALE_HASKELL_LISP) itself
 # (src/cli/startup.lisp).  Build logs go to build/$(LISP)/logs.
 #
-# LISP=sbcl (the default), ecl or abcl picks the host Lisp
+# LISP=sbcl (the default), ecl, abcl or ccl picks the host Lisp
 # (doc/PORTABILITY.md).
 
 LISP     ?= sbcl
@@ -55,14 +55,17 @@ ABCL_JAR ?= $(firstword $(wildcard /opt/homebrew/opt/abcl/libexec/abcl.jar \
 JAVA     ?= java
 ABCL     ?= $(JAVA) -Xss$(STACK_MB)m -Xmx$(HEAP_MB)m \
   --add-opens java.base/java.lang=ALL-UNNAMED -cp $(ABCL_JAR) org.armedbear.lisp.Main
+CCL      ?= ccl
 ifeq ($(LISP),sbcl)
 RUN_LISP = $(RUN_SBCL) --load
 else ifeq ($(LISP),ecl)
 RUN_LISP = $(ECL) --norc --shell
 else ifeq ($(LISP),abcl)
 RUN_LISP = $(ABCL) --noinit --noinform --batch --load tools/build/abcl-run.lisp --
+else ifeq ($(LISP),ccl)
+RUN_LISP = $(CCL) --no-init --batch --load
 else
-$(error LISP must be sbcl, ecl or abcl)
+$(error LISP must be sbcl, ecl, abcl or ccl)
 endif
 
 # Environment the compiler expects for dialect $(1).
@@ -117,6 +120,10 @@ $(BUILD)/%/yale-haskell: $(BUILD)/%/.prelude-stamp yale-haskell.asd mumble.asd
 	  YALE_HASKELL_EXECUTABLE=$(Y2)/$@ $(SBCL) --dynamic-space-size $(HEAP_MB) \
 	  --control-stack-size $(IMAGE_STACK_MB) --non-interactive --no-userinit \
 	  --load tools/build/image.lisp)
+else ifeq ($(LISP),ccl)
+$(BUILD)/%/yale-haskell: $(BUILD)/%/.prelude-stamp
+	$(call step,$*-image,env $(call dialect_env,$*) $(CCL) --no-init --batch \
+	  --eval '(load "tools/build/launcher.lisp")' -- $(Y2)/$@)
 else
 $(BUILD)/%/yale-haskell: $(BUILD)/%/.prelude-stamp
 	$(call step,$*-image,env $(call dialect_env,$*) $(RUN_LISP) tools/build/launcher.lisp $(ARGS_SEP) $(Y2)/$@)

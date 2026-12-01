@@ -12,7 +12,7 @@
 ;;; Modern hosts implement only ANSI CL, so provide the CLtL1 setf-method names
 ;;; that the rest of the support code uses.
 
-#+(or sbcl ecl abcl)
+#+(or sbcl ecl abcl ccl)
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defmacro define-setf-method (access-fn lambda-list &body body)
     `(define-setf-expander ,access-fn ,lambda-list ,@body))
@@ -25,9 +25,9 @@
 ;;; when a file is compiled and then loaded.  Reuse the existing value.
 
 (defmacro define-mumble-constant (name value)
-  #+(or sbcl ecl abcl)
+  #+(or sbcl ecl abcl ccl)
   `(defconstant ,name (if (boundp ',name) (symbol-value ',name) ,value))
-  #-(or sbcl ecl abcl)
+  #-(or sbcl ecl abcl ccl)
   `(defconstant ,name ,value))
 
 
