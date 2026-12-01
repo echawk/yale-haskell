@@ -53,7 +53,7 @@ Validation results:
 - `make test` first reported **922 passed, 3 failed** after 2087.40 s real while host suites were running. The failures were 120 s timeouts for `byte-array-arg.hs`, `derived-read-large-record.hs` and `lowercase-pragmas.hs`.
 - Re-running those three cases together with `-j 1` passed: **7 passed, 0 failed** in 59.11 s, including four CLI probes. An isolated retry of `derived-read-large-record.hs` also passed: **5 passed, 0 failed** in 99.74 s, including four CLI probes. An isolated FFI retry passed **5/5**.
 - The Haskell 1.2 build succeeded; its suite reported **20 passed, 0 failed** in 7.16 s.
-- A quiet full `make test` retry (no ECL/ABCL suite active) reported **940 passed, 1 failed** in 655.21 s. Its only failure was the 120 s timeout for `derived-read-large-record.hs`, despite the focused retries passing. This remains the full-suite result for review.
+- An earlier quiet full `make test` retry (no ECL/ABCL suite active) reported **940 passed, 1 failed** in 655.21 s. Its only failure was the 120 s timeout for `derived-read-large-record.hs`, despite the focused retries passing. This result was superseded by the final bounded quiet retry below, which passed the full suite.
 - Final bounded quiet retry: `YALE_HASKELL_CACHE_DIR=/private/tmp/yhs09-unit-cache tools/bound 900 /usr/bin/time -p make test` reported **941 passed, 0 failed, 0 expected failures, 0 unexpected passes** in 674.00 s real (319.93 user, 132.51 sys). It completed within the 900 s bound with no host suite running.
 
 ## Deviations from the roadmap
