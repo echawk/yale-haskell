@@ -45,7 +45,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-0.5 | Submodule in setup docs and tests | YHS-0.3 | todo | Tests skip with a message when the submodule is absent. |
 | YHS-0.6 | Stale facts | — | todo | Can start immediately; long run (extensions.py). |
 | YHS-0.7 | ECL and ABCL baselines | — | todo | Long runs; ECL is slow. Counts are used at every gate. |
-| YHS-0.7a | ECL `ffi-c-value` portability | — | review | Branch `ticket/YHS-0.7a-ecl-c-value`; handoff `notes/YHS-0.7a.md`. |
+| YHS-0.7a | ECL `ffi-c-value` portability | — | done | Branch `ticket/YHS-0.7a-ecl-c-value`; handoff `notes/YHS-0.7a.md`. |
 | YHS-0.8 | Conformance baselines | YHS-0.6 | todo | Creates `doc/harness/baselines.md`. |
 | YHS-0.9 | Hermetic build check | — | todo | Owns the "verify" on the 12.6 s build. |
 | GATE-0 | Milestone 0 gate | YHS-0.1–0.9 | todo | Needs the human's push of `ng` and green CI. |
