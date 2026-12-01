@@ -345,11 +345,14 @@
              (cl:unwind-protect
                   (cl:let ((tmp (cl:concatenate 'cl:string path ".new")))
                     (cl:and
-                     (cl:eql 0 (sb-ext:process-exit-code
-                                (sb-ext:run-program "/usr/bin/env"
-                                                    (cl:append (cl:list "cc" "-shared" "-fPIC" "-w" "-o" tmp)
-                                                               flags (cl:list c))
-                                                    :output cl:nil :error cl:nil)))
+                     (cl:multiple-value-bind (output error-output status)
+                         (uiop:run-program
+                          (cl:append (cl:list "cc" "-shared" "-fPIC" "-w" "-o" tmp)
+                                     flags (cl:list c))
+                          :output :string :error-output :string
+                          :ignore-error-status cl:t)
+                       (cl:declare (cl:ignore output error-output))
+                       (cl:eql 0 status))
                      (cl:progn (cl:rename-file tmp path) path)))
                (cl:ignore-errors (cl:delete-file c)))))))
 

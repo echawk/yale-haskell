@@ -1317,6 +1317,23 @@
 (missing-mumble-definition mumble::getenv)
 
 
+;;; Run a subprocess and capture its output and exit status.  UIOP provides
+;;; the same interface on SBCL, ECL and ABCL, unlike their process APIs.
+
+#+(or sbcl ecl abcl)
+(lisp:eval-when (:compile-toplevel :load-toplevel :execute)
+  (lisp:require :asdf))
+
+#+(or sbcl ecl abcl)
+(define-mumble-function mumble::host-run-program-captured (program arguments)
+  (multiple-value-bind (output error-output status)
+      (uiop:run-program (cons program arguments)
+                        :output :string :error-output :string
+                        :ignore-error-status t)
+    (declare (ignore error-output))
+    (values output status)))
+
+
 ;;; Change working directory.
 ;;; This stores a directory pathname in *default-pathname-defaults*.
 ;;; See also expand-filename.
@@ -1570,6 +1587,47 @@
   #+ecl (ext:getpid)
   #+abcl (java:jcall "pid" (java:jstatic "current" "java.lang.ProcessHandle"))
   #-(or sbcl ecl abcl) 0)
+
+;;; Weak pointers used by System.Mem.Weak.
+
+(define-mumble-function mumble::host-make-weak-pointer (object)
+  #+sbcl (sb-ext:make-weak-pointer object)
+  #+ecl (ext:make-weak-pointer object)
+  #+abcl (java:jnew "java.lang.ref.WeakReference" object)
+  #-(or sbcl ecl abcl) (error "Weak pointers are unsupported on ~A"
+                              (lisp:lisp-implementation-type)))
+
+(define-mumble-function mumble::host-weak-pointer-value (pointer)
+  #+sbcl (sb-ext:weak-pointer-value pointer)
+  #+ecl (ext:weak-pointer-value pointer)
+  #+abcl (let ((value (java:jcall "get" pointer)))
+           (values value (not (null value))))
+  #-(or sbcl ecl abcl) (error "Weak pointers are unsupported on ~A"
+                              (lisp:lisp-implementation-type)))
+
+;;; Waiting for a file descriptor is only implemented on SBCL.  The other
+;;; candidate hosts do not yet have a portable readiness API.
+
+(define-mumble-function mumble::host-wait-fd (fd read?)
+  #+sbcl (progn (sb-sys:wait-until-fd-usable fd (if read? :input :output)) t)
+  #-(or sbcl) nil)
+
+;;; System.Posix.createPipe is implemented only on SBCL.
+
+#+sbcl
+(lisp:eval-when (:compile-toplevel :load-toplevel :execute)
+  (lisp:require :sb-posix))
+
+(define-mumble-function mumble::host-create-pipe ()
+  #+sbcl (sb-posix:pipe)
+  #-(or sbcl) (values nil nil))
+
+;;; Compare-and-swap for IORef cells.  The candidate non-SBCL hosts use a
+;;; one-thread approximation, so a store is sufficient there.
+
+(define-mumble-function mumble::host-compare-and-swap-ref (ref old new)
+  #+sbcl (sb-ext:compare-and-swap (svref ref 0) old new)
+  #-(or sbcl) (progn (setf (svref ref 0) new) old))
 
 ;;; FILENAME with $VARIABLE expanded, as an absolute name.  When its
 ;;; directory exists, symbolic links and ".." in the directory are
