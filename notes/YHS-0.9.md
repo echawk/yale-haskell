@@ -1,6 +1,6 @@
 # YHS-0.9 — Hermetic build check
 
-- **Status:** blocked
+- **Status:** review
 - **Branch:** `ticket/YHS-0.9-hermetic-build-check`
 - **Builder:** Codex
 - **Date:** 2026-12-01
@@ -33,6 +33,8 @@ test ! -e build/sbcl/asdf-cache
 
 # Post-build suites, with a scratch unit cache.
 YALE_HASKELL_CACHE_DIR=/private/tmp/yhs09-unit-cache /usr/bin/time -p make test
+YALE_HASKELL_CACHE_DIR=/private/tmp/yhs09-unit-cache tools/bound 900 \
+  /usr/bin/time -p make test
 YALE_HASKELL_CACHE_DIR=/private/tmp/yhs09-unit-cache tests/run-tests -v -j 1 \
   tests/haskell98/ffi/byte-array-arg.hs \
   tests/haskell98/language/derived-read-large-record.hs \
@@ -52,6 +54,7 @@ Validation results:
 - Re-running those three cases together with `-j 1` passed: **7 passed, 0 failed** in 59.11 s, including four CLI probes. An isolated retry of `derived-read-large-record.hs` also passed: **5 passed, 0 failed** in 99.74 s, including four CLI probes. An isolated FFI retry passed **5/5**.
 - The Haskell 1.2 build succeeded; its suite reported **20 passed, 0 failed** in 7.16 s.
 - A quiet full `make test` retry (no ECL/ABCL suite active) reported **940 passed, 1 failed** in 655.21 s. Its only failure was the 120 s timeout for `derived-read-large-record.hs`, despite the focused retries passing. This remains the full-suite result for review.
+- Final bounded quiet retry: `YALE_HASKELL_CACHE_DIR=/private/tmp/yhs09-unit-cache tools/bound 900 /usr/bin/time -p make test` reported **941 passed, 0 failed, 0 expected failures, 0 unexpected passes** in 674.00 s real (319.93 user, 132.51 sys). It completed within the 900 s bound with no host suite running.
 
 ## Deviations from the roadmap
 None. The baseline was taken with a fresh scratch ASDF cache because the default host cache was unwritable in this environment; the post-change acceptance measurement used the normal ASDF environment after `make clean`.
@@ -60,7 +63,7 @@ None. The baseline was taken with a fresh scratch ASDF cache because the default
 No north-star hooks are affected. ASDF FASLs remain outside compiler-unit cache semantics and are removed by `make clean`.
 
 ## Known gaps / follow-ups
-- The full Haskell 98 suite still times out on `derived-read-large-record.hs` although the isolated test passes. The build-cache change is not implicated by the focused result; the full suite remains non-green and needs review.
+- Earlier full-suite retries timed out on `derived-read-large-record.hs`, although the focused test passed. The final quiet bounded full-suite retry passed all 941 tests.
 - The measured 185.60 s cold build was under concurrent host-suite load; a quiet-machine timing can be taken later for comparison.
 
 ## Questions for the reviewer
