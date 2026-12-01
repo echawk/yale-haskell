@@ -197,6 +197,16 @@ implemented only for SBCL and no standalone executable is created on CCL. The
 full CCL Haskell 98 suite has not been run, and no CCL suite baseline is
 claimed.
 
+## Hermetic SBCL image build cache (YHS-0.9)
+
+ASDF's default FASL cache was outside the checkout at
+`~/.cache/common-lisp/`. The SBCL image build now maps those outputs to
+`build/sbcl/asdf-cache/`, which `make clean` removes. A cold `make clean &&
+make` succeeded in 185.60 s while ECL/ABCL suites were running; it produced
+195 FASLs in the local cache, and a follow-up check confirmed `make clean`
+removed it. The final quiet SBCL gate passed 941 tests; see
+`notes/YHS-0.9.md` for the full timing and retry history.
+
 ## Next steps
 
 1. **CFFI-based POSIX layer** for the `#-sbcl` system primitives (ECL item 3).

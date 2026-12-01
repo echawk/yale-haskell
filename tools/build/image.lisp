@@ -6,6 +6,14 @@
 
 (require :asdf)
 
+;;; ASDF otherwise sends compiled Lisp files to ~/.cache/common-lisp. Keep
+;;; image-build artifacts with the rest of this checkout's build products so
+;;; `make clean` also gives the next build a cold ASDF cache.
+(asdf:initialize-output-translations
+ `(:output-translations :ignore-inherited-configuration
+   (,(merge-pathnames "**/*.*" (uiop:getcwd))
+    ,(merge-pathnames "build/sbcl/asdf-cache/**/*.*" (uiop:getcwd)))))
+
 ;;; This tree's systems, and the libraries ocicl installed into ocicl/.
 (asdf:initialize-source-registry
  `(:source-registry (:directory ,(uiop:getcwd))

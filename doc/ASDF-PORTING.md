@@ -186,6 +186,12 @@ symbols in the current package).
   and the compiler's `.mumble` files are not ASDF components. Those Lisps
   keep the launcher script (`tools/build/launcher.lisp`).
 
+The Makefile image build initializes ASDF output translations to
+`build/sbcl/asdf-cache/` before loading systems. This keeps ASDF-compiled
+components inside the checkout; `make clean` removes them along with the
+compiler units and saved image instead of leaving reusable FASLs in the
+user's `~/.cache/common-lisp/`.
+
 Like the Makefile, the prelude unit is `:stable`: after editing
 `lib/<dialect>/prelude/`, delete `build/<lisp>/<dialect>/prelude/`.
 

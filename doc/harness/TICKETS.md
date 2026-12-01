@@ -48,7 +48,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-0.7a | ECL `ffi-c-value` portability | — | done | Branch `ticket/YHS-0.7a-ecl-c-value`; handoff `notes/YHS-0.7a.md`. |
 | YHS-0.7b | CCL host support | — | done | Branch `ticket/YHS-0.7b-ccl`; handoff `notes/YHS-0.7b.md`. |
 | YHS-0.8 | Conformance baselines | YHS-0.6 | todo | Creates `doc/harness/baselines.md`. |
-| YHS-0.9 | Hermetic build check | — | todo | Owns the "verify" on the 12.6 s build. |
+| YHS-0.9 | Hermetic build check | — | review | Branch `ticket/YHS-0.9-hermetic-build-check`; handoff `notes/YHS-0.9.md`. |
 | GATE-0 | Milestone 0 gate | YHS-0.1–0.9 | todo | Needs the human's push of `ng` and green CI. |
 
 ## Milestone 1 — Correctness infrastructure
