@@ -30,7 +30,7 @@
 ;;; as that overflow; any other fault is still reported as an error.
 #+sbcl
 (define (stack-bottom-fault? c)
-  (let ((addr (slot-value c 'sb-kernel::address))
+  (let ((addr (sb-sys:system-condition-address c))
 	(bottom sb-vm:*control-stack-start*))
     (and (integerp addr)
 	 (<= (- bottom 1048576) addr (+ bottom 1048576)))))
