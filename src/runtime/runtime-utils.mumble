@@ -8,6 +8,16 @@
 ;;; See backend/codegen.mumble.
 ;;;
 
+;;; On Linux SBCL can report stack exhaustion as a memory fault. The
+;;; batch driver calls this after unwinding, when stack space is available.
+;;; SBCL stores the stack boundary as a tagged Lisp word. Convert it to
+;;; the raw address before comparing it with the fault address.
+#+sbcl
+(define (stack-bottom-fault? condition)
+  (let ((address (sb-sys:system-condition-address condition))
+	(start (sb-kernel:get-lisp-obj-address sb-vm:*control-stack-start*)))
+    (and (integer? address)
+	 (<= (- start 1048576) address (+ start 1048576)))))
 
 
 ;;; Thunks (phase P1 of doc/EVAL-APPLY-GRIN.md, section 4).

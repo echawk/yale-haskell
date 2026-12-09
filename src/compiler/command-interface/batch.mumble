@@ -22,19 +22,6 @@
 	  (lisp:finish-output lisp:*error-output*)
 	  (exit 1))))
 
-;;; On Linux SBCL can report a control-stack overflow in a thread as a
-;;; memory fault just below the stack's bottom, not as
-;;; control-stack-exhausted (its guard page is not recognised).  The
-;;; handler runs after the unwind, so the stack is free again.  A fault
-;;; within 1 MB of the bottom of this thread's control stack is taken
-;;; as that overflow; any other fault is still reported as an error.
-#+sbcl
-(define (stack-bottom-fault? c)
-  (let ((addr (sb-sys:system-condition-address c))
-	(bottom sb-vm:*control-stack-start*))
-    (and (integerp addr)
-	 (<= (- bottom 1048576) addr (+ bottom 1048576)))))
-
 ;;; Runs THUNK, which returns true on success, and exits with its status.
 ;;; The host compiler's warnings about generated code are muffled.
 
@@ -102,10 +89,10 @@
 	   (sb-sys:memory-fault-error (c)
 	     (flush-standard-output)
 	     (if (stack-bottom-fault? c)
-		 (progn
+		 (begin
 		   (lisp:format lisp:*error-output* "~&yale-haskell: stack overflow~%")
 		   2)
-		 (progn
+		 (begin
 		   (lisp:format lisp:*error-output* "~&yale-haskell: ~a~%" (describe-condition c))
 		   1)))
 	   (lisp:error (c)
