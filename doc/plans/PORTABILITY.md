@@ -207,6 +207,15 @@ make` succeeded in 185.60 s while ECL/ABCL suites were running; it produced
 removed it. The final quiet SBCL gate passed 941 tests; see
 `notes/YHS-0.9.md` for the full timing and retry history.
 
+## Linux SBCL stack overflow (YHS-0.1b)
+
+Linux CI reached the batch memory-fault fallback but failed inside it. The
+fallback now compares the fault address with SBCL's decoded control-stack
+boundary and uses Mumble's `integer?` and `begin` forms. A fault near the
+stack boundary exits with status 2. Other memory faults retain status 1
+and their original diagnostic. The `system/stack-overflow.hs` regression
+continues to check the end-to-end behavior.
+
 ## Next steps
 
 1. **CFFI-based POSIX layer** for the `#-sbcl` system primitives (ECL item 3).
