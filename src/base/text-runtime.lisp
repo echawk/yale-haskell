@@ -17,9 +17,12 @@
 (cl:deftype text () '(cl:simple-array cl:character (cl:*)))
 (cl:deftype bytes () '(cl:simple-array (cl:unsigned-byte 8) (cl:*)))
 
+;;; (with checks in a safe build: compiler-driver.mumble's safety-level)
 (cl:defmacro with-text-speed (cl:&body body)
-  `(cl:locally (cl:declare (cl:optimize (cl:speed 3) (cl:safety 0) (cl:debug 0)))
-     ,@body))
+  (cl:if (cl:eql (safety-level) 0)
+	 `(cl:locally (cl:declare (cl:optimize (cl:speed 3) (cl:safety 0) (cl:debug 0)))
+	    ,@body)
+	 `(cl:progn ,@body)))
 
 (cl:declaim (cl:inline new-text))
 (cl:defun new-text (n) (cl:make-string n :element-type 'cl:character))

@@ -29,6 +29,7 @@ make deps       # ocicl install: fetch the Lisp libraries into ocicl/
 make            # compiler, Haskell 98 prelude, build/sbcl/haskell98/yale-haskell
 make haskell-1.2  # also the Haskell 1.2 system (only for --haskell1.2)
 make test       # run the test suite
+make SAFE=1 test  # the same with type checks in all compiled code
 scripts/check.sh  # every check CI runs: shellcheck, both dialects, embed, liquid
 make clean      # remove build/
 ```
@@ -106,7 +107,9 @@ program and the library modules it imports with checks instead: such a
 value is then an error that names it (`The value 42 is not of type
 LIST`).  It is for finding bugs: programs compile and run slower.  Safe
 and unchecked modules are cached apart.  The Prelude in the executable
-stays unchecked.
+stays unchecked; `make SAFE=1` builds a second compiler,
+`build/sbcl-safe/haskell98/yale-haskell`, whose Prelude and runtime are
+checked too, and `make SAFE=1 test` runs the test suite with it.
 
 Modules are looked for next to the importing file, then in the `-i DIR`
 directories (and `$YALE_HASKELL_PATH`, colon-separated), then in

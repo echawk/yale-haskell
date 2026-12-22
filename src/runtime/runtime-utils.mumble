@@ -204,7 +204,23 @@
 	     (not (or (lisp:eq ,c '|%thunk-unevaluated%|) (lisp:eq ,c '|%thunk-blackhole%|))))))))
 
 
-;;; Inline version of the above.  Not good to use everywhere because
+;;; Safe mode's own check (compiler-driver.mumble's safety-level).  A thunk
+;;; is a cons, so Lisp's type checks take one for a list cell, a pair or a
+;;; one-field constructor: code that treats an unevaluated argument as
+;;; evaluated would read the thunk's marker and closure as its fields.
+;;; The code generators put WHNF around what they take apart.
+
+(define-syntax (whnf form)
+  (let ((temp (gensym)))
+    `(let ((,temp ,form))
+       (if (thunk? ,temp) (thunk-found-error ,temp) ,temp))))
+
+(define (thunk-found-error th)
+  (lisp:error "A thunk (~A) where an evaluated value was expected."
+	      (lisp:string-trim "%" (lisp:symbol-name (car th)))))
+
+
+;;; Inline version of FORCE.  Not good to use everywhere because
 ;;; of code bloat problems, but handy for helper functions.
 
 (define-syntax (force-inline object)

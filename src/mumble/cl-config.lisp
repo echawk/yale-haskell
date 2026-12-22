@@ -30,12 +30,16 @@
   (concatenate 'string "." (pathname-type (compile-file-pathname "x.lisp")))
   )
 
+;;; Also the build's directory, build/<name>/; the Makefile's SAFE=1
+;;; build on SBCL has one of its own ($YALE_HASKELL_BUILD_NAME).
 (defvar *lisp-implementation-name*
   #+lucid "lucid"
   #+(and allegro next) "allegro-next"
   #+(and allegro (not next)) "allegro"
   #+cmu "cmu"
-  #+sbcl "sbcl"
+  #+sbcl
+  (let ((name (sb-ext:posix-getenv "YALE_HASKELL_BUILD_NAME")))
+    (if (and name (plusp (length name))) name "sbcl"))
   #+ccl "ccl"
   #+akcl "akcl"
   #+mcl "mcl"

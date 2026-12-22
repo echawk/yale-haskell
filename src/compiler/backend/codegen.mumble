@@ -39,6 +39,26 @@
 ;;;======================================================================
 
 
+;;; In safe mode ($YALE_HASKELL_SAFETY) the code checks that a value it
+;;; takes apart is no thunk, which Lisp's type checks do not tell from a
+;;; cons cell (runtime-utils.mumble's whnf).  Only there: the one
+;;; constructor of a type, with one field, is represented by that field,
+;;; so an evaluated value of such a type may well be a thunk.
+
+(predefine (safety-level))	; in csys/compiler-driver.mumble
+
+(define (codegen-whnf exp)
+  (if (eqv? (safety-level) 0)
+      exp
+      `(whnf ,exp)))
+
+;;; A Haskell Bool is #t or #f, not any true Lisp value.
+
+(define (codegen-boolean exp)
+  (if (eqv? (safety-level) 0)
+      exp
+      `(the lisp:boolean ,exp)))
+
 ;;; Here is the main entry point.
 
 (define (codegen-top big-let)
@@ -567,15 +587,16 @@
 	 (arity    (con-arity con)))
     (cond ((eq? con (core-symbol ":"))
 	   (if (eqv? index 0)
-	       `(car ,exp)
-	       `(cdr ,exp)))
+	       `(car ,(codegen-whnf exp))
+	       `(cdr ,(codegen-whnf exp))))
 	  ((algdata-implemented-by-lisp? alg)
 	   (apply-maybe-lambda (list-ref (cddr (con-lisp-fns con)) index)
-			       (list exp)))
+			       (list (codegen-whnf exp))))
 	  (tuple?
-	   `(tuple-select ,arity ,index ,exp))
+	   `(tuple-select ,arity ,index
+			  ,(if (eqv? arity 1) exp (codegen-whnf exp))))
 	  (else
-	   `(tagged-data-select ,arity ,index ,exp))
+	   `(tagged-data-select ,arity ,index ,(codegen-whnf exp)))
 	  )))
 
 (define-codegen flic-is-constructor (object)
@@ -586,16 +607,17 @@
 (define (codegen-flic-is-constructor-aux con exp)
   (let ((type (con-alg con)))
     (cond ((eq? type (core-symbol "Bool"))
-	   (if (eq? con (core-symbol "True"))
-	       exp
-	       `(not ,exp)))
+	   (let ((exp (codegen-boolean exp)))
+	     (if (eq? con (core-symbol "True"))
+		 exp
+		 `(not ,exp))))
 	  ((eq? type (core-symbol "List"))
 	   (if (eq? con (core-symbol ":"))
-	       `(pair? ,exp)
-	       `(null? ,exp)))
+	       `(pair? ,(codegen-whnf exp))
+	       `(null? ,(codegen-whnf exp))))
 	  ((algdata-implemented-by-lisp? type)
 	   (let ((fn (car (con-lisp-fns con))))
-	     (apply-maybe-lambda fn (list exp))))
+	     (apply-maybe-lambda fn (list (codegen-whnf exp)))))
 	  ((algdata-tuple? type)
 	   ;; the only constructor: the value (evaluated) is tested only
 	   ;; for evaluation's sake (match-pcon-1 in cfn/pattern.mumble)
@@ -615,15 +637,15 @@
 (define (codegen-con-number-aux type exp)
     `(the fixnum
 	  ,(cond ((eq? type (core-symbol "Bool"))
-		  `(if ,exp 1 0))
+		  `(if ,(codegen-boolean exp) 1 0))
 		 ((eq? type (core-symbol "List"))
-		  `(if (pair? ,exp) 0 1))
+		  `(if (pair? ,(codegen-whnf exp)) 0 1))
 		 ((algdata-tuple? type)
 		  ;; This should never happen.
 		  0)
 		 ((algdata-implemented-by-lisp? type)
 		  (let ((var (gensym)))
-		    `(let ((,var ,exp))
+		    `(let ((,var ,(codegen-whnf exp)))
 		       (cond ,@(map (lambda (con)
 				      `(,(apply-maybe-lambda
 					  (car (con-lisp-fns con))

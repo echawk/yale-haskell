@@ -43,8 +43,10 @@
     (if (and d (plusp (length d))) d "haskell98")))
 
 (defun lisp-name ()
-  ;; build/<lisp>/ as in the Makefile and src/mumble/cl-init.lisp
-  #+sbcl "sbcl" #-sbcl (string-downcase (lisp-implementation-type)))
+  ;; build/<lisp>/ as in the Makefile and src/mumble/cl-config.lisp
+  #+sbcl (let ((name (uiop:getenv "YALE_HASKELL_BUILD_NAME")))
+           (if (and name (plusp (length name))) name "sbcl"))
+  #-sbcl (string-downcase (lisp-implementation-type)))
 
 (defun set-dialect-environment (root dialect)
   "The variables the Makefile's dialect_env and bin/yale-haskell set."

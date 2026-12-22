@@ -15,11 +15,16 @@
 
 (in-package :yale-haskell-cli)
 
+(defun nonempty (s) (and s (plusp (length s)) s))
+
 ;;; The dialect of this image and the source tree it was built from,
 ;;; fixed when the image is built.
 (defvar *image-dialect*
   (or (uiop:getenv "YALE_HASKELL_DIALECT") "haskell98"))
 (defvar *build-root* (namestring (uiop:getcwd)))
+;;; The build's directory under build/: sbcl, or sbcl-safe (make SAFE=1).
+(defvar *image-build*
+  (or (nonempty (uiop:getenv "YALE_HASKELL_BUILD_NAME")) "sbcl"))
 
 (defun startup (argv)
   "Sets up the environment and returns the arguments left for the command
@@ -36,12 +41,13 @@ line, or replaces this process with the executable that should run them."
                            "haskell98")
                       (nonempty (uiop:getenv "YALE_HASKELL_DIALECT"))
                       *image-dialect*))
-         (lisp (or (nonempty (uiop:getenv "YALE_HASKELL_LISP")) "sbcl")))
-    (unless (and (string= dialect *image-dialect*) (string= lisp "sbcl"))
+         (lisp (or (nonempty (uiop:getenv "YALE_HASKELL_LISP")) *image-build*)))
+    (unless (and (string= dialect *image-dialect*) (string= lisp *image-build*))
       (let ((exe (format nil "~abuild/~a/~a/yale-haskell" root lisp dialect)))
         (unless (probe-file exe)
           (format *error-output* "yale-haskell: ~a not found; run make~@[ LISP=~a~]~@[ ~a~] first.~%"
-                  exe (and (string/= lisp "sbcl") lisp)
+                  exe (and (string/= lisp "sbcl")
+                           (if (string= lisp "sbcl-safe") "sbcl SAFE=1" lisp))
                   (and (string/= dialect "haskell98") dialect))
           (uiop:quit 1))
         ;; the other image reads the dialect from here, not the flag
@@ -61,8 +67,6 @@ line, or replaces this process with the executable that should run them."
                        "-s" "1000" "-b" "(){}[],;\"'"
                        (executable-path) argv)))))
     argv))
-
-(defun nonempty (s) (and s (plusp (length s)) s))
 
 (defun dialect-flag (arg)
   (cond ((equal arg "--haskell98") "haskell98")
@@ -87,7 +91,7 @@ line, or replaces this process with the executable that should run them."
 ;;; As the Makefile's dialect_env.
 (defun set-dialect-environment (root dialect)
   (let* ((root (string-right-trim "/" root))
-         (build (format nil "~a/build/sbcl/~a" root dialect)))
+         (build (format nil "~a/build/~a/~a" root *image-build* dialect)))
     (setenv "HASKELL" root)
     (setenv "Y2" root)
     (setenv "PRELUDE" (format nil "~a/lib/~a/prelude" root dialect))

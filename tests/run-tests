@@ -10,8 +10,19 @@
 # -j runs that many tests at once (default 1).  Exit status is 1 if any
 # test FAILs or unexpectedly passes.  tests/haskell98/liquid is skipped,
 # with a message, when there is no Z3.
+#
+# $YALE_HASKELL_EXE is the executable to test, relative to the source
+# tree (default bin/yale-haskell; make SAFE=1 test sets it).
 
 cd "$(dirname "$0")/.." || exit 1
+
+YALE_HASKELL_EXE=${YALE_HASKELL_EXE:-bin/yale-haskell}
+export YALE_HASKELL_EXE
+# its build's directory, build/<name>; bin/yale-haskell is the usual one's
+case "$YALE_HASKELL_EXE" in
+  build/*/*/yale-haskell) build_dir=${YALE_HASKELL_EXE%/*/yale-haskell} ;;
+  *) build_dir=build/sbcl ;;
+esac
 
 # The time limit: SIGKILL from the parent, since SBCL handles SIGALRM
 # itself (an alarm left a looping test running).  Exit status 142 on
@@ -51,13 +62,13 @@ run_one() {
       # the banner (version, back end) is not compared
       # shellcheck disable=SC2086  # .flags holds several words (YHS-0.3)
       perl -e "$LIMITED" "$RT_LIMIT" \
-        env YALE_HASKELL_DIALECT="$dialect" bin/yale-haskell $flags repl \
+        env YALE_HASKELL_DIALECT="$dialect" "$YALE_HASKELL_EXE" $flags repl \
         < "$hs" 2> "$err" | sed 1d > "$out"
       status=$? ;;
     *)
       # shellcheck disable=SC2086  # .flags and .args hold several words (YHS-0.3)
       perl -e "$LIMITED" "$RT_LIMIT" \
-        env YALE_HASKELL_DIALECT="$dialect" bin/yale-haskell $flags "$hs" $args \
+        env YALE_HASKELL_DIALECT="$dialect" "$YALE_HASKELL_EXE" $flags "$hs" $args \
         < "$in" > "$out" 2> "$err"
       status=$? ;;
   esac
@@ -139,7 +150,7 @@ for hs in $(find "$@" -name '*.hs' -o -name '*.repl' | sort); do
   case "${rel%%/*}" in
     haskell98) ;;
     # built only by make haskell-1.2
-    haskell-1.2) [ -x build/sbcl/haskell-1.2/yale-haskell ] || continue ;;
+    haskell-1.2) [ -x "$build_dir"/haskell-1.2/yale-haskell ] || continue ;;
     *) continue ;;
   esac
   # --liquid programs: without Z3 they all stop with exit status 1, which
@@ -180,7 +191,7 @@ fi
 # The options that exit from the worker thread (src/cli/cli.lisp) must
 # exit cleanly: status 0 and nothing on stderr.
 for opt in --help --version --numeric-version; do
-  if bin/yale-haskell $opt > "$RT_TMP/cli.out" 2> "$RT_TMP/cli.err" &&
+  if "$YALE_HASKELL_EXE" $opt > "$RT_TMP/cli.out" 2> "$RT_TMP/cli.err" &&
      [ -s "$RT_TMP/cli.out" ] && [ ! -s "$RT_TMP/cli.err" ]; then
     echo pass >> "$RT_TMP/summary"
     [ "$RT_VERBOSE" = 1 ] && echo "pass  yale-haskell $opt"
@@ -197,7 +208,7 @@ import System.Environment
 import System.Exit
 main = do { n <- getProgName; as <- getArgs; putStrLn (n ++ show as); exitWith (ExitFailure 4) }
 EOF
-if bin/yale-haskell build "$RT_TMP/Exe.hs" -o "$RT_TMP/exe" > "$RT_TMP/cli.err" 2>&1 &&
+if "$YALE_HASKELL_EXE" build "$RT_TMP/Exe.hs" -o "$RT_TMP/exe" > "$RT_TMP/cli.err" 2>&1 &&
    out=$("$RT_TMP/exe" --help -x 2>&1); st=$?; [ "$st" = 4 ] && [ "$out" = 'exe["--help","-x"]' ]; then
   echo pass >> "$RT_TMP/summary"
   [ "$RT_VERBOSE" = 1 ] && echo "pass  yale-haskell build"
@@ -226,7 +237,7 @@ echo 'import A; main = print a' > "$RT_TMP/units/Prog.hs"
 touch -t 200001010000 "$RT_TMP/units/A.hs" "$RT_TMP/units/Prog.hs"
 run_prog() {
   YALE_HASKELL_CACHE=all YALE_HASKELL_CACHE_DIR=$RT_TMP/ucache \
-    YALE_HASKELL_DIALECT=haskell98 bin/yale-haskell "$RT_TMP/units/Prog.hs" \
+    YALE_HASKELL_DIALECT=haskell98 "$YALE_HASKELL_EXE" "$RT_TMP/units/Prog.hs" \
     > "$RT_TMP/cli.out" 2> "$RT_TMP/cli.err" < /dev/null
 }
 unit_file() { find "$RT_TMP/ucache" -name "$1.fasl.imports"; }
@@ -264,7 +275,7 @@ EOF
 run_lie() {     # LEVEL
   YALE_HASKELL_SAFETY=$1 YALE_HASKELL_CACHE=all \
     YALE_HASKELL_CACHE_DIR=$RT_TMP/cache YALE_HASKELL_DIALECT=haskell98 \
-    bin/yale-haskell "$RT_TMP/Lie.hs" > "$RT_TMP/cli.out" 2> "$RT_TMP/cli.err"
+    "$YALE_HASKELL_EXE" "$RT_TMP/Lie.hs" > "$RT_TMP/cli.out" 2> "$RT_TMP/cli.err"
 }
 lie_fasls() { find "$RT_TMP/cache" -name 'Lie.fasl' -exec cksum {} \; | sort; }
 run_lie 0       # its outcome is undefined, usually a memory fault
@@ -280,6 +291,21 @@ all=$(lie_fasls)
   [ "$(echo "$all" | cut -d' ' -f1 | sort -u | wc -l)" -ge 2 ] &&
   echo "$all" | grep -qxF "$fast"
 probe "YALE_HASKELL_SAFETY keeps a unit cache per level" $?
+# a thunk taken apart: B's representation is its field, here a thunk
+cat > "$RT_TMP/Lie.hs" <<'EOF'
+import Unsafe.Coerce
+data B a = B a
+first :: (Int, Int) -> Int
+first (a, _) = a
+main :: IO ()
+main = do
+  n <- fmap length (return "ab")
+  print (first (unsafeCoerce (B (n, n * 2)) :: (Int, Int)))
+  print (first (unsafeCoerce (B (product [1 .. n])) :: (Int, Int)))
+EOF
+run_lie 3
+[ $? -eq 1 ] && grep -q 'A thunk (thunk-unevaluated) where' "$RT_TMP/cli.err"
+probe "YALE_HASKELL_SAFETY=3 reports a thunk taken apart" $?
 run_lie 2
 [ $? -eq 1 ] && [ ! -s "$RT_TMP/cli.out" ] &&
   grep -q 'YALE_HASKELL_SAFETY is "2"; it must be' "$RT_TMP/cli.err"

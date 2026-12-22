@@ -47,8 +47,24 @@ operations are strict in it) and return the token."
 ;;; ------------------------------------------------------------------
 ;;; Byte arrays
 
+;;; An access outside a byte array reads or writes the C heap, as GHC's
+;;; does.  A safe build (make SAFE=1, compiler-driver.mumble's
+;;; safety-level) checks each one: (bytes-sap b off n) is the address of B,
+;;; of which the N bytes at OFF are to be used.
+(cl:defmacro bytes-sap (b off n)
+  (cl:if (cl:eql (safety-level) 0)
+         `(prim-bytes-sap ,b)
+         `(checked-bytes-sap ,b ,off ,n)))
+
 (cl:defstruct (prim-bytes (:constructor %make-prim-bytes (sap size)))
   sap size)
+
+(cl:defun checked-bytes-sap (b off n)
+  (cl:when (cl:and (cl:plusp n)
+                   (cl:not (cl:<= 0 off (cl:- (prim-bytes-size b) n))))
+    (cl:error "bytes ~D to ~D of a byte array of ~D bytes"
+              off (cl:+ off n -1) (prim-bytes-size b)))
+  (prim-bytes-sap b))
 
 (cl:defun make-bytes (n)
   (cl:let* ((sap (sb-alien:alien-sap (sb-alien:make-alien (sb-alien:unsigned 8) (cl:max n 1))))
@@ -102,24 +118,24 @@ operations are strict in it) and return the token."
                       do (cl:setf (sb-sys:sap-ref-8 dst i) (sb-sys:sap-ref-8 src i)))))))
 
 (cl:defun prim.copy-byte-array# (src so dst do n s)
-  (with-state (s) (copy-memory (prim-bytes-sap src) so (prim-bytes-sap dst) do n)))
+  (with-state (s) (copy-memory (bytes-sap src so n) so (bytes-sap dst do n) do n)))
 (cl:defun prim.copy-mutable-byte-array# (src so dst do n s)
-  (with-state (s) (copy-memory (prim-bytes-sap src) so (prim-bytes-sap dst) do n)))
+  (with-state (s) (copy-memory (bytes-sap src so n) so (bytes-sap dst do n) do n)))
 (cl:defun prim.copy-byte-array-to-addr# (src so dst n s)
-  (with-state (s) (copy-memory (prim-bytes-sap src) so dst 0 n)))
+  (with-state (s) (copy-memory (bytes-sap src so n) so dst 0 n)))
 (cl:defun prim.copy-mutable-byte-array-to-addr# (src so dst n s)
-  (with-state (s) (copy-memory (prim-bytes-sap src) so dst 0 n)))
+  (with-state (s) (copy-memory (bytes-sap src so n) so dst 0 n)))
 (cl:defun prim.copy-addr-to-byte-array# (src dst do n s)
-  (with-state (s) (copy-memory src 0 (prim-bytes-sap dst) do n)))
+  (with-state (s) (copy-memory src 0 (bytes-sap dst do n) do n)))
 
 (cl:defun prim.set-byte-array# (b off n byte s)
   (with-state (s)
-    (cl:let ((sap (prim-bytes-sap b)))
+    (cl:let ((sap (bytes-sap b off n)))
       (cl:loop for i from off below (cl:+ off n)
                do (cl:setf (sb-sys:sap-ref-8 sap i) (cl:logand byte 255))))))
 
 (cl:defun prim.compare-byte-arrays# (a ao b bo n)
-  (cl:let ((sa (prim-bytes-sap a)) (sb (prim-bytes-sap b)))
+  (cl:let ((sa (bytes-sap a ao n)) (sb (bytes-sap b bo n)))
     (cl:loop for i below n
              do (cl:let ((x (sb-sys:sap-ref-8 sa (cl:+ ao i)))
                          (y (sb-sys:sap-ref-8 sb (cl:+ bo i))))
@@ -135,11 +151,11 @@ operations are strict in it) and return the token."
     (cl:let ((get `(cl:lambda (sap off) (,to (,ref sap (cl:* off ,size)))))
              (put `(cl:lambda (sap off x) (cl:setf (,ref sap (cl:* off ,size)) (,from x)))))
       `(cl:progn
-         (cl:defun ,(name "PRIM.INDEX-~a-ARRAY#") (b i) (cl:funcall ,get (prim-bytes-sap b) i))
+         (cl:defun ,(name "PRIM.INDEX-~a-ARRAY#") (b i) (cl:funcall ,get (bytes-sap b (cl:* i ,size) ,size) i))
          (cl:defun ,(name "PRIM.READ-~a-ARRAY#") (b i s)
-           (state-and s (cl:funcall ,get (prim-bytes-sap b) i)))
+           (state-and s (cl:funcall ,get (bytes-sap b (cl:* i ,size) ,size) i)))
          (cl:defun ,(name "PRIM.WRITE-~a-ARRAY#") (b i x s)
-           (with-state (s) (cl:funcall ,put (prim-bytes-sap b) i x)))
+           (with-state (s) (cl:funcall ,put (bytes-sap b (cl:* i ,size) ,size) i x)))
          (cl:defun ,(name "PRIM.INDEX-~a-OFF-ADDR#") (a i) (cl:funcall ,get a i))
          (cl:defun ,(name "PRIM.READ-~a-OFF-ADDR#") (a i s) (state-and s (cl:funcall ,get a i)))
          (cl:defun ,(name "PRIM.WRITE-~a-OFF-ADDR#") (a i x s)
@@ -147,7 +163,7 @@ operations are strict in it) and return the token."
          (cl:defun ,(name "PRIM.SET-~a-ARRAY#") (b off n x s)
            (with-state (s)
              (cl:loop for i from off below (cl:+ off n)
-                      do (cl:funcall ,put (prim-bytes-sap b) i x))))
+                      do (cl:funcall ,put (bytes-sap b (cl:* i ,size) ,size) i x))))
          (cl:defun ,(name "PRIM.SET-~a-OFF-ADDR#") (a off n x s)
            (with-state (s)
              (cl:loop for i from off below (cl:+ off n)
@@ -177,14 +193,14 @@ operations are strict in it) and return the token."
 (sb-ext:defglobal **int-array-lock** (sb-thread:make-mutex :name "atomic Int arrays"))
 (cl:defun prim.cas-int-array# (b i old new s)
   (cl:let ((cur (sb-thread:with-mutex (**int-array-lock**)
-                  (cl:let* ((sap (prim-bytes-sap b)) (cur (sb-sys:signed-sap-ref-64 sap (cl:* i 8))))
+                  (cl:let* ((sap (bytes-sap b (cl:* i 8) 8)) (cur (sb-sys:signed-sap-ref-64 sap (cl:* i 8))))
                     (cl:when (cl:= cur old) (cl:setf (sb-sys:signed-sap-ref-64 sap (cl:* i 8)) new))
                     cur))))
     (state-and s cur)))
 (cl:defmacro define-fetch-op (name op)
   `(cl:defun ,name (b i x s)
      (cl:let ((cur (sb-thread:with-mutex (**int-array-lock**)
-                     (cl:let* ((sap (prim-bytes-sap b)) (cur (sb-sys:signed-sap-ref-64 sap (cl:* i 8))))
+                     (cl:let* ((sap (bytes-sap b (cl:* i 8) 8)) (cur (sb-sys:signed-sap-ref-64 sap (cl:* i 8))))
                        (cl:setf (sb-sys:signed-sap-ref-64 sap (cl:* i 8))
                                 (wrap-int64 (,op cur x)))
                        cur))))
@@ -200,9 +216,9 @@ operations are strict in it) and return the token."
 (define-fetch-op prim.fetch-xor-int-array# cl:logxor)
 (define-fetch-op prim.fetch-nand-int-array# lognand2)
 (cl:defun prim.atomic-read-int-array# (b i s)
-  (state-and s (sb-sys:signed-sap-ref-64 (prim-bytes-sap b) (cl:* i 8))))
+  (state-and s (sb-sys:signed-sap-ref-64 (bytes-sap b (cl:* i 8) 8) (cl:* i 8))))
 (cl:defun prim.atomic-write-int-array# (b i x s)
-  (with-state (s) (cl:setf (sb-sys:signed-sap-ref-64 (prim-bytes-sap b) (cl:* i 8)) x)))
+  (with-state (s) (cl:setf (sb-sys:signed-sap-ref-64 (bytes-sap b (cl:* i 8) 8) (cl:* i 8)) x)))
 
 ;;; ------------------------------------------------------------------
 ;;; Addresses

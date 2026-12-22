@@ -176,6 +176,7 @@ make                               # compiler, Haskell 98 prelude, build/sbcl/ha
 make test                          # haskell98 suite: 925 passed on 2026-11-12 (about 5 min)
 tests/run-tests -v -j 8 tests/haskell98/language   # a subset; -v shows diffs
 make haskell-1.2 && tests/run-tests tests/haskell-1.2   # 20 passed on 2026-11-12
+make SAFE=1 test                   # the suite with type checks in the Prelude, runtime and programs
 make embed-test                    # 2 passed on 2026-11-12
 tools/bound 900 make liquid-test   # hangs in Z3 until YHS-0.2; needs z3
 scripts/check.sh                   # the single gate (from YHS-0.3)
