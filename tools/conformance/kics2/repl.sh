@@ -31,7 +31,7 @@ case "$1" in
   mkdir -p "$tmphome"
   (cd "$dist/src" && ln -sf ../bin bin && ln -sf ../lib lib &&
    HOME=$tmphome ../bin/.local/kics2c -v1 \
-     -i ".:../lib:$(ls -d ../.cpm/packages/*/src | tr '\n' ':' | sed 's/:$//')" \
+     -i ".:../lib:$(printf '%s:' ../.cpm/packages/*/src | sed 's/:$//')" \
      KiCS2.REPL)
   rm -rf "$tmphome"
 

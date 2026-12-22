@@ -23,7 +23,11 @@ done
 shift $((OPTIND - 1))
 
 if [ $# -gt 0 ]; then names=$*
-else names=$(cd bench && ls *.hs | sed 's/\.hs$//' | grep -v '^_'); fi
+else
+  names=$(cd bench && for f in *.hs; do
+            case $f in _*) ;; *) echo "${f%.hs}" ;; esac
+          done)
+fi
 
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
@@ -55,6 +59,7 @@ stats() {
 }
 
 bench_one _overhead
+# shellcheck disable=SC2046  # two numbers, split on purpose (YHS-0.3)
 set -- $(stats)
 omin=$1 omed=$2
 echo "runs per program: $runs;  fixed overhead (hello world): min $omin s, median $omed s"
@@ -62,6 +67,7 @@ printf '%-12s %8s %8s   %8s %8s  %s\n' program min median min-ovh med-ovh check
 rc=0
 for n in $names; do
   bench_one "$n"
+  # shellcheck disable=SC2046  # as above (YHS-0.3)
   set -- $(stats)
   printf '%-12s %8.3f %8.3f   %8.3f %8.3f  %s\n' "$n" "$1" "$2" \
     "$(echo "$1 $omin" | awk '{print $1-$2}')" \

@@ -28,6 +28,7 @@ make deps       # ocicl install: fetch the Lisp libraries into ocicl/
 make            # compiler, Haskell 98 prelude, build/sbcl/haskell98/yale-haskell
 make haskell-1.2  # also the Haskell 1.2 system (only for --haskell1.2)
 make test       # run the test suite
+scripts/check.sh  # every check CI runs: shellcheck, both dialects, embed, liquid
 make clean      # remove build/
 ```
 

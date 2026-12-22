@@ -80,20 +80,27 @@ jobs:
       - name: Install Lisp libraries
         run: make deps || (sleep 15 && make deps) || (sleep 45 && make deps)
 
-      - name: Build
-        run: make
+      # The gate (YHS-0.3).  It shows what failed, so nothing is run twice.
+      # Each stage runs on at least one system, and only the build and the
+      # main suite on both, to keep the jobs short:
+      # - Linux leaves out liquid: Ubuntu's Z3 (4.8.12) rejects the
+      #   comparison of two Bools in tests/liquid/fq/pos/bool03.fq, which
+      #   Homebrew's Z3 accepts;
+      # - macOS leaves out haskell-1.2 and embed, and skips shellcheck
+      #   if its image has none.
+      # -j stays at 1: tests that fill a cold unit cache together can leave
+      # units in it that do not match each other (notes/YHS-0.3.md).
+      - name: Check
+        run: >-
+          scripts/check.sh
+          ${{ runner.os == 'Linux' && '--skip liquid' || '--skip haskell-1.2 --skip embed' }}
 
-      - name: Test
-        run: make test
-
-      - name: Show test failures in detail
-        if: failure()
-        run: tests/run-tests -v | grep -Ev '^(pass|xfail) ' || true
-
-      - name: Upload build logs
+      - name: Upload logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: build-logs-${{ matrix.os }}
-          path: build/sbcl/logs
+          path: |
+            build/check
+            build/sbcl/logs
           if-no-files-found: ignore

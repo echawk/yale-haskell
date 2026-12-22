@@ -8,13 +8,15 @@
 # default is all of tests/.  -v shows diffs and error output for
 # failures, -t sets the per-test time limit (default 120 seconds), and
 # -j runs that many tests at once (default 1).  Exit status is 1 if any
-# test FAILs or unexpectedly passes.
+# test FAILs or unexpectedly passes.  tests/haskell98/liquid is skipped,
+# with a message, when there is no Z3.
 
 cd "$(dirname "$0")/.." || exit 1
 
 # The time limit: SIGKILL from the parent, since SBCL handles SIGALRM
 # itself (an alarm left a looping test running).  Exit status 142 on
 # timeout, as the alarm gave.
+# shellcheck disable=SC2016  # Perl's variables, not the shell's (YHS-0.3)
 LIMITED='$t = shift; $pid = fork; if (!$pid) { exec @ARGV; exit 127 }
 $SIG{ALRM} = sub { kill 9, $pid; waitpid $pid, 0; exit 142 }; alarm $t;
 waitpid $pid, 0; exit($? & 127 ? 128 + ($? & 127) : $? >> 8)'
@@ -47,11 +49,13 @@ run_one() {
     *.repl)
       # an interactive session: the .repl file is typed at the prompt;
       # the banner (version, back end) is not compared
+      # shellcheck disable=SC2086  # .flags holds several words (YHS-0.3)
       perl -e "$LIMITED" "$RT_LIMIT" \
         env YALE_HASKELL_DIALECT="$dialect" bin/yale-haskell $flags repl \
         < "$hs" 2> "$err" | sed 1d > "$out"
       status=$? ;;
     *)
+      # shellcheck disable=SC2086  # .flags and .args hold several words (YHS-0.3)
       perl -e "$LIMITED" "$RT_LIMIT" \
         env YALE_HASKELL_DIALECT="$dialect" bin/yale-haskell $flags "$hs" $args \
         < "$in" > "$out" 2> "$err"
@@ -113,6 +117,17 @@ export RT_TMP RT_LIMIT RT_VERBOSE
 YALE_HASKELL_CACHE=${YALE_HASKELL_CACHE:-library}
 export YALE_HASKELL_CACHE
 
+# have_z3: is there a Z3 where src/liquid/z3.lisp looks for one?
+have_z3() {
+  if [ -n "${YALE_LIQUID_Z3:-}" ]; then [ -e "$YALE_LIQUID_Z3" ]
+  else
+    [ -e /opt/homebrew/bin/z3 ] || [ -e /usr/local/bin/z3 ] ||
+      [ -e /usr/bin/z3 ] || command -v z3 > /dev/null 2>&1
+  fi
+}
+z3=no; have_z3 && z3=yes
+skipped=0
+
 # Collect the tests: .hs files (programs) and .repl files (interactive
 # sessions) with a .stdout or .exit, under a dialect directory.
 n=0
@@ -127,9 +142,16 @@ for hs in $(find "$@" -name '*.hs' -o -name '*.repl' | sort); do
     haskell-1.2) [ -x build/sbcl/haskell-1.2/yale-haskell ] || continue ;;
     *) continue ;;
   esac
+  # --liquid programs: without Z3 they all stop with exit status 1, which
+  # the ones that must be rejected would even count as a pass.
+  case "$z3 $rel" in
+    no\ haskell98/liquid/*) skipped=$((skipped+1)); continue ;;
+  esac
   n=$((n+1))
   echo "$n $hs"
 done > "$RT_TMP/list"
+[ "$skipped" -eq 0 ] ||
+  echo "SKIPPED: $skipped tests in tests/haskell98/liquid: Z3 not found (install z3 or set YALE_LIQUID_Z3)"
 
 # report N HS: print test N's report (all of it with -v, otherwise only
 # failures) and add its first word to the summary.
