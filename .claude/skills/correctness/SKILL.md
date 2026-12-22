@@ -35,11 +35,11 @@ note with the real command.
 | Mallet | `mallet src` | Not installed; YHS-0.4 decides (**verify** handling of mumble macros). |
 | Safe mode | `YALE_HASKELL_SAFETY=3 bin/yale-haskell F.hs`; `make SAFE=1 test` | Planned in YHS-1.1 and YHS-1.2. Uses code quality 0 (`safety 3`) from `src/mumble/cl-definitions.lisp`. |
 | Typed-core lint | `YALE_HASKELL_LINT=1 tests/run-tests ...`; census: `tools/typed-core.py -v` | The census is available now. The lint is planned in YHS-1.3. |
-| Metamorphic runner | `tools/conformance/metamorphic.py -j 8 PATH...` | Planned in YHS-1.4. Until then, run the configurations by hand (below). |
+| Metamorphic runner | `tools/conformance/metamorphic.py -j 8 PATH...` | Available. `--passes` adds each pass switched off alone; a mismatch names the pass that causes it. |
 | Coverage | `make coverage` (sb-cover) | Planned in YHS-1.5. |
 | Fuzzer | `tools/fuzz/run --seed S --count N` | Planned in YHS-2.4 to YHS-2.6. Interface fixed by that ticket. |
 
-**Manual configuration check** (until YHS-1.4):
+**Manual configuration check** (one program):
 ```sh
 tools/bound 120 bin/yale-haskell T.hs                > out.default.txt
 tools/bound 120 bin/yale-haskell -O T.hs             > out.noopt.txt
