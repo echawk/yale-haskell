@@ -14,6 +14,7 @@ GHC is not needed.
 
 ```sh
 git clone <this repository> yale-haskell && cd yale-haskell
+git submodule update --init   # MicroCabal, for Hackage packages (tools/microcabal/mcabal)
 make deps        # ocicl install: the Lisp libraries, into ocicl/
 make             # the compiler, the Haskell 98 library, bin/yale-haskell
 ```

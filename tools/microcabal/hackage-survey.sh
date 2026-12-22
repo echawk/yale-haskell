@@ -18,6 +18,11 @@ limit=900
 CABALDIR=${CABALDIR:-$top/build/mcabal}
 export CABALDIR
 mkdir -p "$CABALDIR/survey" "$CABALDIR/work"
+if [ ! -d tools/microcabal/MicroCabal/src ] &&
+   ! git submodule update --init tools/microcabal/MicroCabal; then
+  echo "SKIPPED: the submodule is absent; run: git submodule update --init tools/microcabal/MicroCabal"
+  exit 0
+fi
 [ -f "$CABALDIR/packages.txt" ] || tools/microcabal/mcabal update || exit 1
 [ $# -eq 0 ] && set -- \
   split safe extra data-default dlist tagged base-orphans colour \
