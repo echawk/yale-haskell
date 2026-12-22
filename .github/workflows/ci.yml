@@ -26,9 +26,12 @@ jobs:
         with:
           submodules: recursive
 
-      # Linux: the official binary tarball of the pinned version.
+      # Linux: the official binary tarball of the pinned version.  It and
+      # ocicl's are unpacked outside the checkout, whose own shell scripts
+      # and Lisp files scripts/check.sh looks at.
       - name: Install SBCL (Linux)
         if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}
         run: |
           sudo apt-get update
           sudo apt-get install -y z3
@@ -55,6 +58,7 @@ jobs:
 
       - name: Install ocicl (Linux)
         if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}
         run: |
           curl -fsSL -o ocicl.tar.gz \
             "https://github.com/ocicl/ocicl/releases/download/v${OCICL_VERSION}/ocicl-${OCICL_VERSION}-linux-amd64.tar.gz"

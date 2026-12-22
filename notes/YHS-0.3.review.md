@@ -22,3 +22,9 @@ The question on CI: leaving haskell-1.2 and embed out on macOS is acceptable; ea
 
 ## Roadmap amendments
 None.
+
+## Round 2 (2026-12-22)
+
+- **Verdict:** approve, with a fix to `ci.yml`
+
+CI run 51001222939 on `da35b88`: Ubuntu failed in the shellcheck stage only, on SBCL's own scripts, which the workflow had unpacked into the checkout; the haskell98 stage gave `930 passed, 0 failed`, haskell-1.2 `23 passed`, embed `2 passed`. The workflow now unpacks SBCL and ocicl in the runner's temporary directory. The macOS job never ran: GitHub had no runner free ("The job was not acquired by Runner of type hosted even after multiple attempts").
