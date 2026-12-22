@@ -1,0 +1,36 @@
+$ git diff
+diff --git a/src/compiler/util/type-utils.mumble b/src/compiler/util/type-utils.mumble
+index c3e272c..1ec8ac1 100644
+--- a/src/compiler/util/type-utils.mumble
++++ b/src/compiler/util/type-utils.mumble
+@@ -808,3 +808,7 @@
+ 
+ (define (decl-var decl)
+   (var-ref-var (var-pat-var (valdef-lhs decl))))
++
++(define (yhs-0.4-scratch x)
++  (let ((unused  (cdr x)))
++    (car *yhs-0.4-no-such-variable*)))
+$ scripts/check.sh --ratchet; echo "exit status $?"
+==> build
+==> ratchet
+The build logs cover only part of the source: rebuilding all of it.
+  compiler               build/sbcl/logs/compiler.log
+  haskell98-prelude      build/sbcl/logs/haskell98-prelude.log
+  haskell98-image        build/sbcl/logs/haskell98-image.log
+Built build/sbcl/haskell98/yale-haskell.  Run bin/yale-haskell [file.hs].
+RAISED sbcl/compiler/WARNING                      94  baseline 93
+RAISED sbcl/compiler/STYLE-WARNING               110  baseline 109
+ok     sbcl/haskell98-prelude/WARNING              0
+ok     sbcl/haskell98-prelude/STYLE-WARNING       14
+ok     sbcl/haskell98-image/WARNING                0
+ok     sbcl/haskell98-image/STYLE-WARNING          4
+skip   ocicl-lint                                  -  ocicl not found
+skip   mallet                                      -  mallet not found
+ok     xfail                                       0
+2 raised, 0 to lower, 2 skipped
+
+pass  build          18s
+FAIL  ratchet        34s  exit status 1; 2 raised, 0 to lower, 2 skipped; see build/check/ratchet.log
+check: FAILED
+exit status 1

@@ -4,18 +4,20 @@
 # CI runs it (.github/workflows/ci.yml), builders before review and
 # reviewers before a merge.
 #
-#   scripts/check.sh [--quick] [--skip STAGE]... [-j JOBS] [-t SECONDS]
+#   scripts/check.sh [--quick | --ratchet] [--skip STAGE]... [-j JOBS] [-t SECONDS]
 #
 # Stages, in order:
 #   - shellcheck    the repository's shell scripts (skipped without shellcheck)
 #   - build         make
+#   - ratchet       scripts/ratchet.sh: warning, lint and .xfail counts against
+#                   scripts/ratchet-baseline.txt
 #   - haskell98     make test, on tests/haskell98
 #   - haskell-1.2   make haskell-1.2, then tests/run-tests tests/haskell-1.2
 #   - embed         make embed-test
 #   - liquid        make liquid-test (its solver tests are skipped without Z3)
 #
-# --quick runs only the build (which the tests need) and
-# tests/haskell98/smoke.  --skip leaves a stage out; -j and -t go to
+# --quick runs only the build (which the others need), the ratchet and
+# tests/haskell98/smoke; --ratchet only the build and the ratchet.  --skip leaves a stage out; -j and -t go to
 # tests/run-tests.  Every stage runs even if an earlier one failed, except
 # that nothing is tested after a failed build.  Each stage's output goes to
 # build/check/<stage>.log, and is shown, without its passing tests, when
@@ -25,10 +27,10 @@
 
 cd "$(dirname "$0")/.." || exit 2
 
-stages="shellcheck build haskell98 haskell-1.2 embed liquid"
+stages="shellcheck build ratchet haskell98 haskell-1.2 embed liquid"
 
 usage() {
-  echo "usage: scripts/check.sh [--quick] [--skip STAGE]... [-j JOBS] [-t SECONDS]" >&2
+  echo "usage: scripts/check.sh [--quick | --ratchet] [--skip STAGE]... [-j JOBS] [-t SECONDS]" >&2
   echo "stages: $stages" >&2
   exit 2
 }
@@ -38,10 +40,10 @@ is_in() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
 
 number() { case $1 in ''|*[!0-9]*|0) usage ;; esac; }
 
-quick=no skip="" testflags=-v
+mode=full skip="" testflags=-v
 while [ $# -gt 0 ]; do
   case $1 in
-    --quick) quick=yes; shift ;;
+    --quick|--ratchet) [ "$mode" = full ] || usage; mode=${1#--}; shift ;;
     --skip) is_in "${2:-?}" "$stages" || usage; skip="$skip $2"; shift 2 ;;
     -j|-t) number "${2:-}"; testflags="$testflags $1 $2"; shift 2 ;;
     *) usage ;;
@@ -66,7 +68,7 @@ stage() {
     record skip "$name" - "--skip $name"
     return
   fi
-  if [ "$built" = no ] && is_in "$name" "haskell98 haskell-1.2 embed"; then
+  if [ "$built" = no ] && is_in "$name" "ratchet haskell98 haskell-1.2 embed"; then
     record skip "$name" - "the build failed"
     return
   fi
@@ -94,7 +96,7 @@ skipped=77
 # note: what a finished stage has to say: its test counts, and what it
 # skipped.
 note() {
-  grep -aE '^(SKIPPED: |OK: |[0-9]+ passed, )' "$log" | awk '{ printf "%s; ", $0 }'
+  grep -aE '^(SKIPPED: |OK: |[0-9]+ (passed|raised), )' "$log" | awk '{ printf "%s; ", $0 }'
 }
 
 # The shell scripts are the files that start with a sh or bash #! line, and
@@ -127,17 +129,17 @@ haskell12_stage() {
   tests/run-tests $testflags tests/haskell-1.2
 }
 
-if [ "$quick" = yes ]; then
-  stage build make
-  stage haskell98 make test TESTFLAGS="$testflags tests/haskell98/smoke"
-else
-  stage shellcheck shellcheck_stage
-  stage build make
-  stage haskell98 make test TESTFLAGS="$testflags tests/haskell98"
-  stage haskell-1.2 haskell12_stage
-  stage embed make embed-test
-  stage liquid tools/bound 900 make liquid-test
-fi
+[ "$mode" = full ] && stage shellcheck shellcheck_stage
+stage build make
+stage ratchet scripts/ratchet.sh
+case $mode in
+  quick) stage haskell98 make test TESTFLAGS="$testflags tests/haskell98/smoke" ;;
+  full)
+    stage haskell98 make test TESTFLAGS="$testflags tests/haskell98"
+    stage haskell-1.2 haskell12_stage
+    stage embed make embed-test
+    stage liquid tools/bound 900 make liquid-test ;;
+esac
 
 echo
 cat "$summary"

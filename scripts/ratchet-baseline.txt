@@ -1,0 +1,55 @@
+# ratchet-baseline.txt -- the counts scripts/ratchet.sh holds the repository
+# to.  They only go down: a ticket that lowers a count lowers it here too,
+# and raising one needs the reviewer's agreement and a ticket ID beside it.
+#
+# One counter per line: KEY COUNT.  A COUNT that ends in `?' was not measured
+# with scripts/ratchet.sh; a count above it is reported but does not fail.
+# `?' alone means that nobody has measured it.  To settle one, run
+# `scripts/check.sh --ratchet' where the tool is installed and write down the
+# count it prints.
+#
+# How the counts stay the same on Linux and macOS:
+# - The SBCL counters read the logs of a complete build (ratchet.sh rebuilds
+#   when they are partial) and leave out the libraries in ocicl/, whose
+#   code differs by system.
+# - SBCL's own version changes its warnings.  With another version than the
+#   one below, a count above the baseline is reported but does not fail.
+# - The other counters read only files that git tracks or could add.
+
+# The SBCL that gave the sbcl/ counts (x.y.z; anything after it is ignored).
+sbcl-version 2.6.10
+
+# "caught WARNING" and "caught STYLE-WARNING" in build/sbcl/logs/<log>.log.
+# Measured 2026-12-22 on Linux x86-64 (YHS-0.4).
+sbcl/compiler/WARNING 93
+sbcl/compiler/STYLE-WARNING 109
+sbcl/haskell98-prelude/WARNING 0
+sbcl/haskell98-prelude/STYLE-WARNING 14
+sbcl/haskell98-image/WARNING 0
+sbcl/haskell98-image/STYLE-WARNING 4
+
+# `ocicl lint DIR' (ocicl 2.20.0), per directory with .lisp files; it does
+# not read .mumble.  src/liquid's count is the owner's, from macOS on
+# 2026-11-12, before YHS-0.2 changed that directory.
+ocicl-lint/src/base ?
+ocicl-lint/src/cli ?
+ocicl-lint/src/ffi ?
+ocicl-lint/src/liquid 691?
+ocicl-lint/src/mumble ?
+ocicl-lint/tools/asdf ?
+ocicl-lint/tools/build ?
+
+# `mallet DIR' (Mallet v0.9.1).  Not measured: Mallet is on neither the
+# owner's machine nor the one YHS-0.4 was built on, and installing it is a
+# new dependency, which needs the owner's decision.  So it is still open
+# whether it copes with mumble's macros and #t/#f syntax in src/mumble.
+mallet/src/base ?
+mallet/src/cli ?
+mallet/src/ffi ?
+mallet/src/liquid ?
+mallet/src/mumble ?
+mallet/tools/asdf ?
+mallet/tools/build ?
+
+# Tests marked as expected to fail: tests/**/*.xfail.
+xfail 0

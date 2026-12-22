@@ -75,9 +75,11 @@ dialect_env = PRELUDE=$(Y2)/lib/$(1)/prelude \
   LIBRARYBIN=$(Y2)/$(BUILD)/$(1)/lib
 
 # Run a build step quietly, keeping the full output in a log file.
-# $(1) = log name, $(2) = command.
+# $(1) = log name, $(2) = command.  The .start file dates the start of the
+# step, so scripts/ratchet.sh can tell whether the log covers everything.
 define step
 	@mkdir -p $(LOGS)
+	@touch $(LOGS)/$(1).start
 	@printf '  %-22s %s\n' $(1) '$(LOGS)/$(1).log'
 	@$(2) > $(LOGS)/$(1).log 2>&1 || { tail -40 $(LOGS)/$(1).log; \
 	  echo "*** $(1) failed; full log in $(LOGS)/$(1).log"; exit 1; }
