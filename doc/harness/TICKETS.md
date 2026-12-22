@@ -51,6 +51,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-0.8 | Conformance baselines | YHS-0.6 | todo | Creates `doc/harness/baselines.md`. |
 | YHS-0.9 | Hermetic build check | — | blocked | Merged into `ng`; post-merge SBCL suite timed out. See `notes/YHS-0.9.review.md`. |
 | YHS-0.9a | Large derived records compile in seconds | — | review | Branch `ticket/YHS-0.9a-large-record-compile-time`; the cause of YHS-0.9's intermittent timeout; note `notes/YHS-0.9a.md`. |
+| YHS-0.9b | Parallel runs corrupt the unit cache | — | review | Branch `ticket/YHS-0.9b-unit-cache-race`; note `notes/YHS-0.9b.md`. |
 | GATE-0 | Milestone 0 gate | YHS-0.1–0.9 | todo | Needs the human's push of `ng` and green CI. |
 
 ## Milestone 1 — Correctness infrastructure

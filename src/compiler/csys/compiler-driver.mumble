@@ -457,7 +457,9 @@
     (let ((cflags  (unit-cflags c cflags)))
       (if (and (not (unit-locked? c)) (unit-valid? c cflags))
 	  (load-compiled-unit c (cflags-load-code? cflags))
-	  (compile-unit-locked c cflags (function locally-compile)))))
+	  (compile-unit-locked
+	    c cflags (function locally-compile)
+	    (lambda (c) (load-compiled-unit c (cflags-load-code? cflags)))))))
   (setf (ucache-status c) 'loaded)
   ;; Hack, hack.  When loading the prelude, make sure magic symbol
   ;; table stuff is initialized.
@@ -970,8 +972,6 @@
 		   (elapsed-time (- current-time phase-start-time)))
 	      (format '#t "Interface complete: ~A seconds~%" elapsed-time)
 	      (force-output)))))
-      (when (unit-in-cache? c)
-	(write-unit-imports c))
       ;; Write code file if necessary.
       (when (cflags-write-code? cflags)
 	(if (cflags-compile-code? cflags)

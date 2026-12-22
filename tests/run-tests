@@ -207,6 +207,48 @@ else
 fi
 rm -f "$RT_TMP/exe"
 
+# The unit cache (src/compiler/csys/unit-cache.mumble): a run waits for the
+# process that is compiling a unit it needs, and a unit is valid only with
+# the very compilation of its imports that it was compiled against.
+probe() {   # NAME STATUS
+  if [ "$2" -eq 0 ]; then
+    echo pass >> "$RT_TMP/summary"
+    [ "$RT_VERBOSE" = 1 ] && echo "pass  $1"
+  else
+    echo FAIL >> "$RT_TMP/summary"
+    echo "FAIL  $1"; head -5 "$RT_TMP/cli.out" "$RT_TMP/cli.err"
+  fi
+}
+mkdir "$RT_TMP/units"
+echo 'module A where { a :: Int; a = 42 }' > "$RT_TMP/units/A.hs"
+echo 'import A; main = print a' > "$RT_TMP/units/Prog.hs"
+# (a source as new as its unit is compiled again)
+touch -t 200001010000 "$RT_TMP/units/A.hs" "$RT_TMP/units/Prog.hs"
+run_prog() {
+  YALE_HASKELL_CACHE=all YALE_HASKELL_CACHE_DIR=$RT_TMP/ucache \
+    YALE_HASKELL_DIALECT=haskell98 bin/yale-haskell "$RT_TMP/units/Prog.hs" \
+    > "$RT_TMP/cli.out" 2> "$RT_TMP/cli.err" < /dev/null
+}
+unit_file() { find "$RT_TMP/ucache" -name "$1.fasl.imports"; }
+stamp_of() { head -1 "$(unit_file "$1")"; }
+imports_a_at() { grep -q "/A.hs $1\$" "$(unit_file Prog)"; }
+run_prog
+a=$(unit_file A)
+imports_a_at "$(stamp_of A)"
+probe "unit cache: imports are stamped" $?
+sed '1s/.*/another/' "$a" > "$a.new" && mv "$a.new" "$a"
+run_prog && [ "$(cat "$RT_TMP/cli.out")" = 42 ] && imports_a_at another
+probe "unit cache: another compilation of an import" $?
+rm "$a"                                   # A is being compiled, by this shell
+echo $$ > "${a%.imports}.lock"
+run_prog & pid=$!
+sleep 1
+kill -0 $pid 2> /dev/null && [ ! -f "$a" ]; waits=$?
+rm "${a%.imports}.lock"
+wait $pid && [ $waits -eq 0 ] && [ "$(cat "$RT_TMP/cli.out")" = 42 ] &&
+  imports_a_at "$(stamp_of A)"
+probe "unit cache: a run waits for a unit's writer" $?
+
 count() { grep -c "^$1\$" "$RT_TMP/summary"; }
 pass=$(count pass) fail=$(count FAIL) xfail=$(count xfail) xpass=$(count XPASS)
 echo "$pass passed, $fail failed, $xfail expected failures, $xpass unexpected passes"
