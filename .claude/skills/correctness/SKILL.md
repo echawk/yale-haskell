@@ -29,8 +29,8 @@ note with the real command.
 
 | Tool | Command | Status |
 |---|---|---|
-| Ratchet counters | `scripts/check.sh --ratchet` | Planned in YHS-0.4. Counts SBCL WARNING/STYLE-WARNING per build log, `ocicl lint` per directory, Mallet, `.xfail` files, typed-core disagreements, metamorphic mismatches and the coverage floor. |
-| SBCL warnings | `grep -c 'caught WARNING' build/sbcl/logs/compiler.log` | Available. Baseline 2026-11-12: compiler.log 4 WARNING / 3 STYLE-WARNING; haskell98-image.log 0 / 19. |
+| Ratchet counters | `scripts/check.sh --ratchet` | Available: SBCL WARNING/STYLE-WARNING per build log, `ocicl lint` and Mallet per directory where installed, `.xfail` files. Baseline in `scripts/ratchet-baseline.txt`. |
+| SBCL warnings | `grep -c 'caught WARNING' build/sbcl/logs/compiler.log` | Use the ratchet: it also counts `COMMON-LISP:WARNING`. |
 | `ocicl lint` | `ocicl lint src/liquid` (`.lisp` only; ignores `.mumble`) | Available. 691 findings in `src/liquid` on 2026-11-12. Do not run `--fix` across files outside your ticket. |
 | Mallet | `mallet src` | Not installed; YHS-0.4 decides (**verify** handling of mumble macros). |
 | Safe mode | `YALE_HASKELL_SAFETY=3 bin/yale-haskell F.hs`; `make SAFE=1 test` | Planned in YHS-1.1 and YHS-1.2. Uses code quality 0 (`safety 3`) from `src/mumble/cl-definitions.lisp`. |
