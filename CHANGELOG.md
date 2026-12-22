@@ -26,6 +26,8 @@ Toward Agda 2.8.0.2 and the rest of its dependency chain
 vector-hashtables, zlib, pqueue, nonempty-containers, invariant,
 profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
 
+- **Safe mode:** `YALE_HASKELL_SAFETY=1` or `3` compiles programs and
+  library modules with type checks (README.md).
 - **Type system:**
   - ImplicitParams: `?x :: t` is PreludeModern's `IP "x" t`, `?x` is
     `ip @"x"`, and `let ?x = e` gives the constraint to its body.

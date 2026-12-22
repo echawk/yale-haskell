@@ -104,6 +104,11 @@
           (t (list* arg "--" (rest argv))))))
 
 (defun apply-options (cmd)
+  ;; a bad $YALE_HASKELL_SAFETY is reported here, before anything is compiled
+  (handler-case (mumble-call "SAFETY-LEVEL")
+    (error (c)
+      (format *error-output* "yale-haskell: ~a~%" c)
+      (uiop:quit 1)))
   ;; batch runs print only the program's output; :set printers changes it
   (mumble-set "*PRINTERS*" '())
   (let ((backend (clingon:getopt* cmd :backend))

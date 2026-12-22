@@ -99,6 +99,15 @@ starts a new cache and removes those of the same checkout's older
 builds.  See
 `src/compiler/csys/unit-cache.mumble`.
 
+Generated code is compiled without type checks (Lisp's `safety 0`), so a
+compiler bug or a wrong `unsafeCoerce` can be a memory fault or a wrong
+answer.  `YALE_HASKELL_SAFETY=3` (or `1`, cheaper checks) compiles the
+program and the library modules it imports with checks instead: such a
+value is then an error that names it (`The value 42 is not of type
+LIST`).  It is for finding bugs: programs compile and run slower.  Safe
+and unchecked modules are cached apart.  The Prelude in the executable
+stays unchecked.
+
 Modules are looked for next to the importing file, then in the `-i DIR`
 directories (and `$YALE_HASKELL_PATH`, colon-separated), then in
 installed packages: `--package-db DIR` (or `$YALE_HASKELL_PACKAGE_DB`)

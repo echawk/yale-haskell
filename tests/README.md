@@ -49,6 +49,10 @@ tests/<dialect>/<area>/<name>.repl      an interactive session instead of a prog
   it automatically, so a test that imports a library lists the
   library's unit, e.g. `$HASKELL_LIBRARY/List.hu`.  Helper modules
   live next to the test; see `haskell-1.2/demo/calendar-main.hu`.
+- **Safe mode.**  `YALE_HASKELL_SAFETY=3 tests/run-tests ...` compiles
+  the tests and the libraries they import with type checks (README.md).
+  Every run ends with checks of the command line, `yale-haskell build`
+  and safe mode itself, which no single `.hs` file can express.
 - **Expected failures.**  A test for something not implemented yet
   gets a `.xfail` file whose first line says what is missing, e.g.
   `needs do-notation (M4)`.  It is reported as `xfail` while it fails,

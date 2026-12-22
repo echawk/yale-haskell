@@ -33,7 +33,7 @@ note with the real command.
 | SBCL warnings | `grep -c 'caught WARNING' build/sbcl/logs/compiler.log` | Use the ratchet: it also counts `COMMON-LISP:WARNING`. |
 | `ocicl lint` | `ocicl lint src/liquid` (`.lisp` only; ignores `.mumble`) | Available. 691 findings in `src/liquid` on 2026-11-12. Do not run `--fix` across files outside your ticket. |
 | Mallet | `mallet src` | Not installed; YHS-0.4 decides (**verify** handling of mumble macros). |
-| Safe mode | `YALE_HASKELL_SAFETY=3 bin/yale-haskell F.hs`; `make SAFE=1 test` | Planned in YHS-1.1 and YHS-1.2. Uses code quality 0 (`safety 3`) from `src/mumble/cl-definitions.lisp`. |
+| Safe mode | `YALE_HASKELL_SAFETY=3 bin/yale-haskell F.hs`; `make SAFE=1 test` | The variable (`1` or `3`) works since YHS-1.1: program and library units, with their own unit cache; the Prelude in the image stays unchecked. `make SAFE=1` is planned in YHS-1.2. |
 | Typed-core lint | `YALE_HASKELL_LINT=1 tests/run-tests ...`; census: `tools/typed-core.py -v` | The census is available now. The lint is planned in YHS-1.3. |
 | Metamorphic runner | `tools/conformance/metamorphic.py -j 8 PATH...` | Available. `--passes` adds each pass switched off alone; a mismatch names the pass that causes it. |
 | Coverage | `make coverage` (sb-cover) | Planned in YHS-1.5. |
