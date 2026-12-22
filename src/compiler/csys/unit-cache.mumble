@@ -4,7 +4,8 @@
 ;;; Prelude: the program and the library modules it imports.  With one,
 ;;; a unit compiled once writes its code and interface files under the
 ;;; cache directory, and later runs load those while they are current
-;;; (unit-valid?: newer than the unit's sources and the units it imports).
+;;; (unit-valid?: newer than the unit's sources and the units it imports,
+;;; and compiled against these very compilations of them).
 ;;;
 ;;; Each unit's files are put at the absolute name of the files a .hu
 ;;; file's :output would give, under
@@ -173,27 +174,71 @@
 (define (unit-imports-filename c)
   (string-append (ucache-cfile c) ".imports"))
 
+;;; Names do not say which compilation of an import this unit's code goes
+;;; with, and that matters: a unit's generated constants are numbered, a
+;;; compilation of it at another time numbers them otherwise, and code
+;;; that imports one of them then gets another value (an unchecked type
+;;; error: a memory fault).  Dates do not say it either, as a process may
+;;; hold one compilation in memory while another's is on disk.  So each
+;;; compilation of a cached unit has a stamp, and the file has the unit's
+;;; own on its first line and each import's after its name:
+;;;
+;;;   5c1.f2k0q.7
+;;;   $PRELUDE/Prelude.hu -
+;;;   $HASKELL_LIBRARY/Data/Maybe.hu 5c1.f2k0q.3
+;;;
+;;; "-" is a unit not in the cache, such as the Prelude, which the cache
+;;; directory's name stands for.
+;;;
+;;; The file is written last and removed first (compile-unit-locked), so a
+;;; unit whose writer was killed halfway has none and is not valid.
+
+(define *unit-stamps* (lisp:make-hash-table :test (function lisp:eq)))
+(define *unit-stamp-count* 0)
+
+(define (unit-stamp c)
+  (lisp:gethash c *unit-stamps* "-"))
+
+(define (set-unit-stamp c stamp)
+  (setf (lisp:gethash c *unit-stamps*) stamp))
+
+(define (new-unit-stamp)
+  (lisp:format lisp:nil "~36R.~36R.~36R" (host-pid) (lisp:get-universal-time)
+	       (incf *unit-stamp-count*)))
+
 (define (write-unit-imports c)
   (call-with-output-file (unit-imports-filename c)
     (lambda (port)
-      (dolist (u (unit-imports-names c))
-	(write-string u port)
+      (dolist (l (cons (unit-stamp c) (unit-imports-lines c)))
+	(write-string l port)
 	(write-char #\newline port)))))
+
+;;; Whether C's files are of a compilation against its imports as they are
+;;; in this process, which has loaded them; if so C takes their stamp.
 
 (define (unit-imports-unchanged? c)
   (let ((file  (unit-imports-filename c)))
     (and (file-exists? file)
-	 (equal? (call-with-input-file file
-		   (lambda (port)
-		     (do ((line (read-line port) (read-line port))
-			  (lines '() (cons line lines)))
-			 ((eof-object? line) (reverse lines)))))
-		 (unit-imports-names c)))))
+	 (let ((lines  (call-with-input-file file
+			 (lambda (port)
+			   (do ((line (read-line port) (read-line port))
+				(lines '() (cons line lines)))
+			       ((eof-object? line) (reverse lines)))))))
+	   (and (pair? lines)
+		(equal? (cdr lines) (unit-imports-lines c))
+		(begin
+		  (set-unit-stamp c (car lines))
+		  '#t))))))
 
-(define (unit-imports-names c)
+(define (unit-imports-lines c)
   (map (lambda (u)
-	 (if (string-starts? "$" u) u (absolute-filename u)))
+	 (let ((import  (lookup-compilation-unit u)))
+	   (string-append (if (string-starts? "$" u) u (absolute-filename u))
+			  " "
+			  (if import (unit-stamp import) "-"))))
        (ucache-imported-units c)))
+
+(predefine (lookup-compilation-unit name))   ; in compiler-driver.mumble
 
 (define (unit-in-cache? c)
   (and *unit-cache-directory*
@@ -208,14 +253,12 @@
 	(write-code?         '#t)
 	(write-interface?    '#t)))
 
-;;; Concurrent compilations of one unit (make test -j, parallel harness
-;;; runs) wrote its files (code, interface, imports) each by an atomic
-;;; rename, but a reader could take one compilation's interface with the
-;;; other's code: the two number their generated constants differently,
-;;; and a program faulted (happy's showVersion, 2026-10-16).  A writer
-;;; now holds <code file>.lock, made by exclusive create, while it
-;;; writes; another process meanwhile compiles the unit in core without
-;;; writing, and does not read a unit whose lock exists.  A lock older
+;;; Concurrent processes that need the same unit (make test -j, parallel
+;;; harness runs): the one that compiles it holds <code file>.lock, made by
+;;; exclusive create, and the others wait and load what it wrote.  They
+;;; used to compile the unit in core meanwhile, and then wrote the units
+;;; importing it, compiled against a version that was nowhere on disk
+;;; (Data.Time faulted after a -j 2 test run, 2026-12-22).  A lock older
 ;;; than *unit-lock-stale-seconds* is a crashed writer's, and is removed.
 
 (define *unit-lock-stale-seconds* 600)
@@ -247,14 +290,17 @@
 ;;; Whether LOCK's writer may be running: true unless its id is known and
 ;;; no process has it.
 (define (unit-lock-writer-alive? lock)
-  (let ((pid  (lisp:ignore-errors
-	       (lisp:with-open-file (s lock)
-		 (lisp:parse-integer (lisp:read-line s) ':junk-allowed '#t)))))
+  (let ((pid  (unit-lock-writer lock)))
     (or (not (lisp:integerp pid))
 	#+sbcl (eqv? (lisp:ignore-errors (sb-unix:unix-kill pid 0)) 0)
 	#-sbcl '#t)))
 
-;;; The lock's name, or '#f when another process holds it.
+(define (unit-lock-writer lock)
+  (lisp:ignore-errors
+   (lisp:with-open-file (s lock)
+     (lisp:parse-integer (lisp:read-line s) ':junk-allowed '#t))))
+
+;;; The lock's name, or '#f when a process holds it.
 (define (acquire-unit-lock c)
   (let ((lock  (unit-lock-file c)))
     (unit-locked? c)			; clears a stale one
@@ -266,18 +312,46 @@
 	  (begin (lisp:format s "~D~%" (host-pid)) (lisp:close s) lock)
 	  '#f))))
 
-;;; Compiles unit C (compiler-driver.mumble), holding its lock when its
-;;; files go in the cache.
-(define (compile-unit-locked c cflags compile)
+;;; Compiles unit C (compiler-driver.mumble's COMPILE), or, when it is
+;;; valid once this process has its lock, as another one has just written
+;;; it, loads it (LOAD).  A process that holds the lock itself (a splice's
+;;; program that needs the unit being compiled) compiles in core.
+(define (compile-unit-locked c cflags compile load)
   (if (and (unit-in-cache? c)
 	   (or (cflags-write-code? cflags) (cflags-write-interface? cflags)))
-      (let ((lock  (acquire-unit-lock c)))
+      (let ((lock  (wait-for-unit-lock c)))
 	(if lock
 	    (lisp:unwind-protect
-		(funcall compile c cflags)
+		(begin
+		  ;; (the date was read when C was first looked up)
+		  (when (not (ucache-ifile-loaded c))
+		    (setf (ucache-idate c)
+			  (get-latest-ifiledate (ucache-cifile c) (ucache-sifile c))))
+		  (if (unit-valid? c cflags)
+		      (funcall load c)
+		      (let ((imports  (unit-imports-filename c)))
+			(when (file-exists? imports)
+			  (lisp:delete-file imports))
+			(set-unit-stamp c (new-unit-stamp))
+			(funcall compile c cflags)
+			(write-unit-imports c))))
 	      (lisp:ignore-errors (lisp:delete-file lock)))
-	    (funcall compile c *unit-in-core-cflags*)))
+	    (begin
+	      (set-unit-stamp c (new-unit-stamp))
+	      (funcall compile c *unit-in-core-cflags*))))
       (funcall compile c cflags)))
+
+(predefine (unit-valid? c cflags))           ; in compiler-driver.mumble
+(predefine (get-latest-ifiledate cifilename sifilename))
+
+;;; C's lock, once no other process has it; '#f if this one does.
+(define (wait-for-unit-lock c)
+  (let ((lock  (acquire-unit-lock c)))
+    (cond (lock)
+	  ((eqv? (unit-lock-writer (unit-lock-file c)) (host-pid)) '#f)
+	  (else
+	   (lisp:sleep 0.05)
+	   (wait-for-unit-lock c)))))
 
 (define (unit-cflags c cflags)
   (if (and (cflags-load-code? cflags)
