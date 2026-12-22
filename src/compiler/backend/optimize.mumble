@@ -2677,11 +2677,15 @@
 	      bindings)
 	    bindings))))
 
+;;; (An invariant argument has no value when only the function itself calls
+;;; the function: dead code, which goes away by itself when inlining is on.
+;;; Hoisting would leave the body with a variable that nothing binds.)
+
 (define (arg-hoistable? var)
   (if (var-arg-invariant? var)
-      (or (not (var-arg-invariant-value var))
-	  (flic-invariant? (var-arg-invariant-value var)
-			   (dynamic *local-bindings*)))
+      (and (var-arg-invariant-value var)
+	   (flic-invariant? (var-arg-invariant-value var)
+			    (dynamic *local-bindings*)))
       '#t))
 
 (define (hoist-invariant-args var val bindings)
@@ -2695,10 +2699,9 @@
       (let ((new-v  (copy-temp-var (def-name v))))
 	(push (init-flic-var new-v '#f '#f) foo-def-vars)
 	(if (var-arg-invariant? v)
-	    (when (var-arg-invariant-value v)
-	      (push (init-flic-var
-		      v (copy-flic-top (var-arg-invariant-value v)) '#f)
-		    foo1-let-vars))
+	    (push (init-flic-var
+		    v (copy-flic-top (var-arg-invariant-value v)) '#f)
+		  foo1-let-vars)
 	    (begin
 	      (push v foo1-def-vars)
 	      (push (make-flic-ref new-v) foo1-app-args))
