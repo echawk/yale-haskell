@@ -89,8 +89,8 @@ either f g (Right y)	=  g y
 subtract	:: (Num a) => a -> a -> a
 subtract	=  flip (-)
 
+-- gcd 0 0 is 0, as in Haskell 2010 and GHC (Haskell 98 left it undefined)
 gcd		:: (Integral a) => a -> a -> a
-gcd 0 0		=  error "Prelude.gcd: gcd 0 0 is undefined"
 gcd x y		=  gcd' (abs x) (abs y)
 		   where gcd' x 0  =  x
 			 gcd' x y  =  gcd' y (x `rem` y)
