@@ -73,8 +73,10 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-2.1 | Reproducible Agda build and Succeed run | GATE-1 | todo | Needs the submodule; set `CABALDIR` under `build/`. Long run. |
 | YHS-2.2 | Agda faults under safe mode | YHS-2.1 | todo | |
 | YHS-2.3 | Minimise and fix the first Agda miscompilation | YHS-2.2 | todo | Expected output from GHC. More faults become `2.3a` ... rows. |
-| YHS-2.4 | Random program generator v1 | GATE-1 | todo | Spike chooses Haskell+QuickCheck or Python. Seeds must be reproducible. |
-| YHS-2.5 | Fuzz runner, oracle and reducer | YHS-2.4 | todo | Uses the metamorphic configurations from YHS-1.4. |
+| YHS-2.4 | Random program generator v1 | GATE-1 | review | Branch `ticket/YHS-2.4-program-generator`; note `notes/YHS-2.4.md`, which covers 2.5 too. Python. Prepared before GATE-1 at the owner's request. |
+| YHS-2.5 | Fuzz runner, oracle and reducer | YHS-2.4 | review | Branch `ticket/YHS-2.4-program-generator`; note `notes/YHS-2.4.md`. |
+| YHS-2.5a | `gcd 0 0` was an error | — | review | Branch `ticket/YHS-2.5a-gcd-zero`. Found by the fuzzer. |
+| YHS-2.5b | Unused recursive local functions did not compile | — | review | Branch `ticket/YHS-2.5b-unused-recursion`. Found by the fuzzer. |
 | YHS-2.6 | Fuzzer in CI | YHS-2.5 | todo | |
 | GATE-2 | Milestone 2 gate | YHS-2.1–2.6 | todo | |
 
