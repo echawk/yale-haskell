@@ -12,7 +12,9 @@
 (asdf:initialize-output-translations
  `(:output-translations :ignore-inherited-configuration
    (,(merge-pathnames "**/*.*" (uiop:getcwd))
-    ,(merge-pathnames "build/sbcl/asdf-cache/**/*.*" (uiop:getcwd)))))
+    ,(merge-pathnames (format nil "build/~a/asdf-cache/**/*.*"
+                              (or (uiop:getenv "YALE_HASKELL_BUILD_NAME") "sbcl"))
+                      (uiop:getcwd)))))
 
 ;;; This tree's systems, and the libraries ocicl installed into ocicl/.
 (asdf:initialize-source-registry

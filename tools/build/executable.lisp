@@ -9,6 +9,11 @@
 #+sbcl
 (declaim (sb-ext:muffle-conditions style-warning sb-ext:compiler-note))
 
+;;; A safe build's executable (make SAFE=1) compiles programs with the
+;;; checks its Prelude has, unless $YALE_HASKELL_SAFETY says otherwise.
+(setf (symbol-value (uiop:find-symbol* "*DEFAULT-SAFETY*" "MUMBLE-USER"))
+      (uiop:symbol-call "MUMBLE-USER" "SAFETY-LEVEL"))
+
 ;;; The statistical profiler, for the interactive system's :profile: a
 ;;; saved executable cannot find SBCL's contrib modules to require them
 ;;; later.

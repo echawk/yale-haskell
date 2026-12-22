@@ -22,6 +22,11 @@
 #
 # LISP=sbcl (the default), ecl, abcl or ccl picks the host Lisp
 # (doc/PORTABILITY.md).
+#
+# SAFE=1 (SBCL only) builds and tests a second system under
+# build/sbcl-safe/, beside the usual one, whose Prelude, libraries and
+# programs are compiled with type checks (YALE_HASKELL_SAFETY=3, see
+# README.md): make SAFE=1, make SAFE=1 test.
 
 LISP     ?= sbcl
 SBCL     ?= sbcl
@@ -34,9 +39,26 @@ IMAGE_STACK_MB ?= 8
 ALL_DIALECTS := haskell98 haskell-1.2
 DIALECTS ?= haskell98
 
+# YALE_HASKELL_BUILD_NAME is the build's directory under build/
+# (src/mumble/cl-config.lisp, yale-haskell.asd, src/cli/startup.lisp).
+ifneq ($(filter-out 0,$(SAFE)),)
+ifneq ($(LISP),sbcl)
+$(error SAFE=1 needs LISP=sbcl)
+endif
+BUILD_NAME   := sbcl-safe
+BUILD_SAFETY := 3
+else
+BUILD_NAME   := $(LISP)
+BUILD_SAFETY :=
+endif
+export YALE_HASKELL_BUILD_NAME := $(BUILD_NAME)
+
 Y2       := $(CURDIR)
-BUILD    := build/$(LISP)
+BUILD    := build/$(BUILD_NAME)
 LOGS     := $(BUILD)/logs
+
+# bin/yale-haskell is a link to the usual build's executable.
+RUN_YALE := $(if $(filter sbcl-safe,$(BUILD_NAME)),$(BUILD)/haskell98,bin)/yale-haskell
 
 export Y2
 export HASKELL := $(Y2)
@@ -68,11 +90,13 @@ else
 $(error LISP must be sbcl, ecl, abcl or ccl)
 endif
 
-# Environment the compiler expects for dialect $(1).
+# Environment the compiler expects for dialect $(1).  The safety level is
+# the build's, whatever the caller's $YALE_HASKELL_SAFETY says.
 dialect_env = PRELUDE=$(Y2)/lib/$(1)/prelude \
   PRELUDEBIN=$(Y2)/$(BUILD)/$(1)/prelude \
   HASKELL_LIBRARY=$(Y2)/lib/$(1) \
-  LIBRARYBIN=$(Y2)/$(BUILD)/$(1)/lib
+  LIBRARYBIN=$(Y2)/$(BUILD)/$(1)/lib \
+  YALE_HASKELL_SAFETY=$(BUILD_SAFETY)
 
 # Run a build step quietly, keeping the full output in a log file.
 # $(1) = log name, $(2) = command.  The .start file dates the start of the
@@ -90,7 +114,7 @@ endef
 .SECONDARY:
 
 all: $(DIALECTS)
-	@echo "Built $(foreach d,$(DIALECTS),$(BUILD)/$(d)/yale-haskell).  Run bin/yale-haskell [file.hs]."
+	@echo "Built $(foreach d,$(DIALECTS),$(BUILD)/$(d)/yale-haskell).  Run $(RUN_YALE) [file.hs]."
 
 compiler: $(BUILD)/.compiler-stamp
 
@@ -136,7 +160,7 @@ deps:
 
 # TESTFLAGS: options and paths for tests/run-tests
 test: all
-	@tests/run-tests $(TESTFLAGS)
+	@YALE_HASKELL_EXE=$(RUN_YALE) tests/run-tests $(TESTFLAGS)
 
 # yale-liquid (tests/liquid/README.md); needs Z3 for the solver tests
 liquid-test:

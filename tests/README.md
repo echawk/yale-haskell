@@ -50,7 +50,9 @@ tests/<dialect>/<area>/<name>.repl      an interactive session instead of a prog
   library's unit, e.g. `$HASKELL_LIBRARY/List.hu`.  Helper modules
   live next to the test; see `haskell-1.2/demo/calendar-main.hu`.
 - **Safe mode.**  `YALE_HASKELL_SAFETY=3 tests/run-tests ...` compiles
-  the tests and the libraries they import with type checks (README.md).
+  the tests and the libraries they import with type checks (README.md);
+  `make SAFE=1 test` runs the suite with a Prelude that has them too.
+  `YALE_HASKELL_EXE=PATH` runs the tests with another executable.
   Every run ends with checks of the command line, `yale-haskell build`
   and safe mode itself, which no single `.hs` file can express.
 - **Expected failures.**  A test for something not implemented yet

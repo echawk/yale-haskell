@@ -19,19 +19,23 @@
 ;;; Safe mode: $YALE_HASKELL_SAFETY=1 or 3 compiles generated code (the
 ;;; program's units and the libraries') with safety 1 or 3 instead of 0,
 ;;; so that a value of another type than the code declares is an error,
-;;; not a wrong answer or a memory fault.  Unset, empty or 0 is the usual
-;;; code.  It is read for each unit, and names a unit cache of its own
-;;; (command-utils.mumble's unit-cache-mode-key).
+;;; not a wrong answer or a memory fault.  0 is the usual code; unset or
+;;; empty is the executable's default, 0 except in a safe build (make
+;;; SAFE=1, tools/build/executable.lisp).  It is read for each unit, and
+;;; names a unit cache of its own (command-utils.mumble's
+;;; unit-cache-mode-key).
+
+(define *default-safety* 0)
 
 (define (safety-level)
   (let ((env  (or (getenv "YALE_HASKELL_SAFETY") "")))
-    (cond ((string=? env "")  0)
+    (cond ((string=? env "")  *default-safety*)
 	  ((string=? env "0") 0)
 	  ((string=? env "1") 1)
 	  ((string=? env "3") 3)
 	  (else
 	   (lisp:error
-	     "YALE_HASKELL_SAFETY is ~S; it must be 0 (no checks, the default), 1 or 3"
+	     "YALE_HASKELL_SAFETY is ~S; it must be 0 (no checks), 1 or 3"
 	     env)))))
 
 ;;; The *code-quality* (cl-definitions.lisp) for generated code that would
