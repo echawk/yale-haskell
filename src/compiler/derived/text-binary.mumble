@@ -103,6 +103,8 @@
 ;;; A record of many fields shows them by top-level functions of at most
 ;;; 32 fields each, so that its showsPrec is not one function too large
 ;;; to compile (SBCL's arm64 branches reach 1MB: GHC's PlatformConstants).
+;;; Each takes the record, x in showsPrec, and not its fields, which would
+;;; all be live in showsPrec.
 
 (define (show-record-chunks con labels vars sep i)
   (cond ((null? labels) '())
@@ -111,23 +113,31 @@
 	(else
 	 (let ((ls (list-head labels (min 32 (length labels))))
 	       (vs (list-head vars (min 32 (length vars)))))
-	   (cons (derived-helper con (format '#f "show-fields-~a" i) vs
+	   (cons (derived-helper con (format '#f "show-fields-~a" i) '(|x|)
 				 (let ((fns (show-record-fields ls vs sep)))
-				   (**dot/l (car fns) (cdr fns))))
+				   (**case (**var '|x|)
+					   (list (**alt/simple
+						  (**pat (cons con (temp-vars "x" (con-arity con))))
+						  (**dot/l (car fns) (cdr fns)))))))
 		 (show-record-chunks con (list-tail labels (length ls))
 				     (list-tail vars (length vs)) ", " (1+ i)))))))
 
 ;;; A top-level function of ARGS, BODY, in CON's module: the call.
 (define (derived-helper con suffix args body)
+  (**app/l (derived-function con suffix args body)
+	   (map (function **var) args)))
+
+;;; The same, without its arguments.
+(define (derived-function con suffix args body)
   (dynamic-let ((*module-name* (def-module con)))
     (dynamic-let ((*module* (table-entry *modules* *module-name*)))
-      (let* ((alg (con-alg con))
-	     (fn (make-new-var
-		  (string-append (symbol->string (def-name alg)) "/" suffix "-"
-				 (remove-con-prefix (symbol->string (def-name con))))))
-	     (def (**define fn args body)))
-	(setf (module-decls *module*) (cons def (module-decls *module*)))
-	(**app/l (**var/def fn) (map (function **var) args))))))
+      (let ((fn (make-new-var
+		 (string-append (symbol->string (def-name (con-alg con)))
+				"/" suffix "-"
+				(remove-con-prefix (symbol->string (def-name con)))))))
+	(setf (module-decls *module*)
+	      (cons (**define fn args body) (module-decls *module*)))
+	(**var/def fn)))))
 
 (define (show-record-fields labels vars sep)
   (if (null? labels)
@@ -199,20 +209,69 @@
 
 (define (read-prefix con split?)
   (let ((res (read-prefix-1 con)))
-    (if (not split?)
-	res
-	(dynamic-let ((*module-name* (def-module con)))
-	 (dynamic-let ((*module* (table-entry *modules* *module-name*)))
-  	  (let* ((alg (con-alg con))
-		 (fn (make-new-var
-		      (string-append (symbol->string (def-name alg))
-				     "/read-"
-				     (remove-con-prefix
-				      (symbol->string (def-name con))))))
-		 (new-code (**app (**var/def fn) (**var '|str|) (**var '|d|)))
-		 (def (**define fn '(|str| |d|) res)))
-	  (setf (module-decls *module*) (cons def (module-decls *module*)))
-	  new-code))))))
+    (if split?
+	(derived-helper con "read" '(|str| |d|) res)
+	res)))
+
+;;; [(C x1 .. xn, END) | HEAD, x1 <- .., .., xn <- .., TAIL], where
+;;; FIELDS has the generator (xi, si+1) <- .. si of each field, VARS the xi
+;;; and SVARS the si (one more than the fields).  LOCALS makes the local
+;;; definitions the fields' generators use.
+;;;
+;;; Each generator is a loop inside the one before, with every variable
+;;; bound so far live in it, so SBCL's time grows with the cube of n: 45
+;;; seconds for 270 fields.  Past *max-read-fields* the fields are read a
+;;; group at a time, each group by a top-level function that applies the
+;;; constructor to that many more arguments:
+;;;
+;;;   T/read-fields-1-C p s1 = [(p x1 .. x16, s17) | (x1, s2) <- .., ..]
+;;;
+;;; which gives the same parses in the same order.
+
+(define *max-read-fields* 16)
+
+(define (read-constructor con locals head fields tail vars svars end)
+  (if (<= (length vars) (dynamic *max-read-fields*))
+      (**let
+       (append (funcall locals)
+	       (list (**define '|readVal| '(|r|)
+		       (**listcomp
+			(**tuple2 (**app/l (**con/def con) (map (function **var) vars))
+				  (**var end))
+			(append head fields tail)))))
+       (**var '|readVal|))
+      (let ((n       (dynamic *max-read-fields*))
+	    (count   0)
+	    (part    '#f)		; the constructor applied so far
+	    (groups  '()))
+	(do () ((null? vars))
+	  (let* ((k     (min n (length vars)))
+		 (rest  (list-tail svars k))
+		 (new   (string->symbol (format '#f "p~A" (incf count))))
+		 (fn    (derived-function
+			 con (format '#f "read-fields-~A" count)
+			 (list '|p| (car svars))
+			  (**let (funcall locals)
+				 (**listcomp
+				  (**tuple2
+				   (**app/l (**var '|p|)
+					    (map (function **var) (list-head vars k)))
+				   (**var (car rest)))
+				  (list-head fields k))))))
+	    (push (**gen `(tuple ,new ,(car rest))
+			 (**app fn
+				(if part (**var part) (**con/def con))
+				(**var (car svars))))
+		  groups)
+	    (setf part new)
+	    (setf vars (list-tail vars k))
+	    (setf fields (list-tail fields k))
+	    (setf svars rest)))
+	(**let
+	 (list (**define '|readVal| '(|r|)
+		 (**listcomp (**tuple2 (**var part) (**var end))
+			     (append head (reverse groups) tail))))
+	 (**var '|readVal|)))))
 
 ;;; Records: lex the constructor, {, then field = value for each field
 ;;; (read at precedence 0) separated by commas, then }; readParen (d > 11).
@@ -225,13 +284,10 @@
 	 (vars (temp-vars "x" (con-arity con)))
 	 (svars (temp-vars "s" (1+ (length labels))))
 	 (gens '()))
-    (push (**gen `(tuple ,(con-string con) ,(car svars)) (**lex (**var '|r|)))
-	  gens)
     (do ((ls labels (cdr ls))
 	 (vs vars (cdr vs))
 	 (s svars (cdr s)))
-	((null? ls)
-	 (push (**gen `(tuple "}" |sEnd|) (**lex (**var (car s)))) gens))
+	((null? ls))
       (push (**gen `(tuple ,(car vs) ,(cadr s))
 		   (**app (**var (if (operator-field? (car ls))
 				     '|readOpField|
@@ -240,9 +296,18 @@
 			  (**string (field-original-string (car ls)))
 			  (**var (car s))))
 	    gens))
-    (**let
-     (list
-      ;; an operator field is shown and read in parentheses
+    (**readParen
+     (**< (**int 11) (**var '|d|))
+     (read-constructor
+      con (function read-field-functions)
+      (list (**gen `(tuple ,(con-string con) ,(car svars)) (**lex (**var '|r|))))
+      (reverse gens)
+      (list (**gen `(tuple "}" |sEnd|) (**lex (**var (car (reverse svars))))))
+      vars svars '|sEnd|)
+     (**var '|str|))))
+
+(define (read-field-functions)
+  (list
       (**define '|readOpField| '(|rsep| |rlabel| |rs0|)
 	(**listcomp
 	 (**tuple2 (**var '|rv|) (**var '|rs6|))
@@ -264,14 +329,7 @@
 	  (**gen '(tuple |rt2| |rs2|) (**lex (**var '|rs1|)))
 	  (make qual-filter (exp (**== (**var '|rt2|) (**var '|rlabel|))))
 	  (**gen '(tuple "=" |rs3|) (**lex (**var '|rs2|)))
-	  (**gen '(tuple |rv| |rs4|) (**readsprec (**int 0) (**var '|rs3|))))))
-      (**define '|readVal| '(|r|)
-	(**listcomp
-	 (**tuple2 (**app/l (**con/def con) (map (function **var) vars))
-		   (**var '|sEnd|))
-	 (reverse gens))))
-     (**readParen (**< (**int 11) (**var '|d|))
-		  (**var '|readVal|) (**var '|str|)))))
+	  (**gen '(tuple |rv| |rs4|) (**readsprec (**int 0) (**var '|rs3|))))))))
 
 (define (read-prefix-1 con)
   (if (null? (con-field-labels con))
@@ -282,20 +340,17 @@
   (let* ((arity (con-arity con))
 	 (vars (temp-vars "x" arity))
 	 (svars (cons '|rest| (temp-vars "s" arity))))
-    (**let
-     (list
-      (**define '|readVal| '(|r|) 
-        (**listcomp
-	 (**tuple2 (**app/l (**con/def con) (map (function **var) vars))
-		   (**var (car (reverse svars))))
-	 (cons
-	  (**gen `(tuple ,(con-string con) |rest|)
-		 (**lex (**var '|r|)))
-	  (read-fields vars svars (cdr svars))))))
-     (**readParen (if (and (feature? 'show-read) (eqv? arity 0))
-		      (**false)
-		      (**< (**int (1- (arg-prec))) (**var '|d|)))
-		  (**var '|readVal|) (**var '|str|)))))
+    (**readParen (if (and (feature? 'show-read) (eqv? arity 0))
+		     (**false)
+		     (**< (**int (1- (arg-prec))) (**var '|d|)))
+		 (read-constructor
+		  con (lambda () '())
+		  (list (**gen `(tuple ,(con-string con) |rest|)
+			       (**lex (**var '|r|))))
+		  (read-fields vars svars (cdr svars))
+		  '()
+		  vars svars (car (reverse svars)))
+		 (**var '|str|))))
 
 (define (read-fields vars s0 s1)
   (if (null? vars)

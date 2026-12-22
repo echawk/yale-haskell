@@ -94,6 +94,24 @@ since `perl alarm` does not stop yale-haskell):
   naming the biggest bindings, when the code grows by half in three
   passes in a row past 10,000 nodes.
 
+Found and fixed 2026-12-22 (YHS-0.9a; SBCL 2.6.10 on Linux x86-64): a
+derived Read nested one loop per field, each with every earlier field
+live, and SBCL's time grew faster than the square of the fields.  Past 16
+fields they are now read in groups, each by its own function, and a
+record's Show passes its groups the record and not all its fields.
+Compile time of `deriving (Show, Read)` and one use of each, CPU seconds:
+
+| fields | before | after |
+|---|---|---|
+| 34 | 2.5 | 1.0 |
+| 68 | 5.2 | 1.8 |
+| 135 | 13.7 | 3.5 |
+| 270 | 58.0 | 8.6 |
+
+Eq and Ord at 270 fields still take 4 s and 17 s, all of it in SBCL.
+Lifting out the branches of functions with many live variables was
+tried and dropped: it halved Show and Ord took over 100 s.
+
 The strictness trace limit and improve-mp-loop's 50 passes now say so
 under YALE_HASKELL_TRACE when reached.  Next, the same check for
 import-export's and derived-instances' fixpoints and unify's deferred
