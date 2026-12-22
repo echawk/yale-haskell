@@ -41,7 +41,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-0.1a | Linux CI failures after YHS-0.1 | YHS-0.1 | done | Merged into `ng`; `system/stack-overflow` fix unverified on Linux until the next CI run. See `notes/YHS-0.1a.review.md`. |
 | YHS-0.1b | Linux SBCL stack-overflow exit status | YHS-0.1a | done | Merged into `ng`; focused review passed. End-to-end Ubuntu CI confirmation remains under YHS-0.1. See `notes/YHS-0.1b.review.md`. |
 | YHS-0.2 | Z3 query timeout in yale-liquid | — | done | Branch `ticket/YHS-0.2-z3-timeout`; note `notes/YHS-0.2.md`. Hanging query: `tests/liquid/fq/pos/hex.ts.fq`. |
-| YHS-0.3 | `scripts/check.sh` | YHS-0.1, YHS-0.2 | todo | CI must call this script. |
+| YHS-0.3 | `scripts/check.sh` | YHS-0.1, YHS-0.2 | review | Branch `ticket/YHS-0.3-check-script`; note `notes/YHS-0.3.md`. CI calls it; `-j` in CI waits for the unit-cache race described there. |
 | YHS-0.4 | Ratchet counters | YHS-0.3 | todo | Mallet on mumble macros is **verify**. |
 | YHS-0.5 | Submodule in setup docs and tests | YHS-0.3 | todo | Tests skip with a message when the submodule is absent. |
 | YHS-0.6 | Stale facts | — | done | Branch `ticket/YHS-0.6-stale-facts`; 139/140 extension probes; note `notes/YHS-0.6.md`. |

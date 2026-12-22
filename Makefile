@@ -132,8 +132,9 @@ endif
 deps:
 	ocicl install
 
+# TESTFLAGS: options and paths for tests/run-tests
 test: all
-	@tests/run-tests
+	@tests/run-tests $(TESTFLAGS)
 
 # yale-liquid (tests/liquid/README.md); needs Z3 for the solver tests
 liquid-test:

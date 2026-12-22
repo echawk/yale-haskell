@@ -28,7 +28,7 @@ home=${TMPDIR:-/tmp}/kics2-home.$$
 mkdir -p "$home"
 (cd src && ln -sf ../bin bin && ln -sf ../lib lib &&
  HOME=$home ../bin/.local/kics2c -v1 \
-   -i ".:../lib:$(ls -d ../.cpm/packages/*/src | tr '\n' ':' | sed 's/:$//')" \
+   -i ".:../lib:$(printf '%s:' ../.cpm/packages/*/src | sed 's/:$//')" \
    KiCS2.Compile)
 rm -rf "$home"
 

@@ -1,0 +1,8 @@
+pass  shellcheck      1s
+pass  build           0s
+FAIL  haskell98     556s  exit status 2; 923 passed, 2 failed, 0 expected failures, 0 unexpected passes; see build/check/haskell98.log
+pass  haskell-1.2    13s  20 passed, 0 failed, 0 expected failures, 0 unexpected passes
+pass  embed          21s  2 passed, 0 failed
+FAIL  liquid         22s  exit status 2; see build/check/liquid.log
+check: FAILED
+rc 1

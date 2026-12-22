@@ -1,7 +1,10 @@
 # Tests
 
 Run everything with `make test`, or a subset with
-`tests/run-tests [-v] [-j N] tests/haskell98/prelude`.
+`tests/run-tests [-v] [-j N] tests/haskell98/prelude` (or `make test
+TESTFLAGS="..."`).  `scripts/check.sh` runs everything that has to pass
+before a merge, with one summary line per stage; `scripts/check.sh --quick`
+only builds and runs `haskell98/smoke`.
 
 | Option | Effect |
 |---|---|
@@ -51,6 +54,8 @@ tests/<dialect>/<area>/<name>.repl      an interactive session instead of a prog
   `needs do-notation (M4)`.  It is reported as `xfail` while it fails,
   and as `XPASS` — which fails the run — once it passes, so the marker
   gets removed when the feature lands.
+- **Missing tools.**  `haskell98/liquid` needs Z3.  Without it those tests
+  are left out and one `SKIPPED:` line says so.
 - Write the expected output from the Haskell 98 Report's semantics (or
   by running the program in a reference implementation such as GHC),
   not by copying whatever Yale Haskell prints today.

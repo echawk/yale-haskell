@@ -32,10 +32,9 @@ ok=0 total=0
 for p in "$@"; do
   total=$((total+1))
   log=$CABALDIR/survey/$p.log
-  (cd "$CABALDIR/work" &&
-   perl -e 'alarm shift; exec @ARGV' "$limit" \
-     "$top/tools/microcabal/mcabal" -r install "$p") > "$log" 2>&1
-  if [ $? -eq 0 ]; then
+  if (cd "$CABALDIR/work" &&
+      perl -e 'alarm shift; exec @ARGV' "$limit" \
+        "$top/tools/microcabal/mcabal" -r install "$p") > "$log" 2>&1; then
     ok=$((ok+1)); echo "ok    $p"
   else
     echo "FAIL  $p"

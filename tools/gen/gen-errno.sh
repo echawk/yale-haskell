@@ -7,7 +7,7 @@
 #   tools/gen/gen-errno.sh            # needs cc
 set -e
 cd "$(dirname "$0")/../.."
-os=$(uname -s | tr A-Z a-z)
+os=$(uname -s | tr '[:upper:]' '[:lower:]')
 out=src/ffi/errno-$os.lisp
 names="E2BIG EACCES EADDRINUSE EADDRNOTAVAIL EADV EAFNOSUPPORT EAGAIN EALREADY
 EBADF EBADMSG EBADRPC EBUSY ECHILD ECOMM ECONNABORTED ECONNREFUSED ECONNRESET
