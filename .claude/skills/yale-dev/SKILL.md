@@ -54,8 +54,8 @@ tools/bound 900 make liquid-test            # needs z3
   `.xfail` when the feature lands.
 - **Multi-module tests.** They use a `.hu` unit file next to the `.hs`, listing
   sources or other units, e.g. `$HASKELL_LIBRARY/List.hu`.
-- **Parallel runs.** `-j` runs share the compiled libraries under `build/`. If
-  two tests compile the same library at once, use `-j 1`.
+- **Parallel runs.** `-j` runs share the unit cache safely: a run that needs a
+  library another is compiling waits for it (YHS-0.9b).
 
 ## Running and debugging
 ```sh

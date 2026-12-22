@@ -59,9 +59,8 @@ tests/<dialect>/<area>/<name>.repl      an interactive session instead of a prog
 - Write the expected output from the Haskell 98 Report's semantics (or
   by running the program in a reference implementation such as GHC),
   not by copying whatever Yale Haskell prints today.
-- Programs that run in parallel (`-j`) share the compiled-library
-  directories under `build/`; if two tests compile the same library at
-  the same time, run with `-j 1`.
+- Programs that run in parallel (`-j`) share the unit cache; one that
+  needs a library another is compiling waits for it.
 
 `haskell-1.2` tests describe the original system and must keep passing.
 `haskell98` tests describe the target language; most will start out as

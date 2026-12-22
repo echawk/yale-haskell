@@ -88,11 +88,10 @@ jobs:
       #   Homebrew's Z3 accepts;
       # - macOS leaves out haskell-1.2 and embed, and skips shellcheck
       #   if its image has none.
-      # -j stays at 1: tests that fill a cold unit cache together can leave
-      # units in it that do not match each other (notes/YHS-0.3.md).
+      # -j 3: both runners have three processors or more.
       - name: Check
         run: >-
-          scripts/check.sh
+          scripts/check.sh -j 3
           ${{ runner.os == 'Linux' && '--skip liquid' || '--skip haskell-1.2 --skip embed' }}
 
       - name: Upload logs

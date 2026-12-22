@@ -37,21 +37,21 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 
 | ID | Title | Depends on | Status | Branch / notes |
 |---|---|---|---|---|
-| YHS-0.1 | Fix CI | — | review | Branch `ticket/YHS-0.1-fix-ci`; note `notes/YHS-0.1.md`. Owns the "verify" on the CI cause. Never push; CI green is confirmed after the human pushes `ng`. |
+| YHS-0.1 | Fix CI | — | done | CI run 48252362817 on `d8f9098` (2026-12-09) is green on Ubuntu and macOS, 925 passed on each. Notes `notes/YHS-0.1.md`, `notes/YHS-0.1.review.md`. |
 | YHS-0.1a | Linux CI failures after YHS-0.1 | YHS-0.1 | done | Merged into `ng`; `system/stack-overflow` fix unverified on Linux until the next CI run. See `notes/YHS-0.1a.review.md`. |
 | YHS-0.1b | Linux SBCL stack-overflow exit status | YHS-0.1a | done | Merged into `ng`; focused review passed. End-to-end Ubuntu CI confirmation remains under YHS-0.1. See `notes/YHS-0.1b.review.md`. |
 | YHS-0.2 | Z3 query timeout in yale-liquid | — | done | Branch `ticket/YHS-0.2-z3-timeout`; note `notes/YHS-0.2.md`. Hanging query: `tests/liquid/fq/pos/hex.ts.fq`. |
-| YHS-0.3 | `scripts/check.sh` | YHS-0.1, YHS-0.2 | review | Branch `ticket/YHS-0.3-check-script`; note `notes/YHS-0.3.md`. CI calls it; `-j` in CI waits for the unit-cache race described there. |
-| YHS-0.4 | Ratchet counters | YHS-0.3 | review | Branch `ticket/YHS-0.4-ratchet-counters`; note `notes/YHS-0.4.md`. Mallet stays **verify**: not installed. |
-| YHS-0.5 | Submodule in setup docs and tests | YHS-0.3 | review | Branch `ticket/YHS-0.5-submodule-setup`; note `notes/YHS-0.5.md`. |
+| YHS-0.3 | `scripts/check.sh` | YHS-0.1, YHS-0.2 | done | Merged into `ng`. See `notes/YHS-0.3.md`, `notes/YHS-0.3.review.md`. |
+| YHS-0.4 | Ratchet counters | YHS-0.3 | done | Merged into `ng`. See `notes/YHS-0.4.md`, `notes/YHS-0.4.review.md`. Mallet and most `ocicl lint` counts are still open. |
+| YHS-0.5 | Submodule in setup docs and tests | YHS-0.3 | done | Merged into `ng`. See `notes/YHS-0.5.md`, `notes/YHS-0.5.review.md`. |
 | YHS-0.6 | Stale facts | — | done | Branch `ticket/YHS-0.6-stale-facts`; 139/140 extension probes; note `notes/YHS-0.6.md`. |
 | YHS-0.7 | ECL and ABCL baselines | — | todo | Long runs; ECL is slow. Counts are used at every gate. |
 | YHS-0.7a | ECL `ffi-c-value` portability | — | done | Branch `ticket/YHS-0.7a-ecl-c-value`; handoff `notes/YHS-0.7a.md`. |
 | YHS-0.7b | CCL host support | — | done | Branch `ticket/YHS-0.7b-ccl`; handoff `notes/YHS-0.7b.md`. |
 | YHS-0.8 | Conformance baselines | YHS-0.6 | todo | Creates `doc/harness/baselines.md`. |
-| YHS-0.9 | Hermetic build check | — | blocked | Merged into `ng`; post-merge SBCL suite timed out. See `notes/YHS-0.9.review.md`. |
-| YHS-0.9a | Large derived records compile in seconds | — | review | Branch `ticket/YHS-0.9a-large-record-compile-time`; the cause of YHS-0.9's intermittent timeout; note `notes/YHS-0.9a.md`. |
-| YHS-0.9b | Parallel runs corrupt the unit cache | — | review | Branch `ticket/YHS-0.9b-unit-cache-race`; note `notes/YHS-0.9b.md`. |
+| YHS-0.9 | Hermetic build check | — | done | Merged into `ng` on 2026-12-01. The timeout that blocked it is fixed by YHS-0.9a. See `notes/YHS-0.9.review.md`. |
+| YHS-0.9a | Large derived records compile in seconds | — | done | Merged into `ng`. See `notes/YHS-0.9a.md`, `notes/YHS-0.9a.review.md`. |
+| YHS-0.9b | Parallel runs corrupt the unit cache | — | done | Merged into `ng`. See `notes/YHS-0.9b.md`, `notes/YHS-0.9b.review.md`. |
 | GATE-0 | Milestone 0 gate | YHS-0.1–0.9 | todo | Needs the human's push of `ng` and green CI. |
 
 ## Milestone 1 — Correctness infrastructure
