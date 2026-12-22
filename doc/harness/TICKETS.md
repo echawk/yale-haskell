@@ -58,10 +58,10 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 
 | ID | Title | Depends on | Status | Branch / notes |
 |---|---|---|---|---|
-| YHS-1.1 | Safe mode for program and library units | GATE-0 | review | Branch `ticket/YHS-1.1-safe-mode`; note `notes/YHS-1.1.md`. Prepared before GATE-0 at the owner's request. |
-| YHS-1.2 | Safe prelude image and full safe run | YHS-1.1 | review | Branch `ticket/YHS-1.2-safe-prelude`; note `notes/YHS-1.2.md`. No finding needed a ticket. |
+| YHS-1.1 | Safe mode for program and library units | GATE-0 | done | Merged into `ng`. See `notes/YHS-1.1.md`, `notes/YHS-1.1.review.md`. Done before GATE-0 at the owner's request. |
+| YHS-1.2 | Safe prelude image and full safe run | YHS-1.1 | done | Merged into `ng`. See `notes/YHS-1.2.md`, `notes/YHS-1.2.review.md`. No finding needed a ticket. |
 | YHS-1.3 | Typed-core lint | GATE-0 | todo | Spike: can FLIC after optimize be retyped? |
-| YHS-1.4 | Metamorphic runner | GATE-0 | review | Branch `ticket/YHS-1.4-metamorphic-runner`; note `notes/YHS-1.4.md`. Prepared before GATE-0 at the owner's request. |
+| YHS-1.4 | Metamorphic runner | GATE-0 | done | Merged into `ng`. See `notes/YHS-1.4.md`, `notes/YHS-1.4.review.md`. Done before GATE-0 at the owner's request. Running it in `check.sh`: YHS-1.6. |
 | YHS-1.5 | Coverage floor with sb-cover | GATE-0 | todo | Does sb-cover see mumble code? **verify** |
 | YHS-1.6 | Wire correctness tools into check and CI | YHS-1.2, YHS-1.3, YHS-1.4, YHS-1.5 | todo | Updates the `correctness` skill. |
 | GATE-1 | Milestone 1 gate | YHS-1.1–1.6 | todo | |
@@ -73,10 +73,10 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-2.1 | Reproducible Agda build and Succeed run | GATE-1 | todo | Needs the submodule; set `CABALDIR` under `build/`. Long run. |
 | YHS-2.2 | Agda faults under safe mode | YHS-2.1 | todo | |
 | YHS-2.3 | Minimise and fix the first Agda miscompilation | YHS-2.2 | todo | Expected output from GHC. More faults become `2.3a` ... rows. |
-| YHS-2.4 | Random program generator v1 | GATE-1 | review | Branch `ticket/YHS-2.4-program-generator`; note `notes/YHS-2.4.md`, which covers 2.5 too. Python. Prepared before GATE-1 at the owner's request. |
-| YHS-2.5 | Fuzz runner, oracle and reducer | YHS-2.4 | review | Branch `ticket/YHS-2.4-program-generator`; note `notes/YHS-2.4.md`. |
-| YHS-2.5a | `gcd 0 0` was an error | — | review | Branch `ticket/YHS-2.5a-gcd-zero`. Found by the fuzzer. |
-| YHS-2.5b | Unused recursive local functions did not compile | — | review | Branch `ticket/YHS-2.5b-unused-recursion`. Found by the fuzzer. |
+| YHS-2.4 | Random program generator v1 | GATE-1 | done | Merged into `ng`. See `notes/YHS-2.4.md`, `notes/YHS-2.4.review.md`. Done before GATE-1 at the owner's request. |
+| YHS-2.5 | Fuzz runner, oracle and reducer | YHS-2.4 | done | Merged into `ng`. See `notes/YHS-2.4.md`, `notes/YHS-2.4.review.md`. |
+| YHS-2.5a | `gcd 0 0` was an error | — | done | Merged into `ng`. See `notes/YHS-2.4.md`, `notes/YHS-2.4.review.md`. Found by the fuzzer. |
+| YHS-2.5b | Unused recursive local functions did not compile | — | done | Merged into `ng`. See `notes/YHS-2.4.md`, `notes/YHS-2.4.review.md`. Found by the fuzzer. |
 | YHS-2.6 | Fuzzer in CI | YHS-2.5 | todo | |
 | GATE-2 | Milestone 2 gate | YHS-2.1–2.6 | todo | |
 

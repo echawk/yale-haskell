@@ -1,8 +1,8 @@
 # YHS-2.4 and YHS-2.5 — Random programs against GHC
 
-- **Status:** review
+- **Status:** done
 - **Branch:** ticket/YHS-2.4-program-generator (both tickets); compiler fixes on ticket/YHS-2.5a-gcd-zero and ticket/YHS-2.5b-unused-recursion
-- **Builder:** Claude Opus 5.6
+- **Builder:** Claude
 - **Date:** 2026-12-22
 
 ## What changed

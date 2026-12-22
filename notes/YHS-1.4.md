@@ -1,8 +1,8 @@
 # YHS-1.4 — Metamorphic runner
 
-- **Status:** review
+- **Status:** done
 - **Branch:** ticket/YHS-1.4-metamorphic-runner
-- **Builder:** Claude Opus 5.6
+- **Builder:** Claude
 - **Date:** 2026-12-22
 
 ## What changed

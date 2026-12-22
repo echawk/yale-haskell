@@ -1,6 +1,6 @@
 # YHS-1.2 — Safe prelude image and full safe run
 
-- **Status:** review
+- **Status:** done
 - **Branch:** ticket/YHS-1.2-safe-prelude
 - **Builder:** Claude
 - **Date:** 2026-12-22
