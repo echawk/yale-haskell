@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Compare Yale Haskell with GHC on random programs (doc/harness/roadmap.md §7.2).
+
+    tools/fuzz/run [--seed S] [--count N] [--first I] [-j N] [-t SECONDS]
+                   [--limit SECONDS] [-c NAME]... [--passes] [--no-reduce]
+    tools/fuzz/run --seed S --print I          print a program and stop
+    tools/fuzz/run --seed S --count N --ghc-only
+
+Program I of seed S is always the same (generate.py).  Each one is compiled
+by ghc -O0 (several at once, as modules of one executable) and run, and is run
+by Yale Haskell under every configuration of the metamorphic runner
+(tools/conformance/metamorphic.py; --passes adds each optimizer pass switched
+off alone).  Exit status and stdout must be the same.
+
+A discrepancy is saved in build/fuzz/S/I/: program.hs, expected.txt (GHC's
+output), CONFIGURATION.out and .err, report.txt (which pass makes the
+difference) and, unless --no-reduce, reduced.hs, the smallest program found
+that still shows it (reduce.py).  build/fuzz/S/report.txt sums up.
+
+--limit stops starting programs after that many seconds.  --ghc-only checks
+the generator: every program must compile and run under GHC.  Exit status: 0
+no discrepancy, 1 some, 2 GHC rejected a program (a bug of the generator).
+"""
+import argparse
+import concurrent.futures
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(os.path.dirname(HERE), 'conformance')]
+
+import generate                    # noqa: E402
+import metamorphic                 # noqa: E402
+import oracle                      # noqa: E402
+import reduce as reducer           # noqa: E402
+
+OUT = os.path.join(metamorphic.ROOT, 'build', 'fuzz')
+BATCH = 16                         # programs in one ghc run
+
+
+def check_batch(items, work, a, configs):
+    """ITEMS: (index, Program, text).  Yields (index, results), results being
+    a list of (configuration, kind, detail, output, errors), or a string when
+    GHC would not have the program."""
+    expected = oracle.ghc_batch([(i, text) for i, _, text in items], work, a.t)
+    for i, program, text in items:
+        want = expected[i]
+        if isinstance(want, str) or a.ghc_only:
+            yield i, program, text, want, []
+            continue
+        path = os.path.join(work, 'p%d.hs' % i)
+        with open(path, 'w') as f:
+            f.write(text)
+        rows = []
+        for c in configs:
+            kind, detail, out, err = oracle.yale(path, c, want, a.t)
+            if kind != 'ok' and oracle.yale(path, c, want, a.t)[0] == 'ok':
+                kind = 'FLAKY'
+            rows.append((c, kind, detail, out, err))
+        yield i, program, text, want, rows
+
+
+def save(directory, text, want, rows, work, seconds):
+    """Write a discrepancy's files; its one-line account."""
+    os.makedirs(directory, exist_ok=True)
+
+    def write(name, data):
+        with open(os.path.join(directory, name), 'wb') as f:
+            f.write(data if isinstance(data, bytes) else data.encode())
+    path = os.path.join(directory, 'program.hs')
+    write('program.hs', text)
+    write('expected.txt', want[1])
+    bad = [r for r in rows if r[1] != 'ok']
+    lines = []
+    known = {tuple(r[0].args()): r[1] == 'ok' for r in rows}
+
+    def ok(config):
+        key = tuple(config.args())
+        if key not in known:
+            known[key] = oracle.yale(path, config, want, seconds)[0] == 'ok'
+        return known[key]
+
+    for c, kind, detail, out, err in bad:
+        write(c.name + '.out', out)
+        write(c.name + '.err', err)
+        why = '' if kind in ('FLAKY', 'TIMEOUT') else '; ' + metamorphic.blame(ok, c)
+        lines.append('%s [%s] %s%s' % (kind, c.name, detail, why))
+    write('report.txt', '\n'.join(lines) + '\n')
+    return lines
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--seed', default='1')
+    ap.add_argument('--count', type=int, default=100, metavar='N')
+    ap.add_argument('--first', type=int, default=0, metavar='I', help='start at program I')
+    ap.add_argument('--print', type=int, metavar='I', dest='show')
+    ap.add_argument('-j', type=int, default=2, metavar='N', help='jobs')
+    ap.add_argument('-t', type=int, default=60, metavar='SECONDS', help='limit per run')
+    ap.add_argument('--limit', type=int, metavar='SECONDS')
+    ap.add_argument('-c', action='append', metavar='NAME', help='only this configuration')
+    ap.add_argument('--passes', action='store_true')
+    ap.add_argument('--no-reduce', action='store_true')
+    ap.add_argument('--ghc-only', action='store_true')
+    a = ap.parse_args()
+    if a.show is not None:
+        print(generate.generate(a.seed, a.show).text(), end='')
+        return 0
+    if not shutil.which('ghc'):
+        print('fuzz: skipped, no ghc on PATH')
+        return 0
+    configs = metamorphic.CONFIGS + (metamorphic.SINGLE_PASS_CONFIGS if a.passes else [])
+    if a.c:
+        every = metamorphic.CONFIGS + metamorphic.SINGLE_PASS_CONFIGS
+        configs = [c for c in every if c.name in a.c]
+    top = os.path.join(OUT, str(a.seed))
+    shutil.rmtree(top, ignore_errors=True)
+    os.makedirs(top)
+    start = time.time()
+    lock = threading.Lock()
+    done, rejected, found = [0], [], []
+
+    def job(first):
+        if a.limit and time.time() - start > a.limit:
+            return
+        items = []
+        for i in range(first, min(first + BATCH, a.first + a.count)):
+            p = generate.generate(a.seed, i)
+            items.append((i, p, p.text()))
+        work = os.path.join(top, 'work%d' % first)
+        os.makedirs(work)
+        for i, program, text, want, rows in check_batch(items, work, a, configs):
+            with lock:
+                done[0] += 1
+            directory = os.path.join(top, str(i))
+            if isinstance(want, str):
+                os.makedirs(directory, exist_ok=True)
+                with open(os.path.join(directory, 'program.hs'), 'w') as f:
+                    f.write(text)
+                with lock:
+                    rejected.append(i)
+                    print('GHC rejects %s/%d: %s' % (a.seed, i, want), flush=True)
+            elif any(r[1] != 'ok' for r in rows):
+                lines = save(directory, text, want, rows, work, a.t)
+                with lock:
+                    found.append((i, lines))
+                    print('%s/%d:\n  %s' % (a.seed, i, '\n  '.join(lines)), flush=True)
+                bad = [r[0] for r in rows if r[1] in ('EXIT', 'STDOUT')]
+                if bad and not a.no_reduce:
+                    small = reducer.reduce(program, bad[0], directory, a.t)
+                    with lock:
+                        print('  %s/%d reduced to %d lines: %s' % (
+                            a.seed, i, small.count('\n'),
+                            os.path.relpath(os.path.join(directory, 'reduced.hs'))), flush=True)
+        shutil.rmtree(work, ignore_errors=True)
+
+    with concurrent.futures.ThreadPoolExecutor(a.j) as pool:
+        for f in [pool.submit(job, i) for i in range(a.first, a.first + a.count, BATCH)]:
+            f.result()
+    summary = 'seed %s: %d programs, %d configurations, %d discrepancies, %d rejected by GHC ' \
+        '(%d s)' % (a.seed, done[0], len(configs), len(found), len(rejected),
+                    time.time() - start)
+    with open(os.path.join(top, 'report.txt'), 'w') as f:
+        for i, lines in sorted(found):
+            f.write('%s/%d:\n  %s\n' % (a.seed, i, '\n  '.join(lines)))
+        f.write(summary + '\n')
+    print(summary)
+    return 2 if rejected else 1 if found else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

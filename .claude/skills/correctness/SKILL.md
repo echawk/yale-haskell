@@ -37,7 +37,7 @@ note with the real command.
 | Typed-core lint | `YALE_HASKELL_LINT=1 tests/run-tests ...`; census: `tools/typed-core.py -v` | The census is available now. The lint is planned in YHS-1.3. |
 | Metamorphic runner | `tools/conformance/metamorphic.py -j 8 PATH...` | Available. `--passes` adds each pass switched off alone; a mismatch names the pass that causes it. |
 | Coverage | `make coverage` (sb-cover) | Planned in YHS-1.5. |
-| Fuzzer | `tools/fuzz/run --seed S --count N` | Planned in YHS-2.4 to YHS-2.6. Interface fixed by that ticket. |
+| Fuzzer | `tools/fuzz/run --seed S --count N` | Available (`tools/fuzz/README.md`); not in CI yet (YHS-2.6). Needs `ghc`. |
 
 **Manual configuration check** (one program):
 ```sh
