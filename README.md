@@ -24,6 +24,7 @@ command line uses (clingon; cl-unicode for upcoming Unicode support),
 pinned in `ocicl.csv`.
 
 ```sh
+git submodule update --init   # MicroCabal, for Hackage packages (tools/microcabal/mcabal)
 make deps       # ocicl install: fetch the Lisp libraries into ocicl/
 make            # compiler, Haskell 98 prelude, build/sbcl/haskell98/yale-haskell
 make haskell-1.2  # also the Haskell 1.2 system (only for --haskell1.2)

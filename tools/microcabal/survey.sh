@@ -12,6 +12,10 @@ top=$(pwd)
 lines=5
 [ "$1" = "-n" ] && lines=$2
 src=$top/tools/microcabal/MicroCabal/src
+if [ ! -d "$src" ]; then
+  echo "SKIPPED: the submodule is absent; run: git submodule update --init tools/microcabal/MicroCabal"
+  exit 0
+fi
 [ -d "$src" ] || { echo "no $src; see doc/plans/MICROCABAL.md" >&2; exit 1; }
 cd "$src" || exit 1
 ok=0 total=0

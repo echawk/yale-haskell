@@ -15,7 +15,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 top=$(dirname "$(dirname "$here")")
 src=$here/MicroCabal/src
 if [ ! -f "$src/MicroCabal/Main.hs" ]; then
-  git -C "$top" submodule update --init tools/microcabal/MicroCabal || exit 1
+  git -C "$top" submodule update --init tools/microcabal/MicroCabal || {
+    echo "mcabal: the submodule is absent; run: git submodule update --init tools/microcabal/MicroCabal" >&2
+    exit 1
+  }
 fi
 YALE=${YALE:-$top/bin/yale-haskell}
 export YALE
