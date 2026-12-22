@@ -17,7 +17,8 @@
 ;;; build  the Lisp, the dialect and the executable's write date: a new
 ;;;        build starts afresh, since compiled code depends on it
 ;;; mode   what changes the code compiled: --haskell2010,
-;;;        --modern-prelude, the back end and the optimizers
+;;;        --modern-prelude, the back end, the optimizers and the
+;;;        safety level ($YALE_HASKELL_SAFETY)
 ;;;        (unit-cache-mode-key, in command-utils.mumble)
 ;;;
 ;;; Which units are cached (setup-unit-cache):

@@ -249,6 +249,42 @@ wait $pid && [ $waits -eq 0 ] && [ "$(cat "$RT_TMP/cli.out")" = 42 ] &&
   imports_a_at "$(stamp_of A)"
 probe "unit cache: a run waits for a unit's writer" $?
 
+# Safe mode ($YALE_HASKELL_SAFETY): a value of the wrong type is an error
+# that names it, where unchecked code reads through it as a pointer; the
+# safe units have a cache of their own, beside the unchecked ones; and a
+# bad value is refused before anything is compiled.
+cat > "$RT_TMP/Lie.hs" <<'EOF'
+import Unsafe.Coerce
+main :: IO ()
+main = do
+  let xs = unsafeCoerce (42 :: Int) :: [Int]
+  putStrLn "before"
+  print (sum (map (+1) xs))
+EOF
+run_lie() {     # LEVEL
+  YALE_HASKELL_SAFETY=$1 YALE_HASKELL_CACHE=all \
+    YALE_HASKELL_CACHE_DIR=$RT_TMP/cache YALE_HASKELL_DIALECT=haskell98 \
+    bin/yale-haskell "$RT_TMP/Lie.hs" > "$RT_TMP/cli.out" 2> "$RT_TMP/cli.err"
+}
+lie_fasls() { find "$RT_TMP/cache" -name 'Lie.fasl' -exec cksum {} \; | sort; }
+run_lie 0       # its outcome is undefined, usually a memory fault
+fast=$(lie_fasls)
+for level in 1 3; do
+  run_lie $level
+  [ $? -eq 1 ] && [ "$(cat "$RT_TMP/cli.out")" = before ] &&
+    grep -q 'The value 42 is not of type LIST' "$RT_TMP/cli.err"
+  probe "YALE_HASKELL_SAFETY=$level reports a type error" $?
+done
+all=$(lie_fasls)
+[ "$(echo "$fast" | wc -l)" -eq 1 ] && [ "$(echo "$all" | wc -l)" -eq 3 ] &&
+  [ "$(echo "$all" | cut -d' ' -f1 | sort -u | wc -l)" -ge 2 ] &&
+  echo "$all" | grep -qxF "$fast"
+probe "YALE_HASKELL_SAFETY keeps a unit cache per level" $?
+run_lie 2
+[ $? -eq 1 ] && [ ! -s "$RT_TMP/cli.out" ] &&
+  grep -q 'YALE_HASKELL_SAFETY is "2"; it must be' "$RT_TMP/cli.err"
+probe "YALE_HASKELL_SAFETY=2 is refused" $?
+
 count() { grep -c "^$1\$" "$RT_TMP/summary"; }
 pass=$(count pass) fail=$(count FAIL) xfail=$(count xfail) xpass=$(count XPASS)
 echo "$pass passed, $fail failed, $xfail expected failures, $xpass unexpected passes"

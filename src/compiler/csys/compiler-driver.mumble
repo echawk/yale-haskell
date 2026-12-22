@@ -16,6 +16,33 @@
 (define *optimized-code-quality* 3)
 (define *code-chunk-size* 300)
 
+;;; Safe mode: $YALE_HASKELL_SAFETY=1 or 3 compiles generated code (the
+;;; program's units and the libraries') with safety 1 or 3 instead of 0,
+;;; so that a value of another type than the code declares is an error,
+;;; not a wrong answer or a memory fault.  Unset, empty or 0 is the usual
+;;; code.  It is read for each unit, and names a unit cache of its own
+;;; (command-utils.mumble's unit-cache-mode-key).
+
+(define (safety-level)
+  (let ((env  (or (getenv "YALE_HASKELL_SAFETY") "")))
+    (cond ((string=? env "")  0)
+	  ((string=? env "0") 0)
+	  ((string=? env "1") 1)
+	  ((string=? env "3") 3)
+	  (else
+	   (lisp:error
+	     "YALE_HASKELL_SAFETY is ~S; it must be 0 (no checks, the default), 1 or 3"
+	     env)))))
+
+;;; The *code-quality* (cl-definitions.lisp) for generated code that would
+;;; get QUALITY.
+
+(define (generated-code-quality quality)
+  (let ((level  (safety-level)))
+    (cond ((eqv? level 3) 0)
+	  ((eqv? level 1) 1)
+	  (else quality))))
+
 ;;; yale-haskell compile --emit (command-interface/batch.mumble): the
 ;;; printers leave out library units, and each unit's Lisp is written to
 ;;; *emit-lisp-port* when that is a port.
@@ -964,7 +991,7 @@
 	      (write-compiled-code-file
 	        (ucache-cifile c)
 		icode
-		(dynamic *interface-code-quality*)
+		(generated-code-quality (dynamic *interface-code-quality*))
 		(dynamic *interface-chunk-size*))
 	      (write-interpreted-code-file (ucache-sifile c) icode '#f))
 	  (when (memq 'phase-time *printers*)
@@ -978,9 +1005,10 @@
 	    (write-compiled-code-file
 	      (ucache-cfile c)
 	      code
-	      (if (memq 'lisp (dynamic *optimizers*))
-		  (dynamic *optimized-code-quality*)
-		  (dynamic *default-code-quality*))
+	      (generated-code-quality
+		(if (memq 'lisp (dynamic *optimizers*))
+		    (dynamic *optimized-code-quality*)
+		    (dynamic *default-code-quality*)))
 	      (or (ucache-chunk-size c) (dynamic *code-chunk-size*)))
 	    (write-interpreted-code-file (ucache-sfile c) code '#t)))
       ;; Load or evaluate code if necessary.
@@ -994,9 +1022,10 @@
 	    (load-code-in-core
 	      code
 	      (cflags-compile-code? cflags)
-	      (if (memq 'lisp (dynamic *optimizers*))
-		  (dynamic *optimized-code-quality*)
-		  (dynamic *default-code-quality*))
+	      (generated-code-quality
+		(if (memq 'lisp (dynamic *optimizers*))
+		    (dynamic *optimized-code-quality*)
+		    (dynamic *default-code-quality*)))
 	      (or (ucache-chunk-size c) (dynamic *code-chunk-size*))))
 	(setf (ucache-code-loaded c) '#t))
       )))

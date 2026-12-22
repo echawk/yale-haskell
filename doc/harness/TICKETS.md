@@ -58,7 +58,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 
 | ID | Title | Depends on | Status | Branch / notes |
 |---|---|---|---|---|
-| YHS-1.1 | Safe mode for program and library units | GATE-0 | todo | Cache key must include the safety level (north-star hook). |
+| YHS-1.1 | Safe mode for program and library units | GATE-0 | review | Branch `ticket/YHS-1.1-safe-mode`; note `notes/YHS-1.1.md`. Prepared before GATE-0 at the owner's request. |
 | YHS-1.2 | Safe prelude image and full safe run | YHS-1.1 | todo | Findings become `1.2a`, `1.2b` ... rows. |
 | YHS-1.3 | Typed-core lint | GATE-0 | todo | Spike: can FLIC after optimize be retyped? |
 | YHS-1.4 | Metamorphic runner | GATE-0 | todo | Every pass must be switchable by name (north-star hook). |
