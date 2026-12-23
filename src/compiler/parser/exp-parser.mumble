@@ -141,9 +141,11 @@
 (define (parse-lambda)
   (trace-parser lambda
    (save-parser-context
-    (if (and (haskell98?) (eq-token? '|case|))
-	(parse-lambda-case)
-	(parse-lambda-1)))))
+    (cond ((and (haskell98?) (eq-token? '|case|))
+	   (parse-lambda-case))
+	  ((and (at-varid-named? "cases") (language-extension? "LambdaCase"))
+	   (parse-lambda-cases))
+	  (else (parse-lambda-1))))))
 
 ;;; LambdaCase (GHC): \case alts is \v -> case v of alts.  (A \case
 ;;; inside another rebinds v, which only its own case uses.)
@@ -155,6 +157,57 @@
 	  (pats (list (make var-pat (var (generated-var-ref '|lambda-case-v|)))))
 	  (body (make case (exp (generated-var-ref '|lambda-case-v|))
 		           (alts alts))))))
+
+;;; \cases p1 .. pn rhs; ... (n the same in all) is
+;;; \v1 .. vn -> case (v1, .., vn) of (p1, .., pn) rhs; ...
+
+(define (parse-lambda-cases)
+  (advance-token)
+  (let* ((clauses (start-layout (function parse-cases-clauses)))
+	 (arity (if (null? clauses) 0 (length (car (car clauses)))))
+	 (vars '()))
+    (dotimes (i arity)
+      (push (string->symbol (format '#f "lambda-cases-v~A" i)) vars))
+    (dolist (c clauses)
+      (when (not (eqv? (length (car c)) arity))
+	(parser-error 'cases-arity
+	  "The alternatives of a \\cases have different numbers of patterns.")))
+    (let* ((refs (map (function generated-var-ref) vars))
+	   (body (make case
+		       (exp (cond ((null? refs) (**con/def (core-symbol "UnitConstructor")))
+				  ((null? (cdr refs)) (car refs))
+				  (else (**tuple/l refs))))
+		       (alts (map (lambda (c)
+				    (make alt
+					  (pat (cond ((null? (car c)) (make wildcard-pat))
+						     ((null? (cdr (car c))) (car (car c)))
+						     (else (**pcon/tuple (car c)))))
+					  (rhs-list (cadr c))
+					  (where-decls (caddr c))))
+				  clauses)))))
+      (if (null? vars)
+	  body
+	  (make lambda
+		(pats (map (lambda (v) (make var-pat (var (generated-var-ref v)))) vars))
+		(body body))))))
+
+;;; ((pats rhs-list where-decls) ...)
+(define (parse-cases-clauses in-layout?)
+  (token-case
+   (\; (parse-cases-clauses in-layout?))
+   ((no-advance satisfies cases-clause-start?)
+    (let* ((pats (if (or (eq-token? '->) (eq-token? '\|)) '() (parse-apat-list)))
+	   (views (take-view-patterns))
+	   (rhs-list (add-view-pattern-guards views (parse-alt-rhs)))
+	   (clause (list pats rhs-list (parse-where-decls))))
+      (token-case
+       (\; (cons clause (parse-cases-clauses in-layout?)))
+       (else (close-layout in-layout?) (list clause)))))
+   (else (close-layout in-layout?) '())))
+
+(define (cases-clause-start?)
+  (or (eq-token? '->) (eq-token? '\|) (bang-start?)
+      (token-case ((no-advance apat-start) '#t) (else '#f))))
 
 (define (generated-var-ref name)
   (make var-ref (name name) (infix? '#f) (var *undefined-def*)))
@@ -293,18 +346,24 @@
 
 (define (parse-alt)
  (trace-parser alt
-  (let* ((pat (parse-pat))
+  (let* ((pat0 (parse-pat))
+	 ;; OrPatterns: p1; p2 -> e needs no parentheses
+	 (pat (if (and (eq-token? '\;) (language-extension? "OrPatterns"))
+		  (or-pattern (cons pat0 (parse-bare-or-pattern-rest)))
+		  pat0))
 	 (views (take-view-patterns))
-	 (rhs-list (add-view-pattern-guards views
-		    (token-case
-		    (-> (let ((exp (parse-exp)))
-			  (list (make guarded-rhs (guard (make omitted-guard))
-				                  (rhs exp)))))
-		    (\| (dynamic-let ((*multiway-if-position* '#f))
-			  (parse-guarded-alt-rhs)))
-		    (else (signal-missing-token "`->' or `|'" "rhs of alt")))))
+	 (rhs-list (add-view-pattern-guards views (parse-alt-rhs)))
 	 (decls (parse-where-decls)))
     (make alt (pat pat) (rhs-list rhs-list) (where-decls decls)))))
+
+(define (parse-alt-rhs)
+  (token-case
+    (-> (let ((exp (parse-exp)))
+	  (list (make guarded-rhs (guard (make omitted-guard))
+				  (rhs exp)))))
+    (\| (dynamic-let ((*multiway-if-position* '#f))
+	  (parse-guarded-alt-rhs)))
+    (else (signal-missing-token "`->' or `|'" "rhs of alt"))))
 
 (define (parse-guarded-alt-rhs)
   (let ((guard (parse-guard)))
@@ -1088,7 +1147,8 @@
 ;;; one group gives the same values, with some more laziness.
 
 (define (at-rec-stmt?)
-  (and (at-varid-named? "rec") (language-extension? "RecursiveDo")))
+  (and (at-varid-named? "rec")
+       (or (language-extension? "RecursiveDo") (language-extension? "Arrows"))))
 
 (define (at-mdo?)
   (and (at-varid-named? "mdo") (language-extension? "RecursiveDo")))

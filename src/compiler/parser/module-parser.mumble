@@ -189,13 +189,14 @@
    ;; StandaloneDeriving (GHC): deriving instance [ctx =>] C (T a ...)
    ((no-advance satisfies at-standalone-deriving?)
     (advance-token)
-    ;; (a strategy: a newtype's instances are its field type's where the
-    ;; class is not a standard one, as deriving newtype would be)
+    ;; (without a strategy a newtype's instances are its field type's where
+    ;; the class is not a standard one)
+    (setf *standalone-strategy* '#f)
     (when (not (eq-token? '|instance|))
       (if (and (eq-token? 'varid) (string=? (car *token-args*) "via"))
 	  (begin (advance-token)
 		 (setf *standalone-via* (parse-btype)))
-	  (advance-token)))
+	  (setf *standalone-strategy* (parse-deriving-strategy))))
     (advance-token)
     (mlet (((single mp) (split-contexts (parse-optional-context)))
 	   (class (class->ast))
@@ -222,15 +223,21 @@
 				 ;; FiniteEnumeration (Maybe a) instance (Bounded a,
 				 ;; Enum a) => Enum (Maybe a), Agda's)
 				 (list '%via target via (tycon-args type) single)
-				 (if (and (algdata? target) (null? single) (null? mp))
-				     target
+				 (cond
+				  ((and (memq *standalone-strategy* '(newtype anyclass))
+					(null? single) (null? mp)
+					(every (function tyvar?) (tycon-args type)))
+				   (list '%strategy target *standalone-strategy*))
+				  ((and (algdata? target) (null? single) (null? mp))
+				     target)
+				  (else
 				     ;; a synonym, perhaps applied (deriving instance
 				     ;; Ord a => Ord (Dom a), Dom = Dom' Term): its
 				     ;; arguments and the declared context (its
 				     ;; flexible constraints too: deriving instance
 				     ;; (Monad m, Null (m Doc)) => Null (AbsToConT m
 				     ;; Doc), Agda's)
-				     (list '%stand target (tycon-args type) single mp))))
+				     (list '%stand target (tycon-args type) single mp)))))
 		*standalone-derivings*)))))
     (terminate-topdecl mod-ast in-layout? 'topdecl))
    (|instance| (let ((instance-decl (parse-instance-decl '#f)))
@@ -428,6 +435,7 @@
    (splice-var (var->ast))
    (else (parse-exp))))
 
+(define *standalone-strategy* '#f)  ; its newtype, anyclass or stock
 (define *standalone-via* '#f)   ; deriving via T instance ...: T
 
 (define (at-standalone-deriving?)

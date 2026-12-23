@@ -191,7 +191,8 @@
 	(op (cadr stack)))
     (if pattern?
 	(cond ((pp-pat-plus? op)
-	       (when (and (haskell2010?) (not (dynamic *compiling-library?*)))
+	       (when (and (haskell2010?) (not (dynamic *compiling-library?*))
+			  (not (language-extension? "NPlusKPatterns")))
 		 (signal-n-plus-k-removed))
 	       (let ((lhs (caddr stack)))
 		 (cond ((or (not (const-pat? term))

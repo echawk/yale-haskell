@@ -396,6 +396,13 @@
    (\) '())
    (else (signal-missing-token "`)' or `;'" "or-pattern") '())))
 
+(define (parse-bare-or-pattern-rest)
+  (if (eq-token? '\;)
+      (begin
+	(advance-token)
+	(let ((p (parse-pat))) (cons p (parse-bare-or-pattern-rest))))
+      '()))
+
 (define (or-pattern alts)
   (let ((v (string->symbol (format '#f "or%~A" (incf *view-pattern-count*))))
 	(name (string->symbol (format '#f "view%~A" (incf *view-pattern-count*))))
