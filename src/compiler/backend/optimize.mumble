@@ -60,6 +60,11 @@
 (define *lambda-depth* 0)
 (define *local-bindings* '())
 
+;;; Variables known to be evaluated where the expression being optimized
+;;; is: x within e in seq x e, and in the branches of a case on x.
+
+(define *forced-vars* '())
+
 
 ;;; This is for doing some crude profiling.  
 ;;; Comment out the body of the macro to disable profiling.
@@ -147,6 +152,7 @@
 		(*structured-constants-table* (make-table))
 		(*lambda-depth*               0)
 		(*local-bindings*             '())
+		(*forced-vars*                '())
 		(*do-inline-optimizations*
 		  (do-optimization? 'inline))
 		(*do-constant-optimizations*
@@ -623,7 +629,9 @@
 (define (optimize-flic-app-aux object)
   (let ((new-fn   (optimize (flic-app-fn object)))
 	(new-args (eta-reduce-dictionary-lambdas
-		   (optimize-list (flic-app-args object)))))
+		   (if (seq-app? object)
+		       (optimize-seq-args (flic-app-args object))
+		       (optimize-list (flic-app-args object))))))
     (typecase new-fn
       (flic-ref
        ;; The function is a variable.
@@ -722,9 +730,12 @@
 		  (setf new-fn (enter-structured-constant object '#t))
 		  (setf new-args '()))
 		 ((and (setf temp (is-selector? con 0 (car new-args)))
+		       (evaluated-field? temp)
 		       (is-selector-list? con 1 temp (cdr new-args)))
 		  ;; This is an expression like (cons (car x) (cdr x)).
-		  ;; Replace it with just plain x to avoid reconsing.
+		  ;; Replace it with just plain x to avoid reconsing: only
+		  ;; where x is evaluated, as (fst x, snd x) is a pair even
+		  ;; when x is undefined, or is defined by that very pair.
 		  (record-hack 'app-pack-identity new-fn)
 		  (setf new-fn (copy-flic-top temp))
 		  (setf new-args '()))
@@ -782,6 +793,30 @@
        (is-type? 'flic-ref (flic-app-fn exp))
        (seq-var? (flic-ref-var (flic-app-fn exp)))
        (eqv? (length (flic-app-args exp)) 2)))
+
+;;; The variables evaluated once TEST is true.
+
+(define (forced-by-tests test)
+  (if (is-type? 'flic-and test)
+      (dynamic-let ((*forced-vars*  (dynamic *forced-vars*)))
+	(dolist (e (flic-and-exps test))
+	  (setf (dynamic *forced-vars*)
+		(add-forced-var (first-forced-by-test e))))
+	(dynamic *forced-vars*))
+      (add-forced-var (first-forced-by-test test))))
+
+;;; The arguments x e of seq: x is evaluated within e.
+
+(define (optimize-seq-args args)
+  (let ((x  (optimize (car args))))
+    (list x
+	  (dynamic-let ((*forced-vars*  (add-forced-var x)))
+	    (optimize (cadr args))))))
+
+(define (add-forced-var exp)
+  (if (is-type? 'flic-ref exp)
+      (cons (flic-ref-var exp) (dynamic *forced-vars*))
+      (dynamic *forced-vars*)))
 
 ;;; Eta reduction of an argument that abstracts over dictionaries:
 ;;; (\d x1 ... xn -> g d x1 ... xn), d a dictionary variable, becomes g.
@@ -1891,10 +1926,38 @@
 ;;; Obvious simplification on if
 
 (define-optimize flic-if (object)
-  (let ((test-exp  (optimize (flic-if-test-exp object)))
-	(then-exp  (optimize (flic-if-then-exp object)))
-	(else-exp  (optimize (flic-if-else-exp object))))
-    (cond ((and (is-type? 'flic-pack test-exp)
+  (let* ((test-exp  (optimize (flic-if-test-exp object)))
+	 (forced    (add-forced-var (first-forced-by-test test-exp)))
+	 (then-exp  (dynamic-let ((*forced-vars* (forced-by-tests test-exp)))
+		      (optimize (flic-if-then-exp object))))
+	 (else-exp  (dynamic-let ((*forced-vars* forced))
+		      (optimize (flic-if-else-exp object)))))
+    (cond ((seq-app? test-exp)
+	   ;; if seq x c then a else b  =>  seq x (if c then a else b)
+	   ;; (a test on a constructor with strict fields, folded)
+	   (record-hack 'if-hoist-seq)
+	   (setf (flic-if-test-exp object) (cadr (flic-app-args test-exp)))
+	   (setf (flic-if-then-exp object) then-exp)
+	   (setf (flic-if-else-exp object) else-exp)
+	   (setf (flic-app-args test-exp)
+		 (list (car (flic-app-args test-exp)) object))
+	   test-exp)
+	  ((and (is-type? 'flic-and test-exp)
+		(seq-app? (car (flic-and-exps test-exp))))
+	   ;; if (seq x c) && d then a else b  =>
+	   ;; seq x (if c && d then a else b)
+	   (record-hack 'if-hoist-seq)
+	   (let ((seq  (car (flic-and-exps test-exp))))
+	     (setf (flic-and-exps test-exp)
+		   (cons (cadr (flic-app-args seq))
+			 (cdr (flic-and-exps test-exp))))
+	     (setf (flic-if-test-exp object) test-exp)
+	     (setf (flic-if-then-exp object) then-exp)
+	     (setf (flic-if-else-exp object) else-exp)
+	     (setf (flic-app-args seq)
+		   (list (car (flic-app-args seq)) object))
+	     seq))
+	  ((and (is-type? 'flic-pack test-exp)
 		(eq? (flic-pack-con test-exp) (core-symbol "True")))
 	   ;; Fold constant test
 	   (record-hack 'if-fold)
@@ -2013,7 +2076,8 @@
 
     
 
-;;; Look for (sel (pack x)) => x
+;;; Look for (sel (pack x)) => x, unless the constructor has other strict
+;;; fields that this selection would evaluate (unforced-fields).
 
 (define-optimize flic-sel (object)
   (optimize-flic-sel-aux object))
@@ -2031,7 +2095,8 @@
 	     (let* ((i      (flic-sel-i object))
 		    (args   (flic-app-args val))
 		    (newval (list-ref args i)))
-	       (if (can-inline? newval '() '#t)
+	       (if (and (can-inline? newval '() '#t)
+			(null? (list-remove-1 newval (unforced-fields val))))
 		   (begin
 		     (record-hack 'sel-fold-var)
 		     (optimize (copy-flic-top newval)))
@@ -2040,7 +2105,10 @@
 	     object)))
       (flic-app
        ;; The obvious optimization.
-       (if (is-constructor-app-prim? new-exp)
+       (if (and (is-constructor-app-prim? new-exp)
+		(null? (list-remove-1
+			 (list-ref (flic-app-args new-exp) (flic-sel-i object))
+			 (unforced-fields new-exp))))
 	   (begin
 	     (record-hack 'sel-fold-app)
 	     (list-ref (flic-app-args new-exp) (flic-sel-i object)))
@@ -2057,19 +2125,20 @@
   (let ((con      (flic-is-constructor-con object))
 	(exp      (optimize (flic-is-constructor-exp object)))
 	(exp-con  '#f))
-    (cond ((and (algdata-tuple? (con-alg con))
-		(is-constructor-app? exp))
-	   ;; Tuples have only one constructor, so this is always true;
-	   ;; otherwise the test remains, as it evaluates the value
-	   (record-hack 'is-constructor-fold-tuple)
-	   (make-flic-pack (core-symbol "True")))
-	  ((setf exp-con (is-constructor-app? exp))
-	   ;; The expression is a constructor application.
+    (cond ((and (setf exp-con (is-constructor-app? exp))
+		(foldable-constructor-test? exp))
+	   ;; The expression is a constructor application.  Its strict
+	   ;; fields are evaluated first: is-constructor/U (U x y), x
+	   ;; strict, is seq x True.  (A tuple type's test remains when
+	   ;; the value is unknown, as it evaluates the value.)
 	   (record-hack 'is-constructor-fold)
-	   (make-flic-pack
-	     (if (eq? exp-con con)
-		 (core-symbol "True")
-		 (core-symbol "False"))))
+	   (let ((result  (make-flic-pack
+			    (if (eq? exp-con con)
+				(core-symbol "True")
+				(core-symbol "False")))))
+	     (dolist (x (reverse (constructor-unforced-fields exp)))
+	       (setf result (make-seq-app (copy-flic-top x) result)))
+	     result))
 	  (else
 	   ;; No optimization possible
 	   (setf (flic-is-constructor-exp object) exp)
@@ -2087,7 +2156,7 @@
 	  (make-flic-const 0))
 	(let* ((new-exp  (optimize exp))
 	       (con      (is-constructor-app? new-exp)))
-	  (if con
+	  (if (and con (null? (constructor-unforced-fields new-exp)))
 	      (begin
 	        (record-hack 'con-number-fold)
 		(make-flic-const (con-tag con)))
@@ -2167,6 +2236,60 @@
     (else
      '#f)))
 
+;;; The strict fields of a saturated constructor application that evaluating
+;;; it would evaluate: those not known to be evaluated already.
+
+(define (unforced-fields app)
+  (let ((con     (flic-pack-con (flic-app-fn app)))
+	(result  '()))
+    (when (strict-fields? app)
+      (do ((slots  (con-slot-strict? con) (cdr slots))
+	   (args   (flic-app-args app)    (cdr args)))
+	  ((or (null? slots) (null? args)))
+	(when (and (car slots) (not (evaluated-field? (car args))))
+	  (push (car args) result))))
+    (nreverse result)))
+
+;;; A variable bound to a constructor with strict fields is not looked
+;;; through: with let x = C x, C strict, that would not end.
+
+(define (evaluated-field? exp)
+  (if (is-type? 'flic-ref exp)
+      (or (memq (flic-ref-var exp) (dynamic *forced-vars*))
+	  (let ((val  (var-value (flic-ref-var exp))))
+	    (and val
+		 (not (and (is-type? 'flic-app val)
+			   (is-constructor-app-prim? val)
+			   (strict-fields? val)))
+		 (evaluated-constructor-1? val))))
+      (evaluated-constructor-1? exp)))
+
+(define (strict-fields? app)
+  (memq '#t (con-slot-strict? (flic-pack-con (flic-app-fn app)))))
+
+;;; The same for an expression is-constructor-app? accepts, found the way
+;;; it finds the constructor.
+
+(define (constructor-unforced-fields exp)
+  (typecase exp
+    (flic-app   (unforced-fields exp))
+    (flic-ref   (if (memq (flic-ref-var exp) (dynamic *forced-vars*))
+		    '()
+		    (constructor-unforced-fields
+		      (var-value (flic-ref-var exp)))))
+    (flic-let   (constructor-unforced-fields (flic-let-body exp)))
+    (else       '())))
+
+;;; Can is-constructor on EXP be folded: are the fields it evaluates
+;;; variables (evaluated once, wherever they are used), and in scope?
+
+(define (foldable-constructor-test? exp)
+  (let ((fields  (constructor-unforced-fields exp)))
+    (or (null? fields)
+	(and (prelude-seq-var)
+	     (not (is-type? 'flic-let exp))
+	     (every-1 (lambda (x) (is-type? 'flic-ref x)) fields)))))
+
 (define (is-return-from-block? sym exp)
   (and (is-type? 'flic-return-from exp)
        (eq? (flic-return-from-block-name exp) sym)))
@@ -2235,12 +2358,16 @@
 (define (first-forced-exp body)
   (cond ((seq-app? body) (car (flic-app-args body)))
 	((is-type? 'flic-if body)
-	 (let ((test  (flic-if-test-exp body)))
-	   (cond ((is-type? 'flic-is-constructor test)
-		  (flic-is-constructor-exp test))
-		 ((is-type? 'flic-con-number test)
-		  (flic-con-number-exp test))
-		 (else '#f))))
+	 (first-forced-by-test (flic-if-test-exp body)))
+	(else '#f)))
+
+(define (first-forced-by-test test)
+  (cond ((is-type? 'flic-and test)
+	 (first-forced-by-test (car (flic-and-exps test))))
+	((is-type? 'flic-is-constructor test)
+	 (flic-is-constructor-exp test))
+	((is-type? 'flic-con-number test)
+	 (flic-con-number-exp test))
 	(else '#f)))
 
 ;;; Float-in of a let into the branches of the if that is its body (GHC's
@@ -2296,8 +2423,8 @@
       (is-type? 'flic-const exp)
       (is-type? 'flic-pack exp)))
 
-;;; Is EXP already in WHNF with nothing to evaluate: a constructor with no
-;;; strict fields applied to anything, a nullary constructor, a constant,
+;;; Is EXP already in WHNF with nothing to evaluate: a constructor applied to
+;;; anything (its strict fields, if any, to evaluated expressions), a nullary constructor, a constant,
 ;;; a lambda, or a variable bound to one of these.
 
 (define (evaluated-constructor? exp)
@@ -2311,9 +2438,8 @@
       (is-type? 'flic-const exp)
       (is-type? 'flic-lambda exp)
       (and (is-type? 'flic-app exp)
-	   (let ((con  (is-constructor-app-prim? exp)))
-	     (and con
-		  (not (memq '#t (con-slot-strict? con))))))))
+	   (and (is-constructor-app-prim? exp)
+		(null? (unforced-fields exp))))))
 
 (define (is-bound-to-constructor-app? var)
   (let ((val  (var-value var)))

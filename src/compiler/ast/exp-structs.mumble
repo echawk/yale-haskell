@@ -486,7 +486,12 @@
   (include exp)
   (slots
     (var (type var))
-    (sig (type ntype))))
+    (sig (type ntype))
+    ;; the class's method, when VAR is an instance's, and then for an
+    ;; instance of a multi-parameter class the type of a tuple of the
+    ;; method's type and the instance's head's
+    (method (type (maybe var)) (default '#f))
+    (head-sig (type (maybe ntype)) (default '#f))))
 
 
 

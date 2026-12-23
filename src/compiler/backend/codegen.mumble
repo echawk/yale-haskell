@@ -271,14 +271,29 @@
 ;;; makes this shape, where a dictionary call used to hide the
 ;;; dependency.
 
+;;; A value built at once that uses a strict one (a = fst p; p = (.. a ..)
+;;; with p strict) stays after it, in the source's order, which the box
+;;; analysis has checked.
+
 (define (order-letrec-bindings bindings)
   (let ((eager  '())
 	(other  '()))
     (dolist (var bindings)
-      (if (and (var-strict? var) (not (flic-lambda? (var-value var))))
-	  (push var eager)
-	  (push var other)))
+      (let ((value  (var-value var)))
+	(if (and (not (flic-lambda? value))
+		 (or (var-strict? var)
+		     (and (immediate-value? value)
+			  (lisp:some (lambda (v) (flic-references? value v))
+				     eager))))
+	    (push var eager)
+	    (push var other))))
     (nconc (nreverse other) (nreverse eager))))
+
+;;; Not a delay (do-codegen).
+
+(define (immediate-value? value)
+  (or (flic-exp-unboxed? value)
+      (flic-exp-cheap? value)))
 
 (define (codegen-letrec bindings body)
   (setf bindings (order-letrec-bindings bindings))
