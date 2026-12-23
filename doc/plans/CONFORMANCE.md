@@ -66,8 +66,8 @@ before CPP and the base libraries).  real + gc + shootout: 40 pass.
 ## GHC's testsuite: what still fails (2026-12-23)
 
 YHS-3.2.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
-`compile_and_run` tests: 718 of 1,054 pass (599 before YHS-3.3;
-doc/harness/baselines.md).  Of the other 336:
+`compile_and_run` tests: 720 of 1,054 pass (599 before YHS-3.3;
+doc/harness/baselines.md).  Of the other 334:
 
 | Tests | Cause | Example | Where |
 |---|---|---|---|
@@ -80,7 +80,7 @@ doc/harness/baselines.md).  Of the other 336:
 | 15 | NamedDefaults (GHC 9.12): `default C (T)`, exported and imported | default/DefaultImport01 | `parser/module-parser.mumble` |
 | 10 | Call stacks: a pattern synonym's own `HasCallStack` on its builder; `show` of an error with its stack; implicit parameters behind a constraint synonym | T19289, T10846 | `type/call-stacks.mumble`, `lib/haskell98/GHC/Stack.hs` |
 | 14 | 64-bit `Int`: ours has 63 bits (62 of magnitude and a sign).  **Allowed** by the Report | arith003 | none |
-| 12 | Evaluation order: `Strict` in `do`, field patterns' order | T11193, T246 | `cfn/`, `backend/codegen.mumble` |
+| 10 | Evaluation order: the rest of a group whose named causes are fixed (YHS-3.8, YHS-3.10); to be looked at again | - | `cfn/`, `backend/codegen.mumble` |
 | 12 | Threads: a deadlocked thread is found only when no other can run (GHC's collector finds it at once); stack overflow in a thread; allocation limits; `<<loop>>` between threads | conc019, conc012 | `src/base/concurrent-runtime.lisp` |
 | 11 | Processes: `runProcess`; tests with helper programs in C that the runner does not build | process001 | `lib/haskell98/System/Process.hs` |
 | 11 | Modules of GHC's own: GHC.Num.BigNat, GHC.Utils | T18359 | `lib/haskell98/GHC/` |
