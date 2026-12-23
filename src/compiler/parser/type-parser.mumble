@@ -766,6 +766,11 @@
       (values (signature-context sig) (signature-mcontext sig)
 	      (if (null? (cdr types)) (list (car new)) new)))))
 
+(define (same-context? c1 c2)
+  (and (eq? (context-tyvar c1) (context-tyvar c2))
+       (eq? (class-ref-name (context-class c1))
+	    (class-ref-name (context-class c2)))))
+
 (define (substitute-signature sig name type)
   (let ((single '())
 	(multi (map (lambda (c)
@@ -774,10 +779,18 @@
 					 (mp-context-types c))))
 		    (signature-mcontext sig))))
     (dolist (c (signature-context sig))
-      (if (eq? (context-tyvar c) name)
-	  ;; C a with a := t: C t, reduced later (FlexibleContexts)
-	  (push (**mp-context (context-class c) (list type)) multi)
-	  (push c single)))
+      (cond ((not (eq? (context-tyvar c) name))
+	     (push c single))
+	    ((tyvar? type)
+	     ;; (Num a, Num b, a ~ b): Num b, once below
+	     (push (**context (context-class c) (tyvar-name type)) single))
+	    (else
+	     ;; C a with a := t: C t, reduced later (FlexibleContexts)
+	     (push (**mp-context (context-class c) (list type)) multi))))
+    ;; the same constraint twice would be two dictionaries to an instance's
+    ;; callers and one to its methods
+    (setf single
+	  (lisp:remove-duplicates single :test (function same-context?)))
     (setf (signature-context sig) (reverse single))
     (setf (signature-mcontext sig) multi)
     (setf (signature-type sig) (substitute-tyvar (signature-type sig) name type))))
