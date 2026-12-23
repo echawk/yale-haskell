@@ -718,7 +718,15 @@
       (let ((sig (generate-method-signature inst method-var '#f)))
 	(make overloaded-var-ref
 	      (sig (signature->gtype sig))
-	      (var inst-var)))))
+	      (var inst-var)
+	      (method method-var)
+	      (head-sig (and (mp-class? (instance-class inst))
+			     (instance-mp-types inst)
+			     (signature->gtype
+			      (**signature '()
+					   (**tuple-type/l
+					    (cons (signature-type sig)
+						  (instance-mp-types inst)))))))))))
 
 ;;; AllowAmbiguousTypes: a method whose type leaves out a variable the
 ;;; instance's context constrains (generic-data's gCardinality :: Int in

@@ -516,6 +516,58 @@
 ;;; type environment new placeholders may be generated for later resolution.
 
 (define (generate-dict-ref instance type deferred decls edecls var)
+  (let* ((class  (instance-class instance))
+	 (cycle  (find-dict-in-progress class (list type))))
+    (if cycle
+	(values (dict-in-progress-ref cycle) deferred)
+	(let ((entry  (make-dict-in-progress class (list type))))
+	  (dynamic-let ((*dicts-in-progress*
+			 (cons entry (dynamic *dicts-in-progress*))))
+	    (mlet (((code def1)
+		    (generate-dict-ref-1 instance type deferred decls
+					 edecls var)))
+	      (values (close-dict-in-progress entry code) def1)))))))
+
+;;; An instance whose context leads back to itself: with
+;;;   instance Show (f (Fix f)) => Show (Fix f)
+;;; the dictionary for Show (Fix L) wants Show (L (Fix L)), which wants
+;;; Show (Fix L).  The dictionaries being made are kept here; one wanted
+;;; while it is being made is a variable, bound by a let around its code:
+;;;   let d = dict-Show-Fix (dict-Show-L (sel0 d, sel1 d, ..)) in d
+;;; Dictionary parameters are passed evaluated, so what is passed is a new
+;;; tuple of d's methods, which are taken from d when they are called.
+
+(define *dicts-in-progress* '())   ; (class types var-or-#f)
+
+(define (make-dict-in-progress class types)
+  (list class types '#f))
+
+(define (find-dict-in-progress class types)
+  (lisp:find-if (lambda (e)
+		  (and (eq? (car e) class)
+		       (mp-types-equal? (cadr e) types)))
+		(dynamic *dicts-in-progress*)))
+
+(define (dict-in-progress-ref entry)
+  (when (not (caddr entry))
+    (setf (caddr entry) (create-temp-var "dict-rec")))
+  (let ((n     (class-dict-size (car entry)))
+	(var   (caddr entry))
+	(sels  '()))
+    (if (eqv? n 0)
+	(**var/def var)
+	(begin
+	  (dotimes (i n)
+	    (push (**tuple-sel n i (**var/def var)) sels))
+	  (**tuple/l (nreverse sels))))))
+
+(define (close-dict-in-progress entry code)
+  (let ((var  (caddr entry)))
+    (if var
+	(**let (list (**valdef/def var code)) (**var/def var))
+	code)))
+
+(define (generate-dict-ref-1 instance type deferred decls edecls var)
   (let* ((ctxt (instance-gcontext instance))
 	 (dict (dict-ref-code instance)))
     (do-contexts (class ctxt) (ty (instance-arg-types/checked instance type))

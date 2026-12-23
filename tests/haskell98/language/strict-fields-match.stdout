@@ -1,0 +1,10 @@
+case: err OKU
+seq: err a
+fun: err b
+let: err c
+app: err d
+dollar: err e
+py: err f
+upd: err g
+pat: err h
+map: err i

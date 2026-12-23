@@ -1395,11 +1395,21 @@
 	  "Resolving the constraint ~A loops through instance contexts."
 	  (mp-placeholder-class p))
 	deferred)
-      (dynamic-let ((*mp-resolve-depth* (1+ (dynamic *mp-resolve-depth*))))
-	(resolve-mp-by-instance-1 p inst bindings deferred decls))))
+      (let ((cycle  (find-dict-in-progress (mp-placeholder-class p)
+					   (mp-placeholder-types p))))
+	(if cycle
+	    ;; the instance's context leads back to it (dictionary.mumble)
+	    (begin
+	      (setf (placeholder-exp p)
+		    (mp-dict-use p (dict-in-progress-ref cycle)))
+	      deferred)
+	    (dynamic-let ((*mp-resolve-depth* (1+ (dynamic *mp-resolve-depth*))))
+	      (resolve-mp-by-instance-1 p inst bindings deferred decls))))))
 
 (define (resolve-mp-by-instance-1 p inst bindings deferred decls)
   (let* ((bindings (improve-from-instance inst bindings (mp-placeholder-types p)))
+	 (entry (make-dict-in-progress (mp-placeholder-class p)
+				       (mp-placeholder-types p)))
 	 (dict-var (instance-dictionary inst))
 	 (new-placeholders '())
 	 (code '#f))
@@ -1437,7 +1447,13 @@
     ;; then by instances (Top's HasTI (Select t ..) info, t from Embedded
     ;; ClassTI (s ..) t through the instances for s)
     (improve-mp-placeholders new-placeholders)
-    (process-placeholders new-placeholders deferred decls)))
+    (dynamic-let ((*dicts-in-progress*
+		   (cons entry (dynamic *dicts-in-progress*))))
+      (setf deferred (process-placeholders new-placeholders deferred decls)))
+    (when (caddr entry)
+      (setf (placeholder-exp p)
+	    (mp-dict-use p (close-dict-in-progress entry code))))
+    deferred))
 
 (define (bind-dictionary-tyvars-by-name dict-var tyvars bindings)
   ;; (an imported instance's dictionary has no signature; its type keeps

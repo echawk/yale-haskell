@@ -641,10 +641,14 @@
 	  "Implementation error: overloaded method found a recursive type"))
     (if (and (gtype? (var-signature var))
 	     (or (not (null? (gtype-mcontext gtype)))
+		 (and (overloaded-var-ref-method object)
+		      (mp-class? (method-var-class (overloaded-var-ref-method object))))
 		 ;; (or the method's own signature has multi-parameter
 		 ;; constraints: a default's at t n, t n ~ m)
 		 (not (null? (gtype-mcontext (var-signature var))))))
-	(return-type-of-overloaded-method object var gtype)
+	(return-type-of-overloaded-method object var gtype
+					  (overloaded-var-ref-method object)
+					  (overloaded-var-ref-head-sig object))
 	(mlet (((ntype new-vars) (instantiate-gtype/newvars gtype))
 	       (object1 (insert-dict-placeholders
 			 (**var/def var) new-vars object)))
@@ -671,42 +675,102 @@
 ;;; takes its dictionaries in its own signature's order, the instance's
 ;;; and its own mixed (one-parameter first, then multi-parameter ones), so
 ;;; the dictionary's entry is \own .. -> m <instance's and own, in order>.
-(define (return-type-of-overloaded-method object var gtype)
+;;; The caller, who has the dictionary alone, gives the method's own in the
+;;; class's METHOD's order (if known: '#f for a superclass's dictionary),
+;;; and all of them: in class L r e where m :: (Show r, Monad m) => ..,
+;;; Show Int is first at the instance L Int e, whose method may take it
+;;; last, or not at all.
+(define (return-type-of-overloaded-method object var gtype method head-sig)
   (mlet (((ntype otyvars omps) (instantiate-gtype/mp gtype))
 	 ((vtype vtyvars vmps) (instantiate-gtype/mp (var-signature var))))
     (let ((ocontexts (map (lambda (tv) (cons tv (ntyvar-context tv))) otyvars))
 	  (vcontexts (map (lambda (tv) (cons tv (ntyvar-context tv))) vtyvars))
-	  (own '())
+	  (own   (if method (class-method-own-dicts method ntype head-sig) '()))
 	  (args '()))
       ;; (the method's own contexts are its parameters here, not the
       ;; dictionary's: the instance's become placeholders below)
       (dolist (tv vtyvars) (setf (ntyvar-context tv) '()))
       (type-unify vtype ntype '#f)
-      (dolist (vc vcontexts)
-	(dolist (class (cdr vc))
-	  (if (or (lisp:some (lambda (oc) (and (eq? (prune (car oc)) (prune (car vc)))
-					       (memq class (cdr oc))))
-			     ocontexts)
-		  (mp-context-entails? omps class (prune (car vc))))
-	      (let ((p (**dict-placeholder class (prune (car vc)) (dynamic *enclosing-decls*) object)))
+      (flet ((own-dict (class types)
+	       (or (find-own-dict class types own)
+		   (let ((d (create-temp-var "d_own")))
+		     (setf own (append own (list (list d class types))))
+		     (**var/def d)))))
+	(dolist (vc vcontexts)
+	  (dolist (class (cdr vc))
+	    (let ((ty (prune (car vc))))
+	      (if (or (lisp:some (lambda (oc) (and (eq? (prune (car oc)) ty)
+						   (memq class (cdr oc))))
+				 ocontexts)
+		      (mp-context-entails? omps class ty))
+		  (let ((p (**dict-placeholder class ty (dynamic *enclosing-decls*) object)))
+		    (remember-placeholder p)
+		    (push p args))
+		  (push (own-dict class (list ty)) args)))))
+	(dolist (m vmps)
+	  (if (lisp:some (lambda (om) (and (eq? (tuple-2-1 om) (tuple-2-1 m))
+					   (every (function mp-type-equal?) (tuple-2-2 om) (tuple-2-2 m))))
+			 omps)
+	      (let ((p (**mp-placeholder (tuple-2-1 m) (tuple-2-2 m) '#f
+					 (dynamic *enclosing-decls*) object)))
 		(remember-placeholder p)
 		(push p args))
-	      (let ((d (create-temp-var "d_own")))
-		(push d own)
-		(push (**var/def d) args)))))
-      (dolist (m vmps)
-	(if (lisp:some (lambda (om) (and (eq? (tuple-2-1 om) (tuple-2-1 m))
-					 (every (function mp-type-equal?) (tuple-2-2 om) (tuple-2-2 m))))
-		       omps)
-	    (let ((p (**mp-placeholder (tuple-2-1 m) (tuple-2-2 m) '#f
-				       (dynamic *enclosing-decls*) object)))
-	      (remember-placeholder p)
-	      (push p args))
-	    (let ((d (create-temp-var "d_own")))
-	      (push d own)
-	      (push (**var/def d) args))))
+	      (push (own-dict (tuple-2-1 m) (tuple-2-2 m)) args))))
       (let ((body (**app/l (**var/def var) (reverse args))))
 	(return-type (if (null? own)
 			 body
-			 (**lambda/pat (map (function **var-pat/def) (reverse own)) body))
+			 (**lambda/pat (map (lambda (o) (**var-pat/def (car o))) own)
+				       body))
 		     ntype)))))
+
+;;; The dictionaries the class's METHOD takes after the class's own, in
+;;; order, as (var class types), its type at the instance being NTYPE.
+;;; HEAD-SIG gives a variable the method's type leaves out (item in class
+;;; LL full item | full -> item where sort :: Ord item => full -> full).
+(define (class-method-own-dicts method ntype head-sig)
+  (let ((gtype    (if (gtype? (var-type method))
+		      (var-type method)
+		      (var-signature method)))
+	(mclass   (method-var-class method))
+	(own      '()))
+    (when (gtype? gtype)
+      (mlet (((mtype tyvars mps) (instantiate-gtype/mp gtype)))
+	(let ((contexts (lisp:mapcan
+			 (lambda (tv)
+			   (map (lambda (class) (tuple class (list tv)))
+				(ntyvar-context tv)))
+			 tyvars)))
+	  (dolist (tv tyvars) (setf (ntyvar-context tv) '()))
+	  (type-unify mtype ntype '#f)
+	  (let ((self  (lisp:find mclass mps
+				  :key (lambda (c) (tuple-2-1 c)))))
+	    (when (and self head-sig)
+	      (let ((types  (ntycon-args (instantiate-gtype head-sig))))
+		(type-unify (car types) ntype '#f)
+		(dolist2 (t1 (tuple-2-2 self)) (t2 (cdr types))
+		  (type-unify t1 t2 '#f)))))
+	  (dolist (c (append contexts mps))
+	    (if (eq? (tuple-2-1 c) mclass)
+		(setf mclass '#f)       ; the dictionary itself
+		(push (list (create-temp-var "d_own") (tuple-2-1 c)
+			    (map (function prune) (tuple-2-2 c)))
+		      own))))))
+    (nreverse own)))
+
+;;; The dictionary of CLASS at TYPES among OWN, or out of one's superclass,
+;;; or #f.
+(define (find-own-dict class types own)
+  (let ((same  (lisp:remove-if-not
+		(lambda (o)
+		  (and (eqv? (length (caddr o)) (length types))
+		       (mp-types-equal? (caddr o) types)))
+		own)))
+    (let ((o  (lisp:find-if (lambda (o) (eq? (cadr o) class)) same)))
+      (if o
+	  (**var/def (car o))
+	  (let ((sub  (and (null? (cdr types))
+			   (lisp:find-if (lambda (o)
+					   (memq class (class-super* (cadr o))))
+					 same))))
+	    (and sub
+		 (**dsel/dict (cadr sub) class (**var/def (car sub)))))))))

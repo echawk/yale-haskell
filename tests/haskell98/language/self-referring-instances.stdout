@@ -1,0 +1,4 @@
+In (Cons 1 (In (Cons 2 (In Nil))))
+(True,False)
+(LT,In (Cons 'b' (In Nil)))
+(True,False)
