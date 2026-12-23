@@ -1,6 +1,6 @@
 # YHS-3.4c — Faults that GHC's testsuite found (with YHS-3.4d)
 
-- **Status:** review
+- **Status:** done
 - **Branch:** ticket/YHS-3.4c-equal-variables, ticket/YHS-3.4d-compiler-crashes
 - **Builder:** Claude
 - **Date:** 2026-12-23
