@@ -15,6 +15,7 @@ Host unless noted: Linux x86-64, 4 cores, SBCL 2.6.10.
 | 2026-12-23 | GHC testsuite, with YHS-3.4c and YHS-3.4d | 712 of 1,054 PASS; COMPILE 197, WRONG 91, RUNTIME 40, TIMEOUT 9, EXIT 5; SKIP 92; none that passed before fails | the same | 7 min |
 | 2026-12-23 | GHC testsuite, with YHS-3.7 and YHS-3.9 | 715 of 1,054 PASS; COMPILE 197, WRONG 88, RUNTIME 40, TIMEOUT 9, EXIT 5; SKIP 92; none that passed before fails.  T10845, fixed after that run, was counted as passing (716) but the runner compared a place with the source's full path: it counts from the next row on | the same | 10 min |
 | 2026-12-23 | GHC testsuite, with YHS-3.8 | 718 of 1,054 PASS; COMPILE 195, WRONG 88, RUNTIME 38, TIMEOUT 10, EXIT 5; SKIP 92; none that passed before fails | the same, with the source's directory taken out of the output | 10 min |
+| 2026-12-23 | GHC testsuite, with YHS-3.10 | 720 of 1,054 PASS; COMPILE 195, WRONG 87, RUNTIME 38, TIMEOUT 9, EXIT 5; SKIP 92; none that passed before fails | the same | 10 min |
 
 ## The GHC testsuite
 

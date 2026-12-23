@@ -42,10 +42,15 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   program's name, and shows the line of the source when the file can be
   read.  **Changed text:** `head{PreludeList}: head []` is now
   `Prelude.head: empty list`, and the like.
-- **GHC's testsuite:** 718 of the 1,054 programs that
+- **GHC's testsuite:** 720 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**
+  - A record pattern's fields are matched in the order they are written
+    (`f T {y = True, x = True}` looks at `y` first), not the constructor's.
+  - `Strict` makes the patterns of `do`, comprehensions, `case` and guards
+    strict, not only those of functions, lambdas and `let`; and `~p` under it
+    is `p` as it is without it, so `~(a, b)` is matched at once.
   - A type with one constructor and one lazy field (`data B a = B a`) was
     represented by its field, so that `B undefined` was itself undefined:
     `evaluate`, `seq`, `$!`, `!` patterns and strict fields evaluated the

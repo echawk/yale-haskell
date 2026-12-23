@@ -97,6 +97,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-3.7 | HasCallStack with locations | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.7.md`, `notes/YHS-3.7.review.md`. |
 | YHS-3.8 | A type with one constructor of one lazy field is its field | — | done | Merged into `ng`. See `notes/YHS-3.8.md`, `notes/YHS-3.8.review.md`. |
 | YHS-3.9 | Error messages: the source line, the cause, a suggestion | YHS-3.2 | done | Added at the owner's request (2026-12-23). Merged into `ng`. See `notes/YHS-3.7.md`, `notes/YHS-3.7.review.md`. |
+| YHS-3.10 | Evaluation order: record patterns as written; Strict in `do`, `case` and guards | YHS-3.2 | done | Found by YHS-3.8's run. Merged into `ng`. See `notes/YHS-3.10.md`, `notes/YHS-3.10.review.md`. |
 | GATE-3 | Milestone 3 gate | YHS-3.1–3.6 | todo | |
 
 ## Milestone 4 — Pandoc chain I: basement, memory, crypton (Track P)

@@ -1,0 +1,20 @@
+bind: x
+lazy bind: value
+wild: x
+bang wild: x
+tuple parts: value
+tuple: t
+lazy tuple: t
+let: y
+lazy let: value
+as: value
+signature: sig
+comprehension: c
+comprehension let: cl
+case: k
+lambda: l
+lambda wild: l
+guard: value
+function: f
+where: w
+view: value
