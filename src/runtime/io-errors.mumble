@@ -97,6 +97,9 @@
 			     (handle-name-for-error handle) handle)))
 
 (predefine (handle-name-for-error h))
+;; the masking state (src/base/concurrent-runtime.lisp)
+(predefine (prim.get-mask))
+(predefine (prim.set-mask m))
 
 
 ;;; Host errors.  WITH-HOST-IO-ERRORS turns Lisp file and stream errors

@@ -18,6 +18,16 @@
 	       "Leftover tokens after parsing."))
 
 
+;;; The MagicHash modules that GHC.Exts imports and re-exports: they do not
+;;; import it.
+(define *ghc-exts-parts*
+  '(|GHC.PrimOpsTyped| |GHC.PrimOpsNum| |GHC.PrimOpsConc| |GHC.IO|))
+
+;;; A standalone deriving declaration's strategy: newtype, anyclass, stock
+;;; or none.
+(define *standalone-strategy* '#f)
+
+
 ;;; This file deals with the basic structure of a module.  It also adds
 ;;; the `module Main where' required by abbreviated modules.
 
@@ -435,7 +445,6 @@
    (splice-var (var->ast))
    (else (parse-exp))))
 
-(define *standalone-strategy* '#f)  ; its newtype, anyclass or stock
 (define *standalone-via* '#f)   ; deriving via T instance ...: T
 
 (define (at-standalone-deriving?)

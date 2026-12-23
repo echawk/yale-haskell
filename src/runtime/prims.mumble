@@ -378,30 +378,6 @@
   (declare (type integer n d))
   (rational->float (lisp:/ n d) 'lisp:double-float))
 
-;;; toRational of an infinity or a NaN is 2 ^ 1024 (Float: 2 ^ 128) times
-;;; 1, -1 or -1.5, as decodeFloat has them.
-(define (float->rational x)
-  (cond ((float-nan? x)
-	 (lisp:* -3/2 (float->rational (float-infinity-like x))))
-	((lisp:/= (lisp:abs x) (float-infinity-like x))
-	 (lisp:rational x))
-	(else
-	 (* (if (lisp:> x 0) 1 -1)
-	    (lisp:ash 1 (if (lisp:typep x 'lisp:double-float)
-			    prim.double-max-exp
-			    prim.float-max-exp))))))
-
-(define (prim.float-to-rational x)
-  (let ((r  (float->rational (the lisp:single-float x))))
-    (declare (type rational r))
-    (make-tuple (lisp:numerator r) (lisp:denominator r))))
-
-(define (prim.double-to-rational x)
-  (let ((r  (float->rational (the lisp:double-float x))))
-    (declare (type rational r))
-    (make-tuple (lisp:numerator r) (lisp:denominator r))))
-
-
 (define-integrable prim.float-1 (lisp:coerce 1.0 'lisp:single-float))
 (define-integrable prim.double-1 (lisp:coerce 1.0 'lisp:double-float))
 
@@ -447,6 +423,30 @@
       (lisp:decode-float lisp:most-positive-double-float)
     (declare (ignore m))
     e))
+
+;;; toRational of an infinity or a NaN is 2 ^ 1024 (Float: 2 ^ 128) times
+;;; 1, -1 or -1.5, as decodeFloat has them.
+(define (float->rational x)
+  (cond ((float-nan? x)
+	 (lisp:* -3/2 (float->rational (float-infinity-like x))))
+	((lisp:/= (lisp:abs x) (float-infinity-like x))
+	 (lisp:rational x))
+	(else
+	 (* (if (lisp:> x 0) 1 -1)
+	    (lisp:ash 1 (if (lisp:typep x 'lisp:double-float)
+			    prim.double-max-exp
+			    prim.float-max-exp))))))
+
+(define (prim.float-to-rational x)
+  (let ((r  (float->rational (the lisp:single-float x))))
+    (declare (type rational r))
+    (make-tuple (lisp:numerator r) (lisp:denominator r))))
+
+(define (prim.double-to-rational x)
+  (let ((r  (float->rational (the lisp:double-float x))))
+    (declare (type rational r))
+    (make-tuple (lisp:numerator r) (lisp:denominator r))))
+
 
 (define-integrable (prim.float-range x)
   (declare (ignore x))
