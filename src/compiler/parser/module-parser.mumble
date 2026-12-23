@@ -218,10 +218,10 @@
 	   (types (if (and (haskell98?) (not (memq *token* '(\; \} $\} \) eof))))
 		      (cons type (parse-atype-list))
 		      '()))
-	   (_ (when paren-head?
-		(require-token \)
-		  (signal-missing-token "`)'" "standalone deriving declaration"))))
 	   (via (let ((v *standalone-via*)) (setf *standalone-via* '#f) v)))
+     (when paren-head?
+       (require-token \)
+	 (signal-missing-token "`)'" "standalone deriving declaration")))
      (if (not (null? types))
       ;; a multi-parameter class (deriving instance C i (N f)): an
       ;; instance whose methods are the newtype's field type's
