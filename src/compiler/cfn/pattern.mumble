@@ -273,10 +273,32 @@
 ;;; A variable pattern likewise does not add any test.  However,
 ;;; a binding of the variable to the corresponding exp must be added.
 
+;;; A dictionary a constructor brings (type/existentials.mumble) is bound
+;;; around the rest of the match when a later pattern's test calls a class's
+;;; method: T 0, n + k or an overloaded string under data T = forall a.
+;;; Integral a => T a.
+
 (define (match-var-pat pat exp pats exps alt block-name)
-  (push (**valdef/pat pat exp)
-	(alt-where-decls alt))
-  (match-pattern exps pats alt block-name))
+  (let ((var  (var-ref-var (var-pat-var pat))))
+    (if (and (var-force-strict? var)
+	     (lisp:some (function pattern-calls-method?) pats))
+	(**let (list (**valdef/def var (cfn-ast-1 exp)))
+	       (match-pattern exps pats alt block-name))
+	(begin
+	  (push (**valdef/pat pat exp)
+		(alt-where-decls alt))
+	  (match-pattern exps pats alt block-name)))))
+
+(define (pattern-calls-method? pat)
+  (typecase pat
+    (const-pat  (not (is-type? 'string-const (const-pat-value pat))))
+    (plus-pat   '#t)
+    (pcon       (lisp:some (function pattern-calls-method?) (pcon-pats pat)))
+    (list-pat   (lisp:some (function pattern-calls-method?) (list-pat-pats pat)))
+    (as-pat     (pattern-calls-method? (as-pat-pattern pat)))
+    (sig-pat    (pattern-calls-method? (sig-pat-pattern pat)))
+    (bang-pat   (pattern-calls-method? (bang-pat-pattern pat)))
+    (else       '#f)))
 
 
 ;;; Pcons are the hairy case because they may have subpatterns that need
