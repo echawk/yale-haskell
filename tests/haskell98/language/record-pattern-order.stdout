@@ -1,0 +1,23 @@
+f x bad: other
+g x bad: x
+f y bad: y
+g y bad: other
+f both bad: y
+g both bad: x
+h: not y
+h z bad: z
+h fall: not y
+h x then: x
+k 1: y
+k 2: none
+k 3: two
+k 4: y
+k U: none
+k U2: y
+lam: y
+nested: no
+nested 2: no
+pun: y
+pun 2: x
+do: y
+let: y

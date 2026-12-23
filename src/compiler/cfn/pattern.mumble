@@ -333,14 +333,29 @@
 	 (subexps '()))
     (dotimes (i arity)
       (push (**sel con (**var/def var) i) subexps))
-    (setf exps (nconc (nreverse subexps) exps))
-    (setf pats (append subpats pats))
+    (setf subexps (nreverse subexps))
+    (setf exps (append (in-field-order subexps pat) exps))
+    (setf pats (append (in-field-order subpats pat) pats))
     (let ((tail  (match-pattern exps pats alt block-name)))
       (setf tail (**and-exp (**is-constructor (**var/def var) con) tail))
       (when (not var?)
 	(setf tail
 	      (**let (list (**valdef/def var (cfn-ast-1 exp))) tail)))
       tail)))
+
+
+;;; L, one element for each argument of the constructor of PAT, in the order
+;;; to match them: after the dictionaries that it brings, the fields in the
+;;; order the pattern names them (report 3.17.2: left to right).
+
+(define (in-field-order l pat)
+  (let ((order  (pcon-order pat))
+	(hidden (length (con-existential (pcon-con pat)))))
+    (if (null? order)
+	l
+	(let ((fields (list-tail l hidden)))
+	  (append (lisp:subseq l 0 hidden)
+		  (map (lambda (i) (list-ref fields i)) order))))))
 
 
 ;;; For as-pat, add a variable binding.

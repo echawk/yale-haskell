@@ -272,7 +272,10 @@
    (name (type symbol))
    (con (type def))
    (pats (type (list pattern)))
-   (infix? (type bool) (bit #t))))
+   (infix? (type bool) (bit #t))
+   ;; C {f2 = p, f1 = q}: the fields' positions in the order they are
+   ;; written and matched, (1 0); '() when that is the constructor's order
+   (order (type list) (default '()))))
 
 (define-struct list-pat   ;; [p1,p2,...]
   (include apat)

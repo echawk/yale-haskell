@@ -210,16 +210,21 @@
 	   (var (parse-apat)))
       (parse-infix-def var start-line))))
 
-;;; Strict (GHC): a function's and a lambda's argument patterns are
-;;; strict, as if banged, but those marked lazy (~p).
+;;; Strict (GHC): the patterns of a function's and a lambda's arguments, a
+;;; case's alternatives and the generators of a do, a comprehension or a
+;;; guard are strict, as if banged.  ~p there is p without Strict: ~x is
+;;; lazy, and ~(a, b) is matched at once; ~(~(a, b)) is the lazy one.
 (define (strict-patterns pats)
   (if (language-extension? "Strict")
       (map (lambda (p)
-	     (if (or (is-type? 'irr-pat p) (is-type? 'bang-pat p))
-		 p
-		 (make bang-pat (pattern p))))
+	     (cond ((is-type? 'irr-pat p) (irr-pat-pattern p))
+		   ((is-type? 'bang-pat p) p)
+		   (else (save-parser-context/from p (make bang-pat (pattern p))))))
 	   pats)
       pats))
+
+(define (strict-pattern pat)
+  (car (strict-patterns (list pat))))
 
 ;;; A pattern binding's view patterns, (var-name exp pat) ..., by valdef.
 (define *binding-views* (lisp:make-hash-table :test (function lisp:eq)))

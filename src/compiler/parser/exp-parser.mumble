@@ -207,7 +207,7 @@
     (let* ((pats (if (or (eq-token? '->) (eq-token? '\|)) '() (parse-apat-list)))
 	   (views (take-view-patterns))
 	   (rhs-list (add-view-pattern-guards views (parse-alt-rhs)))
-	   (clause (list pats rhs-list (parse-where-decls))))
+	   (clause (list (strict-patterns pats) rhs-list (parse-where-decls))))
       (token-case
        (\; (cons clause (parse-cases-clauses in-layout?)))
        (else (close-layout in-layout?) (list clause)))))
@@ -362,7 +362,7 @@
 	 (views (take-view-patterns))
 	 (rhs-list (add-view-pattern-guards views (parse-alt-rhs)))
 	 (decls (parse-where-decls)))
-    (make alt (pat pat) (rhs-list rhs-list) (where-decls decls)))))
+    (make alt (pat (strict-pattern pat)) (rhs-list rhs-list) (where-decls decls)))))
 
 (define (parse-alt-rhs)
   (token-case
@@ -1092,7 +1092,7 @@
 					     (make app (fn (generated-var-ref '|return|))
 						   (arg use)))))))
 			  views))
-	       (make qual-generator (pat pat) (exp exp)))))
+	       (make qual-generator (pat (strict-pattern pat)) (exp exp)))))
 	  (else
 	   (let ((exp (parse-exp)))
 	     (make qual-filter (exp exp)))))))))

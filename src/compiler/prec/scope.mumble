@@ -1481,6 +1481,17 @@
 	(let ((template (imported-pattern-synonym name)))
 	  (and template (length (car template)))))))
 
+;;; The positions in LABELS of the fields that BINDS binds, in its order;
+;;; '() if they ascend.
+
+(define (written-field-order binds labels)
+  (let ((order (lisp:remove '#f   ; (a field of no such name, reported already)
+			    (map (lambda (b) (lisp:position (tuple-2-1 b) labels))
+				 binds))))
+    (if (or (null? order) (lisp:apply (function lisp:<) order))
+	'()
+	order)))
+
 (define (desugar-record-pat-1 pat)
   (let* ((pcon (record-pat-con pat))
 	 (con (if (eq? (pcon-con pcon) *undefined-def*)
@@ -1497,6 +1508,7 @@
 		(let ((bind (and (pair? labels)
 				 (assq (list-ref labels i) binds))))
 		  (push (if bind (tuple-2-2 bind) (**wildcard-pat)) pats)))
+	      (setf (pcon-order pcon) (written-field-order binds labels))
 	      (reverse pats))))
     pcon))
 

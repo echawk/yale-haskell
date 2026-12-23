@@ -1,0 +1,26 @@
+guard var: g
+guard lazy: g
+arg lazy tuple: t
+arg lazy lazy tuple: value
+case lazy: value
+case wild: c
+case lazy tuple: ct
+case lazy lazy tuple: value
+lambda case: lc
+lambda case lazy: value
+newtype: n
+newtype arg: na
+nested lazy: in
+constructor strict: field
+tuple con: value
+just: value
+let tuple: lt
+let lazy tuple: value
+let tuple parts: value
+let function: value
+apply: value
+multi: m
+comp bang: value
+comp lazy: value
+view: v
+do let: y

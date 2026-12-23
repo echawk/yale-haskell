@@ -890,6 +890,7 @@
 	((is-type? 'const-pat p) (make const-pat (value (copy-const (const-pat-value p)))))
 	((is-type? 'pcon p)
 	 (make pcon (name (pcon-name p)) (con (pcon-con p)) (infix? (pcon-infix? p))
+	       (order (pcon-order p))
 	       (pats (map (lambda (q) (copy-pattern q env)) (pcon-pats p)))))
 	((is-type? 'list-pat p)
 	 (make list-pat (pats (map (lambda (q) (copy-pattern q env)) (list-pat-pats p)))))
