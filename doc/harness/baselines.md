@@ -12,6 +12,7 @@ Host unless noted: Linux x86-64, 4 cores, SBCL 2.6.10.
 | 2026-12-22 | haskell98 / haskell-1.2 / embed | 937 / 28 / 2 passed, 0 failed | `scripts/check.sh -j 4 -t 200` | 5 min |
 | 2026-12-23 | GHC testsuite, `ng` at e090e30 | 599 of 1,054 PASS; COMPILE 284, WRONG 102, RUNTIME 56, TIMEOUT 7, EXIT 6; SKIP 92 | `tools/conformance/ghc_testsuite.py -v -j 4 -t 60` | 25 min |
 | 2026-12-23 | GHC testsuite, with YHS-3.3 to YHS-3.4b | 700 of 1,054 PASS; COMPILE 206, WRONG 90, RUNTIME 44, TIMEOUT 9, EXIT 5; SKIP 92 | the same | 25 min |
+| 2026-12-23 | GHC testsuite, with YHS-3.4c and YHS-3.4d | 712 of 1,054 PASS; COMPILE 197, WRONG 91, RUNTIME 40, TIMEOUT 9, EXIT 5; SKIP 92; none that passed before fails | the same | 7 min |
 
 ## The GHC testsuite
 
