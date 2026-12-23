@@ -12,6 +12,7 @@ module	PreludeText (
 import PreludeChar(isSpace, isAlpha, isDigit, isAlphaNum, isUpper,
 		   isOctDigit, isHexDigit, ord, chr)
 import PreludeNumeric(lexDigits, readDec, readOct, readHex)
+import PreludePrims(primErrorAt)
 import PreludeArray(listArray, (!), assocs)
 
 reads 	        :: (Read a) => ReadS a
@@ -21,10 +22,14 @@ shows 	    	:: (Show a) => a -> ShowS
 shows		=  showsPrec 0
 
 read 	    	:: (Read a) => String -> a
-read s 	    	=  case [x | (x,t) <- reads s, ("","") <- lex t] of
+read	    	=  readAt ""
+
+-- read in a program, given where (PreludeList's headAt)
+readAt 	    	:: (Read a) => String -> String -> a
+readAt at s 	=  case [x | (x,t) <- reads s, ("","") <- lex t] of
 			[x] -> x
-			[]  -> error "read{PreludeText}: no parse"
-			_   -> error "read{PreludeText}: ambiguous parse"
+			[]  -> primErrorAt at "Prelude.read: no parse"
+			_   -> primErrorAt at "Prelude.read: ambiguous parse"
 
 -- show is a method of Show (PreludeCore).
 

@@ -76,11 +76,24 @@ Any unique prefix works, as in GHCi: `:t`, `:l`, `:r`, `:q`, `:b`, `:i`, `:m`.
 
 ## Errors
 
-Compile errors are reported in the compiler's own format
-(`[ID] Phase error in phase TYPE: ...`), runtime errors as
-`Haskell runtime abort.` followed by the message, and Lisp errors as
-`*** Exception: ...`.  After any of them, and after `^C`, you are back at
-the prompt with your definitions intact.
+A compile error shows the place in what you typed; a run-time error is
+`*** Exception: ...`, with the calls that led to it where they are known:
+
+```
+Main> 1 + True
+<interactive>:1:5: error: [TYPE-ERROR]
+    There is no instance Num Bool, which the second argument of `+' needs.
+  |
+1 | 1 + True
+  |     ^^^^
+Main> head []
+*** Exception: Prelude.head: empty list
+CallStack (from HasCallStack):
+  head, called at <interactive>:1:1 in main:Main
+```
+
+After an error, and after `^C`, you are back at the prompt with your
+definitions intact.
 
 ## Limitations (to do)
 
@@ -91,7 +104,6 @@ the prompt with your definitions intact.
 - A prompt definition cannot redefine a name of the loaded module itself
   (only earlier prompt definitions).
 - `:info` does not yet show class members or instances.
-- Error messages are the compiler's, wordier than GHCi's.
 - The executable is still built by `tools/build/image.lisp`; an ASDF
   `program-op` build is planned (REVIVAL-PLAN.md, M10).
 - The 1993 command interface (`heval`, extensions and `:eval`) is still

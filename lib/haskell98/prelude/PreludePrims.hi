@@ -16,6 +16,10 @@ import PreludeCore(Int,Integer,Float,Double,Char,Bool)
 import PreludeRational(Rational)
 
 error :: String -> a
+-- error with where it was called, a line of its own (type/call-stacks.mumble)
+primErrorAt :: String -> String -> a
+-- a string constant that is made once, not at each evaluation
+primSharedString :: String -> String
 primCharToInt :: Char -> Int
 primIntToChar :: Int -> Char
 -- coerce (Data.Coerce) and DerivingVia: newtypes are their fields at run time
@@ -118,6 +122,8 @@ build :: ((a -> [a] -> [a]) -> [b] -> [c]) -> [c]
 
 {-#
 error :: LispName("prim.abort")
+primErrorAt :: LispName("prim.abort-at")
+primSharedString :: LispName("prim.shared-string"), Strictness("S"), Complexity(0), NoConversion
 primCharToInt ::    LispName("prim.char-to-int"), Complexity(0),NoConversion
 primIntToChar ::    LispName("prim.int-to-char"), Complexity(0),NoConversion
 primUnsafeCoerce :: LispName("lisp:identity"), Complexity(0)

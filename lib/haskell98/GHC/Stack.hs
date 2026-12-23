@@ -1,9 +1,8 @@
-{-# LANGUAGE DataKinds, FlexibleInstances, MultiParamTypeClasses #-}
--- GHC.Stack (base).  Yale Haskell keeps no call stacks: HasCallStack is
--- the empty constraint (a synonym of (), which a context drops:
--- util/signature.mumble's trivial-constraint?), and every CallStack is
--- empty.  Programs that only pass HasCallStack along, or print
--- prettyCallStack, compile and run; the stacks they print are empty.
+{-# LANGUAGE DataKinds, FlexibleInstances, MultiParamTypeClasses, ImplicitParams,
+             ConstraintKinds, RankNTypes #-}
+-- GHC.Stack (base).  HasCallStack is the implicit parameter ?callStack; the
+-- compiler makes the stacks (PreludeModern's CallStack,
+-- src/compiler/type/call-stacks.mumble).
 module GHC.Stack (
     HasCallStack, CallStack, SrcLoc(..),
     callStack, emptyCallStack, freezeCallStack, fromCallSiteList,
@@ -14,62 +13,59 @@ module GHC.Stack (
 
 import GHC.Stack.CCS hiding (currentCallStack)
 
-import Data.List (intercalate)
-import PreludeModern (IP(..))
+import PreludeModern (IP(..), CallStack(..), SrcLoc(..), callStackText, callSiteText)
 
-type HasCallStack = ()
-
-data CallStack = EmptyCallStack
+type HasCallStack = IP "callStack" CallStack
 
 instance Show CallStack where
-  showsPrec _ _ = showString "[]"
+  showsPrec _ = shows . getCallStack
 
-data SrcLoc = SrcLoc
-  { srcLocPackage   :: String
-  , srcLocModule    :: String
-  , srcLocFile      :: String
-  , srcLocStartLine :: Int
-  , srcLocStartCol  :: Int
-  , srcLocEndLine   :: Int
-  , srcLocEndCol    :: Int
-  } deriving (Eq, Show)
-
-callStack :: CallStack
-callStack = EmptyCallStack
-
--- ?callStack, which GHC gives a function with HasCallStack (ImplicitParams:
--- safe-exceptions' throwString): the empty stack
+-- For an unknown type of ?callStack: improvement by the class's functional
+-- dependency (its value is never this one).
 instance IP "callStack" CallStack where
   ip = EmptyCallStack
+
+callStack :: HasCallStack => CallStack
+callStack = case ?callStack of
+  EmptyCallStack -> EmptyCallStack
+  s              -> popCallStack s
 
 emptyCallStack :: CallStack
 emptyCallStack = EmptyCallStack
 
 freezeCallStack :: CallStack -> CallStack
-freezeCallStack cs = cs
+freezeCallStack = FreezeCallStack
 
 fromCallSiteList :: [(String, SrcLoc)] -> CallStack
-fromCallSiteList _ = EmptyCallStack
+fromCallSiteList = foldr (\(f, l) s -> PushCallStack f l s) EmptyCallStack
 
 getCallStack :: CallStack -> [(String, SrcLoc)]
-getCallStack _ = []
+getCallStack EmptyCallStack        = []
+getCallStack (PushCallStack f l s) = (f, l) : getCallStack s
+getCallStack (FreezeCallStack s)   = getCallStack s
 
 popCallStack :: CallStack -> CallStack
-popCallStack cs = cs
+popCallStack EmptyCallStack        = EmptyCallStack
+popCallStack (PushCallStack _ _ s) = s
+popCallStack s                     = s
 
 pushCallStack :: (String, SrcLoc) -> CallStack -> CallStack
-pushCallStack _ cs = cs
+pushCallStack (f, l) s = case s of
+  FreezeCallStack _ -> s
+  _                 -> PushCallStack f l s
 
 prettySrcLoc :: SrcLoc -> String
-prettySrcLoc l = intercalate ":" [srcLocFile l, show (srcLocStartLine l), show (srcLocStartCol l)]
-                 ++ " in " ++ srcLocPackage l ++ ":" ++ srcLocModule l
+prettySrcLoc (SrcLoc p m file l c _ _) =
+  file ++ ":" ++ show l ++ ":" ++ show c ++ " in " ++ p ++ ":" ++ m
 
--- GHC prints nothing for an empty stack
 prettyCallStack :: CallStack -> String
-prettyCallStack _ = ""
+prettyCallStack = callStackText
 
-withFrozenCallStack :: a -> a
-withFrozenCallStack x = x
+-- The call of withFrozenCallStack itself is not on the stack it freezes.
+withFrozenCallStack :: HasCallStack => (HasCallStack => a) -> a
+withFrozenCallStack do_this =
+  let ?callStack = freezeCallStack (popCallStack callStack)
+  in do_this
 
 currentCallStack :: IO [String]
 currentCallStack = return []

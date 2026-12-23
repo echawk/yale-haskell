@@ -232,6 +232,9 @@
     (cons (make entity-abbreviated (name '|WrappedMonad|))
     (cons (make entity-abbreviated (name '|IP|))
     (cons (make entity-abbreviated (name '|TypeEquality|))
+    (cons (make entity-datatype (name '|CallStack|)
+		(constructors '(|;EmptyCallStack| |;PushCallStack| |;FreezeCallStack|)))
+    (cons (make entity-datatype (name '|SrcLoc|) (constructors '(|;SrcLoc|)))
     (cons (make entity-abbreviated (name '|QuantifiedConstraint|))
      (cons (make entity-abbreviated (name '|NonEmpty|))
 	  (map (lambda (name) (make entity-var (name name)))
@@ -240,7 +243,11 @@
 		 |toList| |foldl'| |foldr'| |find| |maximumBy| |minimumBy|
 		 |fold| |foldMap'|
 		 ;; Data.Semigroup's
-		 |sconcat| |stimes|)))))))))
+		 |sconcat| |stimes|
+		 ;; GHC.Stack's
+		 |callStackText| |callSiteText| |srcLocPackage|
+		 |srcLocModule| |srcLocFile| |srcLocStartLine|
+		 |srcLocStartCol| |srcLocEndLine| |srcLocEndCol|)))))))))))
 
 (define (filter-complete-module-exports exports)
   (if (null? exports)
@@ -255,7 +262,8 @@
 		   (exported-mod (locate-module name)))
 	      ;; `module N' may name an `as' alias (report 5.2)
 	      (when (and (eq? exported-mod '#f) (null? aliased))
-		(signal-undefined-module-export name))
+		(remember-context export
+		  (signal-undefined-module-export name)))
 	      (when exported-mod
 		(push exported-mod (module-exported-modules *module*)))
 	      ;; module Prelude with --modern-prelude: base's Prelude, whose

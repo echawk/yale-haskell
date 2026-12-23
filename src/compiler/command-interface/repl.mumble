@@ -101,7 +101,7 @@
       (lisp:storage-condition (c)
 	(repl-say "~&*** ~A~%" c))
       (lisp:error (c)
-	(repl-say "~&*** Exception: ~A~%" c)))))
+	(repl-say "~&*** Exception: ~A~%" (describe-condition c))))))
 
 (define (repl-input text)
   (cond ((string=? text "")
@@ -154,10 +154,24 @@
 	((repl-starts-with-word? text "let")
 	 (if (repl-has-word? text "in")
 	     '#f
-	     (repl-trim (substring text 3 (string-length text)))))
+	     (repl-trim (repl-text-after-let text))))
 	((repl-top-level-equals? text)
 	 text)
 	(else '#f)))
+
+;;; TEXT, a let and definitions, without the let: the lines after the first
+;;; move left as far as the first one does.
+
+(define (repl-text-after-let text)
+  (let ((indent (lisp:position-if-not (function char-whitespace?) text :start 3)))
+    (if (not indent)
+	""
+	(repl-join-lines
+	 (map (lambda (l)
+		(let ((n (or (lisp:position-if-not (function char-whitespace?) l) 0)))
+		  (substring l (min n indent) (string-length l))))
+	      (repl-lines (string-append (make-string indent #\space)
+					 (substring text indent (string-length text)))))))))
 
 (define (repl-top-level-equals? text)
   (let ((n      (string-length text))
@@ -227,20 +241,25 @@
 ;;; among the printers, so the printers asked for (:set printers, :grin,
 ;;; :lisp, :flic) are passed on with it.
 
-(define (repl-compile text)
+;;; TYPED is what the user typed of TEXT, for the error messages.
+
+(define (repl-compile text typed)
   (repl-ensure-module)
   (let ((ext  (dynamic-let ((*printers* (if (null? (dynamic *printers*))
 					    '()
-					    (cons 'extension (dynamic *printers*)))))
+					    (cons 'extension (dynamic *printers*))))
+			    (*prompt-text*
+			     (list "<interactive>" (fragment-text *repl-module* text)
+				   typed "<interactive>")))
 		(compile-fragment *repl-module* text "<interactive>"))))
     (if (eq? ext 'error) '#f ext)))
 
 ;;; A trial compile (is it an IO action?): no errors, no printers.
 
-(define (repl-compile/quiet text)
+(define (repl-compile/quiet text typed)
   (dynamic-let ((*error-output-port* (lisp:make-broadcast-stream))
 		(*printers* '()))
-    (repl-compile text)))
+    (repl-compile text typed)))
 
 ;;; A definition is kept for later input.  Entering a name again (as with
 ;;; GHCi) replaces the earlier definition: the definitions that remain are
@@ -261,7 +280,7 @@
     (repl-define-1 text)))
 
 (define (repl-define-1 text)
-  (let ((ext  (repl-compile text)))
+  (let ((ext  (repl-compile text text)))
     (when ext
       (extend-module *repl-module* ext)
       (push text *repl-definitions*)
@@ -324,14 +343,16 @@
 			     io)))
     (cond ((and (haskell98?)
 		(repl-try-io (repl-compile/quiet
-			      (lisp:format lisp:nil "~A~%~A~A = it >>= print~%" it iodef show))
+			      (lisp:format lisp:nil "~A~%~A~A = it >>= print~%" it iodef show)
+			      text)
 			     show)))
-	  ((repl-try-io (repl-compile/quiet (lisp:format lisp:nil "~A~%~A" it iodef))
+	  ((repl-try-io (repl-compile/quiet (lisp:format lisp:nil "~A~%~A" it iodef) text)
 			'#f))
 	  (else
 	   (let ((ext  (repl-compile
 			(lisp:format lisp:nil "~A~%~A = print it~%"
-				     (repl-binding "it" text) show))))
+				     (repl-binding "it" text) show)
+			text)))
 	     (when ext
 	       (when *repl-show-type?*
 		 (repl-print-type '|it| (var-type (repl-find-var ext '|it|))))
@@ -399,14 +420,20 @@
     (repl-scratch-module-1)))
 
 (define (repl-scratch-module-1)
-  (let ((file  (repl-scratch-file)))
+  (let ((file  (repl-scratch-file))
+	(text  (lisp:format lisp:nil "module Main where~%import Prelude~%~{import ~A~%~}"
+			    (reverse *repl-imports*))))
     (call-with-output-file file
-      (lambda (port)
-	(lisp:format port "module Main where~%import Prelude~%~{import ~A~%~}"
-		     (reverse *repl-imports*))))
+      (lambda (port) (write-string text port)))
     (setf *repl-module* '|Main|)
     (clear-extended-modules)
-    (let ((mods  (dynamic-let ((*printers* '()))
+    (let ((mods  (dynamic-let ((*printers* '())
+			       (*prompt-text*
+				(list file text
+				       (if (null? *repl-imports*)
+					   ""
+					   (string-append "import " (car *repl-imports*)))
+				       "<interactive>")))
 		   (compile/load file))))
       (and (pair? mods)
 	   (let ((defs  (reverse *repl-definitions*)))
@@ -539,7 +566,7 @@
   ":type <expr>              show the type of an expression"
   (incf *repl-counter*)
   (dynamic-let ((*monomorphism-restriction?* '#f))
-    (let ((ext  (repl-compile (repl-binding (repl-temp-name "type") rest))))
+    (let ((ext  (repl-compile (repl-binding (repl-temp-name "type") rest) rest)))
       (when ext
 	(repl-say "~&~A :: ~A~%" rest (var-type (car (module-vars ext))))))))
 
@@ -667,7 +694,7 @@
 (define (repl-show-pass text printers)
   (incf *repl-counter*)
   (dynamic-let ((*printers* printers))
-    (repl-compile (repl-binding (repl-temp-name "it") text))))
+    (repl-compile (repl-binding (repl-temp-name "it") text) text)))
 
 ;;; :asm shows the host's disassembly (SBCL's disassemble).  For a name
 ;;; bound to a function: the entry that takes all the arguments (/OPT),
@@ -686,7 +713,7 @@
 	(begin
 	  (incf *repl-counter*)
 	  (let ((ext  (dynamic-let ((*printers* '()))
-			(repl-compile (repl-binding (repl-temp-name "it") text)))))
+			(repl-compile (repl-binding (repl-temp-name "it") text) text))))
 	    (when ext
 	      (repl-disassemble-var (car (module-vars ext)) name)))))))
 

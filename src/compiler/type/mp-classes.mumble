@@ -890,6 +890,8 @@
 	((type-equality-class? (mp-placeholder-class p))
 	 (solve-type-equality p)
 	 deferred)
+	((call-stack-placeholder? p)
+	 (process-call-stack-placeholder p deferred decls))
 	((qc-class? (mp-placeholder-class p))
 	 (process-qc-wanted p deferred decls))
 	((class-constraint-family (mp-placeholder-class p))

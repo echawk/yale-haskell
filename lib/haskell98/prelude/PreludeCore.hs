@@ -267,10 +267,10 @@ class  Enum a	where
 
     succ x		= case enumFrom x of
 			    (_:y:_) -> y
-			    _       -> error "succ{PreludeCore}: bad argument"
+			    _       -> error "Prelude.succ: bad argument"
     pred		= toEnum . (subtract 1) . fromEnum
-    toEnum _		= error "toEnum{PreludeCore}: not defined for this type"
-    fromEnum _		= error "fromEnum{PreludeCore}: not defined for this type"
+    toEnum _		= error "Prelude.toEnum: not defined for this type"
+    fromEnum _		= error "Prelude.fromEnum: not defined for this type"
     enumFrom x		= map toEnum [fromEnum x ..]
     enumFromThen x y	= map toEnum [fromEnum x, fromEnum y ..]
     enumFromTo x y	= map toEnum [fromEnum x .. fromEnum y]
@@ -439,10 +439,10 @@ instance  Read ()  where
 					     (")",t) <- lex s ] )
 
 instance  Enum ()  where
-    succ _		=  error "succ{PreludeCore}: bad argument"
-    pred _		=  error "pred{PreludeCore}: bad argument"
+    succ _		=  error "Prelude.succ: bad argument"
+    pred _		=  error "Prelude.pred: bad argument"
     toEnum 0		=  ()
-    toEnum _		=  error "toEnum{PreludeCore}: bad argument"
+    toEnum _		=  error "Prelude.toEnum: bad argument"
     fromEnum ()		=  0
     enumFrom ()		=  [()]
     enumFromThen () ()	=  repeat ()
@@ -464,12 +464,12 @@ data  Bool  =  False | True	deriving (Eq, Ord, Ix, Show, Read)
 
 instance  Enum Bool  where
     succ False		=  True
-    succ True		=  error "succ{PreludeCore}: bad argument"
+    succ True		=  error "Prelude.succ: bad argument"
     pred True		=  False
-    pred False		=  error "pred{PreludeCore}: bad argument"
+    pred False		=  error "Prelude.pred: bad argument"
     toEnum 0		=  False
     toEnum 1		=  True
-    toEnum _		=  error "toEnum{PreludeCore}: bad argument"
+    toEnum _		=  error "Prelude.toEnum: bad argument"
     fromEnum False	=  0
     fromEnum True	=  1
     enumFrom x		=  enumFromTo x True
@@ -487,14 +487,14 @@ instance  Bounded Bool  where
 instance  Enum Ordering  where
     succ LT		=  EQ
     succ EQ		=  GT
-    succ GT		=  error "succ{PreludeCore}: bad argument"
+    succ GT		=  error "Prelude.succ: bad argument"
     pred GT		=  EQ
     pred EQ		=  LT
-    pred LT		=  error "pred{PreludeCore}: bad argument"
+    pred LT		=  error "Prelude.pred: bad argument"
     toEnum 0		=  LT
     toEnum 1		=  EQ
     toEnum 2		=  GT
-    toEnum _		=  error "toEnum{PreludeCore}: bad argument"
+    toEnum _		=  error "Prelude.toEnum: bad argument"
     fromEnum LT		=  0
     fromEnum EQ		=  1
     fromEnum GT		=  2
@@ -540,7 +540,7 @@ instance  Ix Char  where
     range (c,c')	=  [c..c']
     index b@(c,c') ci
 	| inRange b ci	=  ord ci - ord c
-	| otherwise	=  error "index{PreludeCore}: Index out of range."
+	| otherwise	=  error "Prelude.index: Index out of range."
     inRange (c,c') ci	=  ord c <= i && i <= ord c'
 			   where i = ord ci
     {-# range :: Inline #-}
@@ -549,10 +549,10 @@ instance  Ix Char  where
 
 instance  Enum Char  where
     succ c		= if c == maxChar
-			    then error "succ{PreludeCore}: bad argument"
+			    then error "Prelude.succ: bad argument"
 			    else chr (ord c + 1)
     pred c		= if c == minChar
-			    then error "pred{PreludeCore}: bad argument"
+			    then error "Prelude.pred: bad argument"
 			    else chr (ord c - 1)
     toEnum		= chr
     fromEnum		= ord
@@ -690,7 +690,7 @@ instance  Ix Int  where
     range (m,n)		=  [m..n]
     index b@(m,n) i
 	| inRange b i	=  i - m
-	| otherwise	=  error "index{PreludeCore}: Index out of range."
+	| otherwise	=  error "Prelude.index: Index out of range."
     inRange (m,n) i	=  m <= i && i <= n
     {-# range :: Inline #-}
     {-# index :: Inline #-}
@@ -700,7 +700,7 @@ instance  Ix Integer  where
     range (m,n)		=  [m..n]
     index b@(m,n) i
 	| inRange b i	=  fromInteger (i - m)
-	| otherwise	=  error "index{PreludeCore}: Index out of range."
+	| otherwise	=  error "Prelude.index: Index out of range."
     inRange (m,n) i	=  m <= i && i <= n
     {-# range :: Inline #-}
     {-# index :: Inline #-}
@@ -708,10 +708,10 @@ instance  Ix Integer  where
 
 instance  Enum Int  where
     succ x		=  if x == maxInt
-			     then error "succ{PreludeCore}: bad argument"
+			     then error "Prelude.succ: bad argument"
 			     else x + 1
     pred x		=  if x == minInt
-			     then error "pred{PreludeCore}: bad argument"
+			     then error "Prelude.pred: bad argument"
 			     else x - 1
     toEnum x		=  x
     fromEnum x		=  x

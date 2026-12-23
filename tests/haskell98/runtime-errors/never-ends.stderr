@@ -1,0 +1,2 @@
+warning: [INFINITE-LOOP-VARIABLE]
+    The value of `x' depends on itself: evaluating it never ends.

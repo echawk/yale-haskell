@@ -688,7 +688,7 @@
 	     ;; a constraint family names its class (import-export/
 	     ;; top-definitions.mumble's create-constraint-family-class)
 	     (def (or (and (synonym? def0) (constraint-family-class def0)) def0)))
-	(when (not (class? def))
+	(when (not (or (class? def) (eq? def *undefined-def*)))
 	  (signal-class-name-required def (class-ref-name class-ref)))
 	(setf (class-ref-class class-ref) def)))))
 
@@ -917,11 +917,11 @@
 
 ;;; (signal-undefined-symbol is in suggest.mumble.)
 
-(define (signal-class-name-required name def)
+(define (signal-class-name-required def name)
   (phase-error 'class-name-required
-    "The name ~A defines a ~A, but a class name is required."
+    "`~A' is a ~A, and a class is needed here."
     name
-    (if (synonym? def) "synonym" "data type")))
+    (if (synonym? def) "type synonym" "type")))
 
 (define (signal-tycon-name-required name)
   (phase-error 'tycon-required

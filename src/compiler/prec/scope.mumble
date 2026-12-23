@@ -1001,7 +1001,8 @@
 				   rest q)))))))
 
 (define (desugar-do-bind pat exp rest . qs)
-  (let ((pat (massage-pattern pat))
+  (let ((place (ast-node-line-number pat))
+	(pat (massage-pattern pat))
 	(q (if (pair? qs) (car qs) '#f))
 	(bind (do-operator (if (pair? qs) (car qs) '#f) ">>=" ">>=")))
     (if (failure-free-pattern? pat)
@@ -1017,16 +1018,19 @@
 				     (list (**alt/simple pat rest)
 					   (**alt/simple
 					    (**wildcard-pat)
-					    (do-failure-exp q)))))))))))
+					    (do-failure-exp q place)))))))))))
 
-(define (do-failure-exp . qs)
-  (if (and (pair? qs) (car qs))
-      (**app (do-operator (car qs) "fail" "fail")
-	     (**string "Pattern match failure in do expression"))
-  (if (feature? 'monad-fail)
-      (**app (**var/def (core-symbol "fail"))
-	     (**string "Pattern match failure in do expression"))
-      (**var/def (core-symbol "zero")))))
+(define (do-failure-exp q place)
+  (let ((message (**string (format '#f "Pattern match failure in 'do' block~A"
+				   (if place
+				       (string-append " at " (place->span-string (shown-place place)))
+				       "")))))
+    (cond (q
+	   (**app (do-operator q "fail" "fail") message))
+	  ((feature? 'monad-fail)
+	   (**app (**var/def (core-symbol "fail")) message))
+	  (else
+	   (**var/def (core-symbol "zero"))))))
 
 ;;; A failure-free pattern can be refuted only by bottom: irrefutable
 ;;; patterns, and constructors of single-constructor types applied to
@@ -1129,7 +1133,7 @@
 			(let ((b (synonym-field-binding f (record-con-fields object))))
 			  (if b
 			      (tuple-2-2 b)
-			      (**abort (format '#f "Missing field ~A in record construction" f)))))
+			      (**abort (missing-field-message f)))))
 		      fields))
 	(desugar-record-con-1 object env))))
 
@@ -1170,11 +1174,12 @@
 			 (remove-con-prefix (symbol->string (def-name con)))))
 		     (signal-missing-field field i con)
 		     (**abort
-		      (format '#f "Missing field ~A in record construction ~A"
-			      (if field (def-name field) "")
-			      (remove-con-prefix (symbol->string (def-name con)))))))
+		      (missing-field-message (if field (def-name field) "")))))
 	      args)))
     (reverse args)))
+
+(define (missing-field-message name)
+  (message-here (format '#f "Missing field in record construction ~A" name)))
 
 ;;; GHC's -Wmissing-fields: the field is an error when used.
 (define (signal-missing-field field i con)
@@ -1205,7 +1210,7 @@
 					       (infix? '#f))
 					 args))
 		  (**alt/simple (**wildcard-pat)
-				(**abort "No match in record update"))))))
+				(**abort (message-here "Non-exhaustive patterns in record update")))))))
 
 ;;; The fields of record pattern synonym NAME (this module's or an
 ;;; imported one), when NAME is not a data constructor; else #f.
@@ -1276,7 +1281,7 @@
 	      (def-name alg)))
 	  (when (not complete?)
 	    (push (**alt/simple (**wildcard-pat)
-				(**abort "No match in record update"))
+				(**abort (message-here "Non-exhaustive patterns in record update")))
 		  alts))
 	  (**case (record-update-exp object) (reverse alts))))))
 

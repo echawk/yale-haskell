@@ -57,4 +57,4 @@ main = $run
 EOF
 "$YALE" --haskell98 --modern-prelude -D__GLASGOW_HASKELL__=908 \
   --package-db "$db" -i .curry/kics2-3.5.0 Main.hs 2>&1 |
-  grep -v 'INFINITE-LOOP-FUNCTION\|has an infinite loop'
+  grep -v 'INFINITE-LOOP-FUNCTION\|a call of it never ends'

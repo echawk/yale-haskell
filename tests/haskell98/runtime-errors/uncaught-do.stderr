@@ -1,0 +1,4 @@
+uncaught-do: user error (Pattern match failure in 'do' block at tests/haskell98/runtime-errors/uncaught-do.hs:4:3-8)
+  |
+4 |   Just x <- return (lookup 3 [(1, "one")])
+  |   ^^^^^^

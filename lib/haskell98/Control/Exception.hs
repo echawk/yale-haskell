@@ -213,18 +213,22 @@ data RuntimeError = NotRuntimes | MatchFail | SelError | ConError | NoMethod
 
 runtimeError :: String -> RuntimeError
 runtimeError m = case m of
-  'P':_ | starts "Pattern match failed"                  -> MatchFail
-  'N':_ | starts "No match in record update"             -> MatchFail
-        | starts "No match in record selector "          -> SelError
-        | starts "No method declared for method "        -> NoMethod
-  'M':_ | starts "Missing field " &&
-          take 3 (drop 3 (words m)) == ["in", "record", "construction"]
-                                                         -> ConError
+  'N':_ | starts "No match in record selector "          -> SelError
   '<':_ | m == "<<loop>>"                                -> Loop
-  'V':_ | starts "Variable " &&
-          drop 2 (words m) == ["has", "an", "infinite", "loop."] -> Loop
-  _                                                      -> NotRuntimes
-  where starts p = take (length p) m == p
+  _                                                      -> placed (words m)
+  where
+    starts p = take (length p) m == p
+    -- "FILE:LINE:COLUMN: Non-exhaustive patterns in function f"
+    placed (w : ws) | last w == ':' = case ws of
+      "Non-exhaustive" : k : "in" : _
+        | k == "patterns" || k == "guards"               -> MatchFail
+      "Missing" : "field" : "in" : "record" : "construction" : _
+                                                         -> ConError
+      "No" : "instance" : "nor" : "default" : "method" : _
+                                                         -> NoMethod
+      _                                                  -> placed ws
+    placed (_ : ws) = placed ws
+    placed []       = NotRuntimes
 
 -- The runtime's error of this kind, or one thrown as the type's own value.
 fromRuntime :: Typeable e => RuntimeError -> (String -> e) -> SomeException -> Maybe e

@@ -69,9 +69,9 @@
 ;;; calls are found here:
 
 (define (signal-missing-export export)
-  (recoverable-error 'missing-export
-    "Module ~A exports ~A, but provides no definition for it."
-    *module-name* export))
+  (haskell-warning 'missing-export
+    "Module ~A exports `~A', which is not in scope."
+    *module-name* (written-name (entity-name export))))
 
 (define (signal-unused-renaming name module-name)
   (recoverable-error 'unused-renaming
@@ -80,9 +80,8 @@
     name module-name))
 
 (define (signal-unused-hiding name module-name)
-  (recoverable-error 'unused-hiding
-    "The name ~a is included in the hiding list of an import declaration,~%~
-     but is not among the entities exported from module ~a."
+  (haskell-warning 'unused-hiding
+    "The import hides ~a, which module ~a does not export."
     name module-name))
 
 (define (signal-multiple-name-conflict name old-local-name def)
@@ -101,15 +100,6 @@
 
 ;;; Of the modules that programs import most.
 
-(define (similar-module-names s)
-  (let ((found '()))
-    (dolist (m *common-modules*)
-      (let ((d (name-distance s m 2)))
-	(when d (push (cons d m) found))))
-    (map (function cdr)
-	 (let ((sorted (lisp:sort found (lambda (a b) (< (car a) (car b))))))
-	   (lisp:subseq sorted 0 (min 3 (length sorted)))))))
-
 (define *common-modules*
   (append (map (function car) *common-exports*)
 	  '("Data.Map" "Data.Map.Strict" "Data.Set" "Data.IntMap" "Data.Sequence"
@@ -122,6 +112,15 @@
 	    "Data.STRef" "Data.Array.ST" "Data.Array.Unboxed" "System.Process"
 	    "System.Directory" "System.FilePath" "System.Random" "System.CPUTime")))
 
+(define (similar-module-names s)
+  (let ((found '()))
+    (dolist (m *common-modules*)
+      (let ((d (name-distance s m 2)))
+	(when d (push (cons d m) found))))
+    (map (function cdr)
+	 (let ((sorted (lisp:sort found (lambda (a b) (< (car a) (car b))))))
+	   (lisp:subseq sorted 0 (min 3 (length sorted)))))))
+
 (define (signal-undefined-module-import-1 name)
   (fatal-error 'undefined-module-import
 	       "Cannot find module ~A, imported by module ~A.~%No unit this one imports defines it, and none of ~A.hu, ~A.hs or~%~A.lhs next to the importing file, nor $HASKELL_LIBRARY/~A.hu, exists."
@@ -130,8 +129,8 @@
 
 (define (signal-undefined-module-export name)		
   (fatal-error 'undefined-module-export
-	       "Cannot find module ~A, exported by module ~A."
-	       name *module-name*))
+	       "Module ~A exports module ~A, but does not import it."
+	       *module-name* name))
 
 
 (define (signal-self-import name)

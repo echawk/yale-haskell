@@ -1,0 +1,15 @@
+head: Prelude.head: empty list
+fun: PLACE: Non-exhaustive patterns in function f
+guard: PLACE: Non-exhaustive patterns in function g
+case: PLACE: Non-exhaustive patterns in case
+lambda: PLACE: Non-exhaustive patterns in lambda
+lcase: PLACE: Non-exhaustive patterns in \case
+mwif: PLACE: Non-exhaustive guards in multi-way if
+let: PLACE: Non-exhaustive patterns in Just z
+let2: PLACE: Non-exhaustive patterns in (a, [b])
+sel: No match in record selector fb
+upd: PLACE: Non-exhaustive patterns in record update
+con: PLACE: Missing field in record construction fa
+meth: PLACE: No instance nor default method for class operation op
+assert: Assertion failed
+do: user error (Pattern match failure in 'do' block at tests/haskell98/runtime-errors/failures.hs:45:9-14)

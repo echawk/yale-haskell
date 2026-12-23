@@ -74,6 +74,6 @@ def yale(path, config, want, seconds):
     kind, detail = metamorphic.compare(want[0], want[1], status, out)
     if kind == 'EXIT':
         lines = [s.strip() for s in err.decode('utf-8', 'replace').split('\n') if s.strip()]
-        lines = [s for s in lines if not re.match(r'(Haskell runtime abort|Warning)', s)]
+        lines = [s for s in lines if not re.match(r'warning:', s)]
         detail += ': ' + ' '.join(lines[:3])[:300]
     return kind, detail, out, err

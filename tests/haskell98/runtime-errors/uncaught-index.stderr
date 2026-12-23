@@ -1,0 +1,6 @@
+uncaught-index: Prelude.!!: index too large
+CallStack (from HasCallStack):
+  !!, called at tests/haskell98/runtime-errors/uncaught-index.hs:6:18 in main:Main
+  |
+6 |   putStrLn (days !! 7)
+  |                  ^^

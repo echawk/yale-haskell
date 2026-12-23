@@ -56,7 +56,9 @@
   (let ((mod-ast (updated-module module)))
     (dynamic-let
        ((*printers* (if (memq 'extension *printers*) *printers* '()))
-	(*abort-phase*   '#f))
+	(*abort-phase*   '#f)
+	(*prompt-text*   (or (dynamic *prompt-text*)
+			     (list filename (fragment-text module str) str filename))))
      (mlet (((t-code new-ast) (compile-fragment1 module mod-ast str filename)))
        (cond ((eq? t-code 'error)
 	      'error)
@@ -64,11 +66,14 @@
 	      (eval t-code)
 	      new-ast))))))
 
+(define (fragment-text mod-name str)
+  (format '#f "module ~A where~%~A~%" mod-name str))
+
 (define (compile-fragment1 mod-name mod-ast str filename)
   (let/cc x
     (dynamic-let ((*abort-compilation* (lambda () (funcall x 'error '()))))
-     (let* ((mods (parse-from-string
-		   (format '#f "module ~A where~%~A~%" mod-name str)
+     (let* ((mods (haskell-parse-string
+		   (fragment-text mod-name str)
 		   (function parse-module-list)
 		   filename))
 	   (new-mod (car mods)))
@@ -205,6 +210,7 @@
 	      (let ((main-var (table-entry (module-symbol-table main-mod) '|main|)))
 		(if main-var
 		    (begin
+		      (setf *program-running?* '#t)
 		      (if (env-flag? "YALE_HASKELL_PROFILE")
 			  (profile-main main-var)
 			  (apply-exec main-var))

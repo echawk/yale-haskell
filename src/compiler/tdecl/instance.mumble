@@ -35,12 +35,32 @@
 		 (mp-instance->def inst-decl)
 		 (instance->def-1 inst-decl)))
        (sigs '()))
+   (when inst
+     (setf (ast-node-line-number inst) (instance-head-place inst-decl)))
    (dolist (e *instance-method-sigs*)
      (when (eq? (tuple-2-1 e) (instance-decl-class inst-decl))
        (push (tuple-2-2 e) sigs)))
    (when (and inst (not (null? sigs)))
      (push (tuple inst sigs) *instance-sigs*))
    inst))
+
+;;; Where messages about an instance point: its class and type, or where
+;;; it begins if those have no place on that line.
+
+(define (instance-head-place inst-decl)
+  (let* ((types (instance-decl-types inst-decl))
+	 (start (ast-node-line-number (instance-decl-class inst-decl)))
+	 (end   (ast-node-line-number (if (null? types)
+					  (instance-decl-simple inst-decl)
+					  (car (lisp:last types))))))
+    (if (and start end
+	     (source-pointer-end-col end)
+	     (eqv? (source-pointer-line start) (source-pointer-end-line end)))
+	(make source-pointer
+	      (file (source-pointer-file start)) (line (source-pointer-line start))
+	      (col (source-pointer-col start))
+	      (end-line (source-pointer-end-line end)) (end-col (source-pointer-end-col end)))
+	(or start (ast-node-line-number inst-decl)))))
 
 ;;; InstanceSigs with a forall (parser/typedecl-parser.mumble): for each
 ;;; instance, (tuple method-name signature).  The method's own type
@@ -533,9 +553,7 @@
 	      (if (eq? (method-var-default method-var) '#f)
 		  (begin
 		    (signal-missing-method method-var inst)
-		    (**abort (format '#f
-			       "No method declared for method ~A in instance ~A ~A."
-			       method-var class (instance-mp-types inst))))
+		    (**abort (missing-method-message method-var inst)))
 		  (**var/def (method-var-default method-var)))))
 	  (add-new-module-signature definition-var signature)))
       (setf (instance-methods inst) new-instance-vars)
@@ -661,9 +679,7 @@
 			 (**var/def (monad-return-default method-var)))
 			((eq? (method-var-default method-var) '#f)
 			   (signal-missing-method method-var inst)
-			   (**abort (format '#f
-     "No method declared for method ~A in instance ~A(~A)."
-                              method-var class algdata)))
+			   (**abort (missing-method-message method-var inst)))
 			(else
 			   (**var/def (method-var-default method-var))))))
 		  (add-new-module-def definition-var method-body)
@@ -697,6 +713,11 @@
 ;;; GHC's -Wmissing-methods, for an instance declaration (not a derived
 ;;; one): the method has no definition and no default, so calling it is
 ;;; an error.
+(define (missing-method-message method-var inst)
+  (placed-message (ast-node-line-number inst)
+		  (format '#f "No instance nor default method for class operation ~A"
+			  (def-name method-var))))
+
 (define (signal-missing-method method-var inst)
   (when (explicit-module-instance? inst)
     (maybe-remember-context inst

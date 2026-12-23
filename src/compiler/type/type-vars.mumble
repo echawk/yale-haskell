@@ -94,9 +94,10 @@
 	 ((gtype? type)
 	  (mlet (((ntype new-vars mps) (instantiate-gtype/mp type))
 		 (_ (setf (dynamic *instance-tyvars*) new-vars))
-		 (object1 (insert-mp-placeholders
-			   (insert-dict-placeholders object new-vars object)
-			   mps object)))
+		 (object1 (or (located-error object var new-vars)   ; call-stacks.mumble
+			      (insert-mp-placeholders
+			       (insert-dict-placeholders object new-vars object)
+			       mps object))))
             (return-type (if (eq? object1 object)
 			     object
 			     (**save-old-exp object object1))

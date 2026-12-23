@@ -410,11 +410,15 @@
 ;;; Record construction and update bind tighter than application
 ;;; (report 3.15): f r {x = 1} is f (r {x = 1}).
 
-;;; Its place includes its parentheses.
+;;; Its place includes its parentheses, but for a name's: (undefined).
 
 (define (parse-aexp)
-  (save-parser-context
-    (parse-record-suffixes (parse-aexp-1))))
+  (let* ((start (capture-current-line))
+	 (exp   (parse-record-suffixes (parse-aexp-1))))
+    (if (and (or (var-ref? exp) (con-ref? exp))
+	     (ast-node-line-number exp))
+	exp
+	(save-context-from start exp))))
 
 (define (parse-record-suffixes exp)
   (if (and (eq? *token* '\{) (feature? 'records))

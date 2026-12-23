@@ -1,0 +1,7 @@
+uncaught-error: average of no numbers
+CallStack (from HasCallStack):
+  error, called at tests/haskell98/runtime-errors/uncaught-error.hs:6:14 in main:Main
+  average, called at tests/haskell98/runtime-errors/uncaught-error.hs:12:10 in main:Main
+  |
+6 | average [] = error "average of no numbers"
+  |              ^^^^^

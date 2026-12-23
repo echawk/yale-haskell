@@ -157,6 +157,15 @@
 (predefine (parse-files files))
 (predefine (expand-splices mods))  ; in th/splices.mumble
 
+;;; The same for the text STRING, by PARSE-PROC.
+
+(predefine (parse-from-string string parse-proc filename))
+
+(define (haskell-parse-string string parse-proc filename)
+  (phase-body parse
+    (parse-from-string string parse-proc filename)
+    #f))
+
 (define (haskell-parse-files filenames)
   (phase-body parse
     (let ((mods (parse-files filenames)))

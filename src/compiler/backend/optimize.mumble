@@ -1518,6 +1518,7 @@
 	       (args (flic-app-args exp)))
 	   (and (is-type? 'flic-ref fn)
 		(or (eq? (flic-ref-var fn) (core-symbol "error"))
+		    (eq? (flic-ref-var fn) (core-symbol "primErrorAt"))
 		    ;; a partial application once its function is raised
 		    (eta-candidate-call? exp)
 		    (and (var-selector-fn? (flic-ref-var fn))

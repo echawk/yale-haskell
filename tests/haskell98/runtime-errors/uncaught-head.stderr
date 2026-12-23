@@ -1,0 +1,6 @@
+uncaught-head: Prelude.head: empty list
+CallStack (from HasCallStack):
+  head, called at tests/haskell98/runtime-errors/uncaught-head.hs:3:15 in main:Main
+  |
+3 | firstWord s = head (words s)
+  |               ^^^^

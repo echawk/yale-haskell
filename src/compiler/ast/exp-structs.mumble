@@ -447,7 +447,9 @@
    (method (type (maybe method-var)))
    ;; dictionaries a polymorphic argument's context gives where it was
    ;; made (polytypes.mumble's *local-mp-params*)
-   (local-params (type list) (default '()))))
+   (local-params (type list) (default '()))
+   ;; ?callStack's, wanted as the text to print (type/call-stacks.mumble)
+   (text? (type bool) (default '#f))))
 
 (define-struct recursive-placeholder
   (include exp)

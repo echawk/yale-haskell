@@ -116,15 +116,46 @@ snapshot's version of each dependency.
 - Compiling is slower than GHC's: a first compile of aeson and its
   dependencies takes about three minutes.  The unit cache makes it a
   one-time cost per build of Yale Haskell.
-- Errors are reported by phase (`[TYPE-ERROR] Phase error in phase
-  TYPE`) with the file and line, in a different style from GHC's.
+- Errors have GHC's layout, but their own words: see below.
+
+## Error messages
+
+A compile error says where it is, what is wrong and, where it can, what
+may have been meant:
+
+```
+shop.hs:3:27: error: [UNDEFINED-SYMBOL]
+    The variable `lenght' is not in scope.
+    Perhaps you meant `length'.
+  |
+3 | average xs = sum xs / fi (lenght xs)
+  |                           ^^^^^^
+```
+
+An uncaught run-time error gives the program's name, the message and,
+for `error`, `undefined`, `head`, `tail`, `last`, `init`, `fromJust` and
+failed matches, the place:
+
+```
+shop: average of no numbers
+CallStack (from HasCallStack):
+  error, called at shop.hs:6:14 in main:Main
+  average, called at shop.hs:12:10 in main:Main
+  |
+6 | average [] = error "average of no numbers"
+  |              ^^^^^
+```
+
+A function with `HasCallStack` (GHC.Stack) in its signature adds the place
+that called it, as `average` does here.  The source line is shown when the
+file can be read; `show` of a caught `ErrorCall` is the message alone.
 
 ## When something goes wrong
 
 | symptom | what to do |
 |---|---|
 | `Cannot find module M` | add `-i DIR`, or `--package-db` for an installed package; `mcabal -r install PKG` if it is not installed |
-| `The name <$> is undefined` (or `traverse`, `Semigroup`, ...) | the program expects base's Prelude: `--modern-prelude` or `--ghc2021` |
+| ``The variable `<$>' is not in scope`` (or `traverse`, `Semigroup`, ...) | the program expects base's Prelude: `--modern-prelude` or `--ghc2021` |
 | a program is slow only the first time | it is being compiled; later runs use the cache |
 | `stack overflow` (status 2) | deep recursion: `YALE_HASKELL_STACK_MB=2048` gives the program more stack |
 | a compile seems stuck | `YALE_HASKELL_TRACE=1` prints each unit and phase with its time |

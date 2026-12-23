@@ -763,25 +763,34 @@
 (define-walker-method cfn cfn-done (object)
   (cfn-done-exp object))
 
+;;; As GHC's: "f.hs:3:1-9: Non-exhaustive patterns in function f".
+;;; (Control.Exception's runtimeError reads these messages.)
+
 (define (make-failure-exp)
   (let ((c  (dynamic *context*)))
     (**abort
-      (if (not c)
-	  "Pattern match failed."
-	  (let* ((stuff  (ast-node-line-number c))
-		 (line   (source-pointer-line stuff))
-		 (file   (source-pointer-file stuff)))
-	    (if (and (is-type? 'valdef c)
-		     (is-type? 'var-pat (valdef-lhs c)))
-		(format
-		  '#f
-		  "Pattern match failed in function ~a at line ~s in file ~a."
-		  (valdef-lhs c) line file)
-		(format
-		  '#f
-		  "Pattern match failed at line ~s in file ~a."
-		  line file)))))))
+     (if (not c)
+	 "Non-exhaustive patterns"
+	 (placed-message
+	  (ast-node-line-number c)
+	  (cond ((is-type? 'valdef c)
+		 (format '#f "Non-exhaustive patterns in ~A~A"
+			 (if (is-type? 'var-pat (valdef-lhs c)) "function " "")
+			 (valdef-lhs c)))
+		((not (is-type? 'case c))
+		 (if (lambda-case? c)
+		     "Non-exhaustive patterns in \\case"
+		     "Non-exhaustive patterns in lambda"))
+		((and (is-type? 'con-ref (case-exp c))   ; parse-multiway-if
+		      (eq? (con-ref-con (case-exp c)) (core-symbol "UnitConstructor")))
+		 "Non-exhaustive guards in multi-way if")
+		(else
+		 "Non-exhaustive patterns in case")))))))
 
+;;; A lambda made of \case (parse-lambda-case); the case has no place.
 
-
-
+(define (lambda-case? node)
+  (and (is-type? 'lambda node)
+       (pair? (lambda-pats node))
+       (is-type? 'var-pat (car (lambda-pats node)))
+       (eq? (var-ref-name (var-pat-var (car (lambda-pats node)))) '|lambda-case-v|)))

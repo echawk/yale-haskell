@@ -20,7 +20,7 @@ numerator, denominator	:: (Integral a) => Ratio a -> a
 approxRational		:: (RealFrac a) => a -> a -> Rational
 
 
-reduce _ 0		=  error "(%){PreludeRatio}: zero denominator"
+reduce _ 0		=  error "Prelude.%: zero denominator"
 reduce x y		=  (x `quot` d) :% (y `quot` d)
 			   where d = gcd x y
 
