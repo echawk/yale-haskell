@@ -48,7 +48,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-0.7 | ECL and ABCL baselines | — | todo | Long runs; ECL is slow. Counts are used at every gate. |
 | YHS-0.7a | ECL `ffi-c-value` portability | — | done | Branch `ticket/YHS-0.7a-ecl-c-value`; handoff `notes/YHS-0.7a.md`. |
 | YHS-0.7b | CCL host support | — | done | Branch `ticket/YHS-0.7b-ccl`; handoff `notes/YHS-0.7b.md`. |
-| YHS-0.8 | Conformance baselines | YHS-0.6 | todo | Creates `doc/harness/baselines.md`. |
+| YHS-0.8 | Conformance baselines | YHS-0.6 | todo | `doc/harness/baselines.md` exists since YHS-3.1, with the test suite's and GHC testsuite's counts; the other runners are to be added. |
 | YHS-0.9 | Hermetic build check | — | done | Merged into `ng` on 2026-12-01. The timeout that blocked it is fixed by YHS-0.9a. See `notes/YHS-0.9.review.md`. |
 | YHS-0.9a | Large derived records compile in seconds | — | done | Merged into `ng`. See `notes/YHS-0.9a.md`, `notes/YHS-0.9a.review.md`. |
 | YHS-0.9b | Parallel runs corrupt the unit cache | — | done | Merged into `ng`. See `notes/YHS-0.9b.md`, `notes/YHS-0.9b.review.md`. |
@@ -84,12 +84,18 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 
 | ID | Title | Depends on | Status | Branch / notes |
 |---|---|---|---|---|
-| YHS-3.1 | GHC-testsuite baseline and categories | GATE-2 | todo | Create `ref/ghc-testsuite` with the `ref/README.md` recipe. Long run. |
-| YHS-3.2 | Triage failures | YHS-3.1 | todo | Report only. |
-| YHS-3.3 | Fix failure cause #1 from YHS-3.2 | YHS-3.2 | todo | The reviewer renames the row after triage. |
-| YHS-3.4 | Fix failure cause #2 from YHS-3.2 | YHS-3.2 | todo | The reviewer renames the row after triage. |
+| YHS-3.1 | GHC-testsuite baseline and categories | GATE-2 | done | Merged into `ng`. See `notes/YHS-3.1.md`, `notes/YHS-3.1.review.md`. Done before GATE-2 at the owner's request, as are 3.2 to 3.4b. |
+| YHS-3.2 | Triage failures | YHS-3.1 | done | `doc/plans/CONFORMANCE.md`, section of 2026-12-23. See `notes/YHS-3.1.md`. |
+| YHS-3.3 | Missing primitive operations and base modules | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.3.md`, `notes/YHS-3.3.review.md`. |
+| YHS-3.4 | Syntax and deriving gaps | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.3.md`, `notes/YHS-3.3.review.md`. |
+| YHS-3.4a | Wrong results: strict fields, dictionary order, self-referring instances | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.4a.md`, `notes/YHS-3.4a.review.md`. |
+| YHS-3.4b | Runtime: asynchronous exceptions, runtime errors' types, floats, hPutStr | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.4a.md`, `notes/YHS-3.4a.review.md`. |
+| YHS-3.4c | `(Num a, Num b, a ~ b) =>` instances get wrong code (T2985); a literal pattern under an existential's class (gadt2) | YHS-3.2 | todo | The equality merges two dictionary parameters into one, but callers pass both. |
+| YHS-3.4d | The compiler fails on T5759 and T4235 | YHS-3.2 | todo | |
 | YHS-3.5 | Fixpoint round counters | GATE-2 | todo | |
 | YHS-3.6 | Compile-time benchmark | GATE-2 | todo | Cold unit cache: set `YALE_HASKELL_CACHE_DIR` to a fresh directory. |
+| YHS-3.7 | HasCallStack with locations | YHS-3.2 | todo | 14 tests of GHC's; useful in every error message. |
+| YHS-3.8 | A type with one constructor of one lazy field is its field | — | todo | `data B a = B a`: `evaluate (B undefined)` fails, as `make-tuple` of one value is that value. Needs a cell of its own (`make-tagged-data`), the runtime's Lisp code that knows the layout, and a benchmark. |
 | GATE-3 | Milestone 3 gate | YHS-3.1–3.6 | todo | |
 
 ## Milestone 4 — Pandoc chain I: basement, memory, crypton (Track P)

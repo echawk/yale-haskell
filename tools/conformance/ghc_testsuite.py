@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Run GHC's own testsuite programs (its compile_and_run tests) with Yale Haskell.
 
-    tools/conformance/ghc_testsuite.py [-t SECONDS] [-v] [--list] [DIR ...]
+    tools/conformance/ghc_testsuite.py [-j N] [-t SECONDS] [-v] [--list]
+                                         [DIR | DIR/NAME ...]
 
 The testsuite is GHC 9.14.1's (ref/ghc-testsuite, a sparse clone of
 https://gitlab.haskell.org/ghc/ghc at ghc-9.14.1-release, 902339d; see
 ref/README.md).  DIR is a directory under testsuite/tests (default:
-DEFAULT_DIRS).  Each all.T there is read without running it: its top-level
-test(NAME, SETUP, compile_and_run, [FLAGS]) calls, of which a single-module
-test whose setup GHC does not skip on this machine is run as
+DEFAULT_DIRS), DIR/NAME one of its tests.  Each all.T (or test.T) there is
+read without running it: its top-level test(NAME, SETUP, compile_and_run,
+[FLAGS]) and test(NAME, SETUP, multimod_compile_and_run, [MAIN, FLAGS])
+calls, of which one whose setup GHC does not skip on this machine is run as
 
-    yale-haskell --ghc2021 [-X ..] run NAME.hs [extra_run_opts] < NAME.stdin
+    yale-haskell --ghc2021 [-X ..] run NAME.hs -- [extra_run_opts] < NAME.stdin
 
 in its own directory under build/conformance/ghc-testsuite/, with the test
 directory on the module search path and its extra_files copied there, and
@@ -27,7 +29,9 @@ directory, and compile errors grouped by kind) are written to the output
 directory.
 """
 import argparse
+import concurrent.futures
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -51,12 +55,19 @@ DEFAULT_DIRS = [
     'indexed-types/should_run', 'polykinds', 'quantified-constraints',
     'patsyn/should_run', 'rebindable', 'programs', 'ado',
     'overloadedlists/should_run', 'overloadedstrings/should_run',
-    'records/should_run', 'th', 'ffi/should_run', 'unboxedsums',
-    'primops/should_run',
+    'th', 'ffi/should_run', 'unboxedsums',
+    'primops/should_run', 'qualifieddo/should_run', 'generics',
+    'unlifted-datatypes/should_run', 'simplStg/should_run', 'cpranal/should_run',
 ]
 
+# Options an all.T sets for all its tests (setTestOpts).
+DIR_FLAGS = {'th': '-XTemplateHaskell'}
+
 # Conditions of when(COND, skip) as they are on this machine.
-TRUE_PREDS = {"opsys('darwin')", "arch('aarch64')", "wordsize(64)", "platform('aarch64-apple-darwin')"}
+OS = {'Darwin': 'darwin', 'Linux': 'linux'}.get(platform.system(), platform.system().lower())
+ARCH = {'arm64': 'aarch64', 'AMD64': 'x86_64'}.get(platform.machine(), platform.machine())
+PLATFORM = '%s-%s' % (ARCH, {'darwin': 'apple-darwin', 'linux': 'unknown-linux'}.get(OS, OS))
+TRUE_PREDS = {"opsys('%s')" % OS, "arch('%s')" % ARCH, "wordsize(64)", "platform('%s')" % PLATFORM}
 
 
 def split_top(s, sep=','):
@@ -194,24 +205,30 @@ def setup_options(setup):
 def select(dirname):
     """[(name, source, skip-reason, flags, files, run_opts, exit_code, ignore_out)]."""
     path = os.path.join(TESTS, dirname)
-    allt = os.path.join(path, 'all.T')
-    if not os.path.exists(allt):
+    allt = next((f for f in (os.path.join(path, 'all.T'), os.path.join(path, 'test.T'))
+                 if os.path.exists(f)), None)
+    if not allt:
         return []
     tests = []
     for args in test_calls(open(allt, errors='replace').read()):
-        if len(args) < 4 or args[2].strip() != 'compile_and_run':
+        if len(args) < 4 or args[2].strip() not in ('compile_and_run', 'multimod_compile_and_run'):
             continue
         name = unquote(args[0])
         if not name:
             continue
+        rest = split_top(args[3].strip()[1:-1])
+        main = name
+        if args[2].strip() == 'multimod_compile_and_run':
+            main = (unquote(rest.pop(0)) or name) if rest else name
+            main = re.sub(r'\.l?hs$', '', main)
         src = None
         for ext in ('.hs', '.lhs'):
-            if os.path.exists(os.path.join(path, name + ext)):
-                src = name + ext
+            if os.path.exists(os.path.join(path, main + ext)):
+                src = main + ext
         skip, files, run_opts, code, ignore_out = setup_options(args[1].strip())
-        flags = string_args(args[3])
+        flags = ' '.join([DIR_FLAGS.get(dirname, '')] + [string_args(a) for a in rest]).strip()
         if src is None:
-            skip = skip or 'no %s.hs' % name
+            skip = skip or 'no %s.hs' % main
         if re.search(r'\.(c|cpp|cmm|s|S)\b', flags) or re.search(r'-package\s+ghc\b|-package\s+ghc-internal', flags):
             skip = skip or 'C sources or GHC internals: ' + flags
         tests.append((name, src, skip, flags, files, run_opts, code, ignore_out))
@@ -254,14 +271,18 @@ def run_test(dirname, t, seconds, verbose):
     stdin_file = os.path.join(path, name + '.stdin')
     stdin = open(stdin_file, 'rb') if os.path.exists(stdin_file) else subprocess.DEVNULL
     cmd = [BOUND, str(seconds), YALE, '--ghc2021', '-i', path] + yale_flags(flags) + \
-          ['run', os.path.join(path, src)] + run_opts.split()
+          ['run', os.path.join(path, src), '--'] + run_opts.split()
     t0 = time.time()
-    p = subprocess.run(cmd, cwd=work, stdin=stdin, capture_output=True)
+    # files, not pipes: a process the test leaves behind would hold a pipe open
+    with open(os.path.join(work, 'yale.stdout'), 'wb') as o, \
+         open(os.path.join(work, 'yale.stderr'), 'wb') as e:
+        p = subprocess.run(cmd, cwd=work, stdin=stdin, stdout=o, stderr=e)
     dt = time.time() - t0
-    out = p.stdout.decode('utf-8', 'replace')
-    err = p.stderr.decode('utf-8', 'replace')
+    out = open(os.path.join(work, 'yale.stdout'), errors='replace', newline='').read()
+    err = open(os.path.join(work, 'yale.stderr'), errors='replace', newline='').read()
     expected = ''
-    for suffix in ('.stdout-ws-64', '.stdout'):
+    for suffix in ('.stdout-' + PLATFORM, '.stdout-ws-64-' + OS, '.stdout-' + OS,
+                   '.stdout-ws-64', '.stdout'):
         e = os.path.join(path, name + suffix)
         if os.path.exists(e):
             expected = open(e, errors='replace').read()
@@ -278,10 +299,7 @@ def run_test(dirname, t, seconds, verbose):
         res, why = 'EXIT', 'exit %d, expected %d: %s' % (p.returncode, code, err.strip()[-120:])
     else:
         res, why = 'PASS', '%.1f s' % dt
-    with open(os.path.join(work, 'yale.stdout'), 'w') as f:
-        f.write(out)
-    with open(os.path.join(work, 'yale.stderr'), 'w') as f:
-        f.write(err)
+    why = ' '.join(why.split())
     if verbose:
         print('%-8s %s/%s %s' % (res, dirname, name, why), flush=True)
     return res, why, err
@@ -300,26 +318,39 @@ def bucket(why):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('-t', type=int, default=60, help='seconds per test (default 60)')
+    ap.add_argument('-j', type=int, default=1, help='tests at a time (default 1)')
     ap.add_argument('-v', action='store_true')
     ap.add_argument('--list', action='store_true', help='only count the tests selected')
     ap.add_argument('dirs', nargs='*')
     a = ap.parse_args()
     if not os.path.isdir(TESTS):
         sys.exit('no %s: see ref/README.md' % TESTS)
-    dirs = a.dirs or list(dict.fromkeys(DEFAULT_DIRS))
+    dirs, only = [], {}         # only: a directory's NAMEs, when just some are asked for
+    asked = [d.rstrip('/') for d in a.dirs or DEFAULT_DIRS]
+    if 'programs' in asked:     # a directory of directories
+        i = asked.index('programs')
+        asked[i:i + 1] = ['programs/' + p for p in sorted(os.listdir(os.path.join(TESTS, 'programs')))
+                          if os.path.exists(os.path.join(TESTS, 'programs', p, 'test.T'))]
+    for d in asked:
+        if not os.path.isdir(os.path.join(TESTS, d)):
+            d, name = os.path.split(d)
+            only.setdefault(d, set()).add(name)
+        if d not in dirs:
+            dirs.append(d)
     os.makedirs(OUT, exist_ok=True)
-    results = []
+    todo = []
     for d in dirs:
-        tests = select(d)
+        tests = [t for t in select(d) if d not in only or t[0] in only[d]]
         if a.list:
             print('%5d run, %4d skip  %s' % (sum(1 for t in tests if not t[2]),
                                             sum(1 for t in tests if t[2]), d))
             continue
-        for t in tests:
-            res, why, _ = run_test(d, t, a.t, a.v)
-            results.append((d, t[0], res, why))
+        todo += [(d, t) for t in tests]
     if a.list:
         return
+    with concurrent.futures.ThreadPoolExecutor(a.j) as pool:
+        outcomes = list(pool.map(lambda dt: run_test(dt[0], dt[1], a.t, a.v), todo))
+    results = [(d, t[0], res, why) for (d, t), (res, why, _) in zip(todo, outcomes)]
     with open(os.path.join(OUT, 'results.tsv'), 'w') as f:
         for r in results:
             f.write('\t'.join(r) + '\n')
