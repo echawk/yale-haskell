@@ -12,10 +12,15 @@
 # with a message, when there is no Z3.
 #
 # $YALE_HASKELL_EXE is the executable to test, relative to the source
-# tree (default bin/yale-haskell; make SAFE=1 test sets it).
+# tree (default bin/yale-haskell, or the build of $YALE_HASKELL_LISP;
+# make LISP=ecl test and make SAFE=1 test set it).
 
 cd "$(dirname "$0")/.." || exit 1
 
+case "${YALE_HASKELL_LISP:-sbcl}" in
+  sbcl) ;;
+  *) YALE_HASKELL_EXE=${YALE_HASKELL_EXE:-build/$YALE_HASKELL_LISP/haskell98/yale-haskell} ;;
+esac
 YALE_HASKELL_EXE=${YALE_HASKELL_EXE:-bin/yale-haskell}
 export YALE_HASKELL_EXE
 # its build's directory, build/<name>; bin/yale-haskell is the usual one's
@@ -211,7 +216,9 @@ import System.Environment
 import System.Exit
 main = do { n <- getProgName; as <- getArgs; putStrLn (n ++ show as); exitWith (ExitFailure 4) }
 EOF
-if "$YALE_HASKELL_EXE" build "$RT_TMP/Exe.hs" -o "$RT_TMP/exe" > "$RT_TMP/cli.err" 2>&1 &&
+if case $build_dir in build/sbcl*) false ;; *) true ;; esac; then
+  echo "skip  yale-haskell build: only SBCL saves an executable"
+elif "$YALE_HASKELL_EXE" build "$RT_TMP/Exe.hs" -o "$RT_TMP/exe" > "$RT_TMP/cli.err" 2>&1 &&
    out=$("$RT_TMP/exe" --help -x 2>&1); st=$?; [ "$st" = 4 ] && [ "$out" = 'exe["--help","-x"]' ]; then
   echo pass >> "$RT_TMP/summary"
   [ "$RT_VERBOSE" = 1 ] && echo "pass  yale-haskell build"
@@ -243,7 +250,8 @@ run_prog() {
     YALE_HASKELL_DIALECT=haskell98 "$YALE_HASKELL_EXE" "$RT_TMP/units/Prog.hs" \
     > "$RT_TMP/cli.out" 2> "$RT_TMP/cli.err" < /dev/null
 }
-unit_file() { find "$RT_TMP/ucache" -name "$1.fasl.imports"; }
+# (compiled files are .fasl on SBCL, .fas on ECL)
+unit_file() { find "$RT_TMP/ucache" -name "$1.fasl.imports" -o -name "$1.fas.imports"; }
 stamp_of() { head -1 "$(unit_file "$1")"; }
 imports_a_at() { grep -q "/A.hs $1\$" "$(unit_file Prog)"; }
 run_prog
@@ -280,13 +288,13 @@ run_lie() {     # LEVEL
     YALE_HASKELL_CACHE_DIR=$RT_TMP/cache YALE_HASKELL_DIALECT=haskell98 \
     "$YALE_HASKELL_EXE" "$RT_TMP/Lie.hs" > "$RT_TMP/cli.out" 2> "$RT_TMP/cli.err"
 }
-lie_fasls() { find "$RT_TMP/cache" -name 'Lie.fasl' -exec cksum {} \; | sort; }
+lie_fasls() { find "$RT_TMP/cache" \( -name 'Lie.fasl' -o -name 'Lie.fas' \) -exec cksum {} \; | sort; }
 run_lie 0       # its outcome is undefined, usually a memory fault
 fast=$(lie_fasls)
 for level in 1 3; do
   run_lie $level
   [ $? -eq 1 ] && [ "$(cat "$RT_TMP/cli.out")" = before ] &&
-    grep -q 'The value 42 is not of type LIST' "$RT_TMP/cli.err"
+    grep -q '42' "$RT_TMP/cli.err" && grep -q 'type LIST' "$RT_TMP/cli.err"
   probe "YALE_HASKELL_SAFETY=$level reports a type error" $?
 done
 all=$(lie_fasls)

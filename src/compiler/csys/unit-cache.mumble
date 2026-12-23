@@ -290,11 +290,13 @@
 
 ;;; Whether LOCK's writer may be running: true unless its id is known and
 ;;; no process has it.
+#-sbcl
+(predefine (host-process-alive? pid))	; in runtime/system-prims.mumble
 (define (unit-lock-writer-alive? lock)
   (let ((pid  (unit-lock-writer lock)))
     (or (not (lisp:integerp pid))
 	#+sbcl (eqv? (lisp:ignore-errors (sb-unix:unix-kill pid 0)) 0)
-	#-sbcl '#t)))
+	#-sbcl (host-process-alive? pid))))
 
 (define (unit-lock-writer lock)
   (lisp:ignore-errors

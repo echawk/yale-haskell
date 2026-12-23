@@ -1255,10 +1255,7 @@
 ;;; *** Obviously, could get much fancier about this.
 		  
 (define (wrap-to-fixnum n)
-  #+sbcl (sb-c::mask-signed-field sb-vm:n-fixnum-bits n)
-  #-sbcl (begin
-	   (phase-error 'int-overflow "Int overflow in primIntegerToInt: ~s" n)
-	   n))
+  (wrap-fixnum n))
 
 (define (optimize-integer-to-int fn args)
   (let ((arg  (car args)))

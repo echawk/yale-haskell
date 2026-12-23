@@ -45,7 +45,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-0.4 | Ratchet counters | YHS-0.3 | done | Merged into `ng`. See `notes/YHS-0.4.md`, `notes/YHS-0.4.review.md`. Mallet and most `ocicl lint` counts are still open. |
 | YHS-0.5 | Submodule in setup docs and tests | YHS-0.3 | done | Merged into `ng`. See `notes/YHS-0.5.md`, `notes/YHS-0.5.review.md`. |
 | YHS-0.6 | Stale facts | — | done | Branch `ticket/YHS-0.6-stale-facts`; 139/140 extension probes; note `notes/YHS-0.6.md`. |
-| YHS-0.7 | ECL and ABCL baselines | — | todo | Long runs; ECL is slow. Counts are used at every gate. |
+| YHS-0.7 | ECL and ABCL baselines | — | partial | ECL done: branch `ticket/YHS-0.7-ecl-baseline`; handoff `notes/YHS-0.7.md`. ABCL waits for a machine that has it. |
 | YHS-0.7a | ECL `ffi-c-value` portability | — | done | Branch `ticket/YHS-0.7a-ecl-c-value`; handoff `notes/YHS-0.7a.md`. |
 | YHS-0.7b | CCL host support | — | done | Branch `ticket/YHS-0.7b-ccl`; handoff `notes/YHS-0.7b.md`. |
 | YHS-0.8 | Conformance baselines | YHS-0.6 | todo | `doc/harness/baselines.md` exists since YHS-3.1, with the test suite's and GHC testsuite's counts; the other runners are to be added. |

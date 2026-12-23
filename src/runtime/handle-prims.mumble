@@ -93,7 +93,7 @@
 
 (define (stdout-terminal?)
   #+sbcl (lisp:values (sb-unix:unix-isatty 1))
-  #-sbcl '#t)
+  #-sbcl (if-posix (eqv? (posix isatty 1) 1) '#t))
 
 ;;; Turn a file name into a pathname without treating *, ? or [ as
 ;;; wildcards.
@@ -164,7 +164,8 @@
       (prim.open-file-1 name mode)))
 
 (lisp:defvar *file-external-format*
-  #+sbcl '(:utf-8 :replacement #\U+FFFD) #-sbcl ':default)
+  #+sbcl '(:utf-8 :replacement #\U+FFFD)
+  #-sbcl ':utf-8)		; (ECL's replacement: with-debug-backtrace)
 
 ;;; hSetBinaryMode: the Lisp stream a handle uses is replaced by one
 ;;; decoding and encoding Latin-1 (binary, one Char per byte) or UTF-8 --
@@ -194,6 +195,23 @@
        (setf lisp:*error-output*
 	     (sb-sys:make-fd-stream 2 ':output lisp:t ':buffering ':none
 				    ':external-format ef)))))
+  #+ecl
+  (let ((ef (if binary? ':latin-1 ':utf-8)))
+    (case (haskell-handle-stream h)
+      ((stdin)
+       (setf lisp:*standard-input*
+	     (ext:make-stream-from-fd 0 ':input ':element-type 'lisp:character ':buffering ':full
+				      ':external-format ef)))
+      ((stdout)
+       (lisp:finish-output lisp:*standard-output*)
+       (setf lisp:*standard-output*
+	     (ext:make-stream-from-fd 1 ':output ':element-type 'lisp:character ':buffering ':full
+				      ':external-format ef)))
+      ((stderr)
+       (lisp:finish-output lisp:*error-output*)
+       (setf lisp:*error-output*
+	     (ext:make-stream-from-fd 2 ':output ':element-type 'lisp:character ':buffering ':none
+				      ':external-format ef)))))
   0)
 
 ;;; Reading and writing go on where they were: output is flushed first,

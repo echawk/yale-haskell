@@ -553,6 +553,8 @@
 	(when (or (not (null? free)) (not (null? wrong)))
 	  (lisp:ignore-errors (lisp:delete-file temp))
 	  (signal-bad-generated-code free (reverse wrong) code)))
+      ;; (float traps stay on: ECL's compiler then leaves 0.0 / 0.0 to be
+      ;; computed at run time, where it cannot write a folded NaN)
       #-sbcl
       (compile-file (dynamic *magic-file-to-compile*) temp)
       (rename-file-replacing temp filename))))
@@ -726,7 +728,7 @@
   (sb-int:with-float-traps-masked (:overflow :invalid :divide-by-zero :inexact)
     (load file))
   #-sbcl
-  (load file))
+  (call-with-ieee-floats (lambda () (load file))))
 
 
 ;;;==================================================================

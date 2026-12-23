@@ -167,7 +167,7 @@
 
 (defsystem :yale-haskell/runtime
   :description "Yale Haskell and the runtime of its libraries, for Lisp programs that use Haskell."
-  :depends-on (:yale-haskell :cffi :cl-ppcre :lparallel :bordeaux-threads)
+  :depends-on (:yale-haskell :cffi :cl-ppcre :lparallel :bordeaux-threads :trivial-garbage)
   :serial t
   :components ((:file "tools/asdf/runtime")
                (:file "src/ffi/ffi-runtime")
@@ -176,6 +176,7 @@
                (:file "src/base/base-runtime")
                (:file "src/base/text-runtime")
                (:file "src/base/posix-runtime")
+               (:file "src/base/host-runtime")
                (:file "src/base/parallel-runtime")
                (:file "src/base/primops-runtime")
                (:file "src/base/concurrent-runtime")))

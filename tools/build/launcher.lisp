@@ -9,6 +9,9 @@
 
 (in-package :mumble-user)
 
+;;; Compiled now, loaded by the first --liquid check of a run.
+(load-asdf-system :yale-liquid)
+
 (lisp:setq lisp:*readtable* mumble-implementation:*mumble-readtable*)
 
 ;;; The environment the compiler reads (as the Makefile's dialect_env),
@@ -40,8 +43,12 @@ fi"
        (start (lisp:namestring (lisp:truename "tools/build/start.lisp")))
        (lisp-command
 	;; Haskell programs recurse deeply.  ECL runs them on the main
-	;; thread, so its C stack is made as large as the system allows.
-	#+ecl (format '#f "ulimit -s hard 2>/dev/null
+	;; thread, so its C stack is made $YALE_HASKELL_STACK_MB (1024) MB,
+	;; or as large as the system allows; a new thread's is as large on
+	;; Linux (but 2 MB when the limit is \"unlimited\").
+	;; (dash has no `ulimit -s hard')
+	#+ecl (format '#f "ulimit -s $((${YALE_HASKELL_STACK_MB:-1024} * 1024)) 2>/dev/null ||
+  ulimit -s \"$(ulimit -H -s)\" 2>/dev/null
 case $(ulimit -s) in
   unlimited) stack=1073741824 ;;
   *) stack=$(( $(ulimit -s) * 1024 - 1048576 )) ;;

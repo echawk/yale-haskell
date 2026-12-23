@@ -2,11 +2,11 @@
 ;;;   System, CPUTime, Time and Directory (lib/haskell98/*Prims.hi).
 ;;;
 ;;; Portable Common Lisp is used where it can do the job.  The rest is
-;;; SBCL-specific (sb-ext, sb-posix, sb-alien) and kept behind #+sbcl;
-;;; each such definition has a #-sbcl version that either approximates
-;;; it in portable CL or signals an "illegal operation" IOError saying
-;;; that the operation is not supported on this Lisp.  To port to
-;;; another host, supply the #-sbcl branches.
+;;; POSIX calls (posix and if-posix, io-errors.mumble): sb-posix's on SBCL
+;;; and src/base/host-posix.lisp's, over CFFI, on other Lisps.  Without
+;;; CFFI each such definition approximates the operation in portable CL or
+;;; signals an "illegal operation" IOError saying that it is not supported
+;;; on this Lisp.
 ;;;
 ;;; Errors are signalled as HASKELL-IO-ERRORs (io-errors.mumble).
 ;;;
@@ -127,8 +127,18 @@
 
 #-sbcl
 (define (prim.system command)
-  (declare (ignore command))
-  (unsupported-operation "system"))
+  (flush-standard-streams)
+  (if-posix (with-host-io-errors "system" '#f (posix system command))
+	    (unsupported-operation "system")))
+
+
+;;; Whether process PID may be running (unit-cache.mumble's locks, which
+;;; ask SBCL themselves).
+#-sbcl
+(define (host-process-alive? pid)
+  (if-posix (lisp:handler-case (begin (posix kill pid 0) '#t)
+	      (host-syscall-error () '#f))
+	    '#t))
 
 
 ;;;=====================================================================
@@ -175,7 +185,9 @@
 
 #-sbcl
 (define (prim.get-clock-time)
-  (make-haskell-tuple2 (- (lisp:get-universal-time) *unix-epoch*) 0))
+  (if-posix (multiple-value-bind (sec usec) (posix gettimeofday)
+	      (make-haskell-tuple2 sec (* usec 1000000)))
+	    (make-haskell-tuple2 (- (lisp:get-universal-time) *unix-epoch*) 0)))
 
 ;;; primMonotonicNSec :: IO Integer -- nanoseconds from an arbitrary
 ;;; start, never going back (GHC.Clock)
@@ -235,9 +247,10 @@
 
 #-sbcl
 (define (prim.time-zone-name secs)
-  (multiple-value-bind (offset dst-p) (local-zone-info secs)
-    (declare (ignore dst-p))
-    (if (eqv? offset 0) "UTC" "")))
+  (if-posix (posix time-zone-name secs)
+	    (multiple-value-bind (offset dst-p) (local-zone-info secs)
+	      (declare (ignore dst-p))
+	      (if (eqv? offset 0) "UTC" ""))))
 
 
 ;;;=====================================================================
@@ -255,23 +268,20 @@
 
 ;;; File kinds: 'directory, 'file (anything else), or '#f.
 
-#+sbcl
 (define (file-kind name)
-  (let ((st  (lisp:handler-case (sb-posix:stat name)
-	       (sb-posix:syscall-error () '#f))))
-    (cond ((not st) '#f)
-	  ((eqv? (lisp:logand (sb-posix:stat-mode st) sb-posix:s-ifmt)
-		 sb-posix:s-ifdir)
-	   'directory)
-	  (else 'file))))
-
-#-sbcl
-(define (file-kind name)
-  (let ((p  (lisp:ignore-errors (lisp:probe-file name))))
-    (cond ((not p) '#f)
-	  ((and (null? (lisp:pathname-name p)) (null? (lisp:pathname-type p)))
-	   'directory)
-	  (else 'file))))
+  (if-posix
+   (let ((st  (lisp:handler-case (posix stat name)
+		(#+sbcl sb-posix:syscall-error #-sbcl host-syscall-error () '#f))))
+     (cond ((not st) '#f)
+	   ;; S_IFMT, S_IFDIR
+	   ((eqv? (lisp:logand (posix stat-mode st) #o170000) #o040000)
+	    'directory)
+	   (else 'file)))
+   (let ((p  (lisp:ignore-errors (lisp:probe-file name))))
+     (cond ((not p) '#f)
+	   ((and (null? (lisp:pathname-name p)) (null? (lisp:pathname-type p)))
+	    'directory)
+	   (else 'file)))))
 
 ;;; primDoesFileExist, primDoesDirectoryExist :: String -> IO Bool
 (define (prim.does-file-exist name)
@@ -281,51 +291,32 @@
   (if (eq? (file-kind name) 'directory) '#t '#f))
 
 ;;; primCreateDirectory :: String -> IO ()
-#+sbcl
 (define (prim.create-directory name)
   (with-host-io-errors "createDirectory" name
-    (sb-posix:mkdir name #o777)
+    (if-posix
+     (posix mkdir name #o777)
+     (if (file-kind name)
+	 (raise-io-error 'already-exists "createDirectory" "" name)
+	 (lisp:ensure-directories-exist (as-directory-name name))))
     0))
-
-#-sbcl
-(define (prim.create-directory name)
-  (if (file-kind name)
-      (raise-io-error 'already-exists "createDirectory" "" name)
-      (with-host-io-errors "createDirectory" name
-	(lisp:ensure-directories-exist (as-directory-name name))
-	0)))
 
 ;;; primRemoveDirectory :: String -> IO ()
-#+sbcl
 (define (prim.remove-directory name)
   (with-host-io-errors "removeDirectory" name
-    (sb-posix:rmdir name)
+    (if-posix (posix rmdir name)
+	      (unsupported-operation "removeDirectory"))
     0))
 
-#-sbcl
-(define (prim.remove-directory name)
-  (declare (ignore name))
-  (unsupported-operation "removeDirectory"))
-
 ;;; primRemoveFile :: String -> IO ()
-#+sbcl
 (define (prim.remove-file name)
   (with-host-io-errors "removeFile" name
     (when (eq? (file-kind name) 'directory)
       (raise-io-error 'illegal-operation "removeFile" "is a directory" name))
-    (sb-posix:unlink name)
+    (if-posix (posix unlink name)
+	      (if (file-kind name)
+		  (lisp:delete-file name)
+		  (raise-io-error 'does-not-exist "removeFile" "" name)))
     0))
-
-#-sbcl
-(define (prim.remove-file name)
-  (case (file-kind name)
-    ((#f) (raise-io-error 'does-not-exist "removeFile" "" name))
-    ((directory)
-     (raise-io-error 'illegal-operation "removeFile" "is a directory" name))
-    (else
-     (with-host-io-errors "removeFile" name
-       (lisp:delete-file name)
-       0))))
 
 ;;; primRenameFile, primRenameDirectory :: String -> String -> IO ()
 ;;; H98: renameFile fails if the source is a directory, renameDirectory
@@ -342,25 +333,20 @@
 			       "not a directory")
 			   from)))))
 
-#+sbcl
-(define (host-rename location from to)
-  (with-host-io-errors location from
-    (sb-posix:rename from to)
-    0))
-
 ;;; CL's rename-file merges the new name with the old one, so "a.txt"
 ;;; renamed to "b" would become "b.txt"; give the new name an explicit
 ;;; empty type to prevent that.
-#-sbcl
 (define (host-rename location from to)
   (with-host-io-errors location from
-    (let ((new  (lisp:pathname to)))
-      (lisp:rename-file from
-			(if (lisp:pathname-type new)
-			    new
-			    (lisp:make-pathname :type :unspecific
-						:defaults new)))
-      0)))
+    (if-posix
+     (posix rename from to)
+     (let ((new  (lisp:pathname to)))
+       (lisp:rename-file from
+			 (if (lisp:pathname-type new)
+			     new
+			     (lisp:make-pathname :type :unspecific
+						 :defaults new)))))
+    0))
 
 (define (prim.rename-file from to)
   (check-rename-source "renameFile" from 'file)
@@ -390,6 +376,13 @@
 
 #-sbcl
 (define (prim.get-directory-contents name)
+  (if-posix
+   (with-host-io-errors "getDirectoryContents" name
+     (posix directory-names name))
+   (portable-directory-contents name)))
+
+#-sbcl
+(define (portable-directory-contents name)
   (unless (eq? (file-kind name) 'directory)
     (raise-io-error 'does-not-exist "getDirectoryContents" "" name))
   (with-host-io-errors "getDirectoryContents" name
@@ -410,19 +403,16 @@
 		   (append subdirs files))))))
 
 ;;; primGetCurrentDirectory :: IO String
-#+sbcl
 (define (prim.get-current-directory)
-  (with-host-io-errors "getCurrentDirectory" '#f
-    (sb-posix:getcwd)))
-
-#-sbcl
-(define (prim.get-current-directory)
-  (let ((s  (simple-string-of
-	     (lisp:namestring (lisp:truename lisp:*default-pathname-defaults*)))))
-    (if (and (> (string-length s) 1)
-	     (char=? (string-ref s (1- (string-length s))) #\/))
-	(substring s 0 (1- (string-length s)))
-	s)))
+  (if-posix
+   (with-host-io-errors "getCurrentDirectory" '#f
+     (posix getcwd))
+   (let ((s  (simple-string-of
+	      (lisp:namestring (lisp:truename lisp:*default-pathname-defaults*)))))
+     (if (and (> (string-length s) 1)
+	      (char=? (string-ref s (1- (string-length s))) #\/))
+	 (substring s 0 (1- (string-length s)))
+	 s))))
 
 ;;; primSetCurrentDirectory :: String -> IO ()
 ;;; Lisp's file functions merge names with *default-pathname-defaults*,
@@ -432,7 +422,7 @@
     (raise-io-error (if (file-kind name) 'illegal-operation 'does-not-exist)
 		    "setCurrentDirectory" "" name))
   (with-host-io-errors "setCurrentDirectory" name
-    #+sbcl (sb-posix:chdir name)
+    (if-posix (posix chdir name) '#f)
     (setf lisp:*default-pathname-defaults*
 	  (lisp:truename (as-directory-name name)))
     0))
@@ -440,52 +430,40 @@
 ;;; Permissions.  primGetPermissions :: String -> IO [Bool] returns
 ;;; [readable, writable, executable, searchable] for the current user.
 ;;; executable is for files only and searchable for directories only.
-#+sbcl
 (define (prim.get-permissions name)
-  (with-host-io-errors "getPermissions" name
-    (let ((dir?  (eq? (file-kind name) 'directory)))
-      (sb-posix:stat name)		; signals does-not-exist
-      (flet ((ok? (mode)
-	       (lisp:handler-case (begin (sb-posix:access name mode) '#t)
-		 (sb-posix:syscall-error () '#f))))
-	(let ((x (ok? sb-posix:x-ok)))
-	  (list (ok? sb-posix:r-ok) (ok? sb-posix:w-ok)
-		(and (not dir?) x) (and dir? x)))))))
-
-#-sbcl
-(define (prim.get-permissions name)
-  ;; Portable CL can only tell whether the file exists.
-  (let ((kind  (file-kind name)))
-    (if (not kind)
-	(raise-io-error 'does-not-exist "getPermissions" "" name)
-	(list '#t '#t '#f (eq? kind 'directory)))))
+  (if-posix
+   (with-host-io-errors "getPermissions" name
+     (let ((dir?  (eq? (file-kind name) 'directory)))
+       (posix stat name)		; signals does-not-exist
+       (flet ((ok? (mode)
+		(lisp:handler-case (begin (posix access name mode) '#t)
+		  (#+sbcl sb-posix:syscall-error #-sbcl host-syscall-error () '#f))))
+	 (let ((x (ok? 1)))		; X_OK; R_OK is 4 and W_OK 2
+	   (list (ok? 4) (ok? 2)
+		 (and (not dir?) x) (and dir? x))))))
+   ;; Portable CL can only tell whether the file exists.
+   (let ((kind  (file-kind name)))
+     (if (not kind)
+	 (raise-io-error 'does-not-exist "getPermissions" "" name)
+	 (list '#t '#t '#f (eq? kind 'directory))))))
 
 ;;; primSetPermissions :: String -> Bool -> Bool -> Bool -> Bool -> IO ()
 ;;; Sets the owner's r, w and x bits (x from executable or searchable);
 ;;; the group and other bits are left alone.
-#+sbcl
 (define (prim.set-permissions name r w x s)
-  (with-host-io-errors "setPermissions" name
-    (let* ((mode  (sb-posix:stat-mode (sb-posix:stat name)))
-	   (mode  (lisp:logandc2 mode #o700)))
-      (when r (setf mode (lisp:logior mode #o400)))
-      (when w (setf mode (lisp:logior mode #o200)))
-      (when (or x s) (setf mode (lisp:logior mode #o100)))
-      (sb-posix:chmod name (lisp:logand mode #o7777))
-      0)))
-
-#-sbcl
-(define (prim.set-permissions name r w x s)
-  (declare (ignore name r w x s))
-  (unsupported-operation "setPermissions"))
+  (if-posix
+   (with-host-io-errors "setPermissions" name
+     (let* ((mode  (posix stat-mode (posix stat name)))
+	    (mode  (lisp:logandc2 mode #o700)))
+       (when r (setf mode (lisp:logior mode #o400)))
+       (when w (setf mode (lisp:logior mode #o200)))
+       (when (or x s) (setf mode (lisp:logior mode #o100)))
+       (posix chmod name (lisp:logand mode #o7777))
+       0))
+   (unsupported-operation "setPermissions")))
 
 ;;; primGetModificationTime :: String -> IO Integer  (Unix seconds)
-#+sbcl
 (define (prim.get-modification-time name)
   (with-host-io-errors "getModificationTime" name
-    (sb-posix:stat-mtime (sb-posix:stat name))))
-
-#-sbcl
-(define (prim.get-modification-time name)
-  (with-host-io-errors "getModificationTime" name
-    (- (lisp:file-write-date name) *unix-epoch*)))
+    (if-posix (posix stat-mtime (posix stat name))
+	      (- (lisp:file-write-date name) *unix-epoch*))))

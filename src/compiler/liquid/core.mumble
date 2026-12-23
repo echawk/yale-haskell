@@ -11,9 +11,13 @@
 ;;; yale-liquid (a plain Common Lisp system in the image) parses the
 ;;; specifications and asks Z3 about each obligation; an unproved one is
 ;;; a compile error at its line.  yale-liquid's functions are called by
-;;; name, as it is loaded after the compiler.
+;;; name, as it is loaded after the compiler: into the image on SBCL, and
+;;; by the first call where there is none (tools/build/runtime.lisp).
 
 (define (liquid-call name . args)
+  #-sbcl
+  (when (not (lisp:find-package "YALE-LIQUID"))
+    (lisp:funcall 'load-asdf-system ':yale-liquid))
   (lisp:apply (lisp:symbol-function (lisp:find-symbol name "YALE-LIQUID")) args))
 
 (define (liquid-check-modules big-let)

@@ -562,24 +562,21 @@
 
 
 ;;; Int arithmetic wraps around the fixnum range (modulo 2^63 on 64-bit
-;;; SBCL), as SBCL's modular arithmetic computes it in one instruction.
+;;; SBCL, 2^62 on 64-bit ECL): wrapping-op, in cl-definitions.lisp, which
+;;; SBCL's modular arithmetic computes in one instruction.
 ;;; (the fixnum ...) alone left it unspecified: products that overflowed
 ;;; were sometimes bignums, and constant ones were compile-time errors.
 
-(define-syntax (int-wrap form)
-  #+sbcl `(sb-c::mask-signed-field ,sb-vm:n-fixnum-bits ,form)
-  #-sbcl `(the-fixnum ,form))
-
 (define-syntax (prim.plus-int i1 i2)
-  `(int-wrap (+ (the-fixnum ,i1) (the-fixnum ,i2))))
+  `(wrapping-op lisp:+ ,i1 ,i2))
 (define-syntax (prim.minus-int i1 i2)
-  `(int-wrap (- (the-fixnum ,i1) (the-fixnum ,i2))))
+  `(wrapping-op lisp:- ,i1 ,i2))
 (define-syntax (prim.mul-int i1 i2)
-  `(int-wrap (* (the-fixnum ,i1) (the-fixnum ,i2))))
+  `(wrapping-op lisp:* ,i1 ,i2))
 (define-syntax (prim.neg-int i)
-  `(int-wrap (- (the-fixnum ,i))))
+  `(wrapping-op lisp:- ,i))
 (define-syntax (prim.abs-int i)
-  `(int-wrap (lisp:abs (the-fixnum ,i))))
+  `(wrapping-op lisp:abs ,i))
 
 (define-integrable prim.minint lisp:most-negative-fixnum)
 (define-integrable prim.maxint lisp:most-positive-fixnum)
@@ -604,14 +601,29 @@
 ;;; quot/rem truncate towards zero and div/mod towards negative
 ;;; infinity, as CL's truncate/rem and floor/mod do (Report 6.4.2).
 
+;;; A fixnum to divide by.  ECL's compiled (mod x 0) is an error of no
+;;; particular type, so zero is tested for here.
+(define-syntax (the-divisor x)
+  #+ecl (if (and (lisp:integerp x) (not (eqv? x 0)))
+	    `(the-fixnum ,x)
+	    (let ((d (gensym)))
+	      `(let ((,d (the-fixnum ,x)))
+		 (declare (type fixnum ,d))
+		 (if (lisp:eql ,d 0) (the-fixnum (divide-by-zero)) ,d))))
+  #-ecl `(the-fixnum ,x))
+
+#+ecl
+(define (divide-by-zero)
+  (lisp:error 'lisp:division-by-zero ':operation 'lisp:/ ':operands (list 1 0)))
+
 (define-syntax (prim.quot-int i1 i2)
-  `(the-fixnum (values (lisp:truncate (the-fixnum ,i1) (the-fixnum ,i2)))))
+  `(the-fixnum (values (lisp:truncate (the-fixnum ,i1) (the-divisor ,i2)))))
 (define-syntax (prim.rem-int i1 i2)
-  `(the-fixnum (lisp:rem (the-fixnum ,i1) (the-fixnum ,i2))))
+  `(the-fixnum (lisp:rem (the-fixnum ,i1) (the-divisor ,i2))))
 (define-syntax (prim.div-int i1 i2)
-  `(the-fixnum (values (lisp:floor (the-fixnum ,i1) (the-fixnum ,i2)))))
+  `(the-fixnum (values (lisp:floor (the-fixnum ,i1) (the-divisor ,i2)))))
 (define-syntax (prim.mod-int i1 i2)
-  `(the-fixnum (lisp:mod (the-fixnum ,i1) (the-fixnum ,i2))))
+  `(the-fixnum (lisp:mod (the-fixnum ,i1) (the-divisor ,i2))))
 (define-syntax (prim.quot-integer i1 i2)
   `(the-integer (values (lisp:truncate (the-integer ,i1) (the-integer ,i2)))))
 (define-syntax (prim.rem-integer i1 i2)
@@ -656,8 +668,7 @@
 (define (prim.integer-to-int i)
   (if (is-fixnum? i)
       (the-fixnum i)
-      #+sbcl (sb-c::mask-signed-field sb-vm:n-fixnum-bits i)
-      #-sbcl (haskell-runtime-error "Integer -> Int overflow.")))
+      (wrap-fixnum i)))
 
 (define-syntax (prim.int-to-integer i)
   i)

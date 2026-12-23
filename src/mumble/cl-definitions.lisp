@@ -1058,12 +1058,15 @@
 
 ;;; ABCL generates code the JVM rejects (VerifyError) for some functions
 ;;; compiled with (safety 0), e.g. Prelude's formatRealFloat; it gets
-;;; (safety 1) instead.
+;;; (safety 1) instead.  ECL's (safety 1) reads the car of a number without
+;;; a check, which is what level 1 is for; it gets (safety 2).
 
 (defun code-quality-declaration (q)
   #+abcl (subst '(safety 1) '(safety 0) (code-quality-declaration-1 q)
                 :test #'equal)
-  #-abcl (code-quality-declaration-1 q))
+  #+ecl (subst '(safety 2) '(safety 1) (code-quality-declaration-1 q)
+               :test #'equal)
+  #-(or abcl ecl) (code-quality-declaration-1 q))
 
 (defun code-quality-declaration-1 (q)
   (case q
@@ -1083,9 +1086,28 @@
   nil)
 (define-mumble-import big-form-compile-mode)
 
+;;; Calls THUNK, which compiles a file of data (a unit's interface: code
+;;; that builds a structure once, when it is loaded).  ECL compiles through
+;;; the C compiler, whose optimizers take minutes and gigabytes over such
+;;; long straight-line code (the prelude's interface: 2 minutes and more
+;;; than 10 GB at -O1 and above, 10 seconds at -O0), so there it is told
+;;; not to optimize.
+(defun call-compiling-data (thunk)
+  #+ecl
+  (let ((c::*cc-flags* (concatenate 'string c::*cc-flags*
+                                    " -O0 -g0 -U_FORTIFY_SOURCE"))
+        (c::*cc-optimize* "-O0"))
+    (funcall thunk))
+  #-ecl
+  (funcall thunk))
+(define-mumble-import call-compiling-data)
+
 (defun code-quality-hack (q)
   (let ((decl (code-quality-declaration q)))
-    (when decl (proclaim decl))))
+    (when decl (proclaim decl))
+    ;; each function checks the stack on entry, at (safety 0) too: without
+    ;; that a stack overflow is a memory fault, which ends the process
+    #+ecl (when decl (proclaim '(ext:check-stack-overflow 3)))))
 
 
 ;;; If we don't do this, code generated with high code-quality settings
@@ -1594,6 +1616,51 @@
   #-sbcl (let ((u (ldb (byte bits 0) x)))
            (if (logbitp (1- bits) u) (- u (ash 1 bits)) u)))
 
+;;; Wrap an integer to the fixnum range: Haskell's Int arithmetic.
+
+(defconstant +fixnum-bits+ (1+ (integer-length most-positive-fixnum)))
+
+(define-mumble-function mumble::wrap-fixnum (x)
+  (declare (type integer x))
+  #+sbcl (sb-c::mask-signed-field sb-vm:n-fixnum-bits x)
+  #-sbcl (if (typep x 'fixnum) x (mumble::wrap-signed +fixnum-bits+ x)))
+
+;;; (wrapping-op op a b) and (wrapping-op op a), OP one of CL's + - *
+;;; and abs, A and B fixnums evaluated once: the result wrapped.  SBCL's
+;;; modular arithmetic and ECL's C compute it without a bignum.
+
+#+ecl
+(defun c-wrapping-form (op args)
+  (let ((expr (case op
+                (+ "((cl_index)(#0))+((cl_index)(#1))")
+                (- (if (rest args)
+                       "((cl_index)(#0))-((cl_index)(#1))"
+                       "-((cl_index)(#0))"))
+                (* "((cl_index)(#0))*((cl_index)(#1))")))
+        ;; the fixnum's bits to the top of the word and back, with the sign
+        (shift (- (* 8 (ext:array-element-type-byte-size 'ext:cl-fixnum)) +fixnum-bits+)))
+    (and expr
+         `(ffi:c-inline ,args ,(mapcar (constantly :fixnum) args) :fixnum
+                        ,(format nil "((cl_fixnum)((~A)<<~D))>>~D" expr shift shift)
+                        :one-liner t :side-effects nil))))
+
+(define-mumble-macro mumble::wrapping-op (op &rest args)
+  #+sbcl
+  `(sb-c::mask-signed-field
+    ,sb-vm:n-fixnum-bits (,op ,@(mapcar (lambda (a) `(the fixnum ,a)) args)))
+  #-sbcl
+  (let ((portable `(the fixnum (mumble::wrap-fixnum
+                                (,op ,@(mapcar (lambda (a) `(the fixnum ,a)) args))))))
+    #+ecl
+    (let ((c (c-wrapping-form op args)))
+      ;; (the interactive system may evaluate code in ECL's interpreter,
+      ;; which has no C)
+      (if c
+          `(ext:with-backend :c/c++ ,c :bytecodes ,portable)
+          portable))
+    #-ecl
+    portable))
+
 ;;; Mumble strings are simple strings.  Some hosts' pathname functions
 ;;; (ECL's namestring) return strings with fill pointers.
 
@@ -1635,14 +1702,15 @@
   #-(or sbcl ecl abcl ccl) (error "Weak pointers are unsupported on ~A"
                               (lisp:lisp-implementation-type)))
 
-;;; Waiting for a file descriptor is only implemented on SBCL.  The other
-;;; candidate hosts do not yet have a portable readiness API.
+;;; Waiting for a file descriptor: SBCL's; elsewhere poll(2), through
+;;; src/base/host-posix.lisp (prim.wait-fd).
 
 (define-mumble-function mumble::host-wait-fd (fd read?)
   #+sbcl (progn (sb-sys:wait-until-fd-usable fd (if read? :input :output)) t)
   #-(or sbcl) nil)
 
-;;; System.Posix.createPipe is implemented only on SBCL.
+;;; System.Posix.createPipe: elsewhere through src/base/host-posix.lisp
+;;; (prim.create-pipe).
 
 #+sbcl
 (lisp:eval-when (:compile-toplevel :load-toplevel :execute)
@@ -1652,12 +1720,13 @@
   #+sbcl (sb-posix:pipe)
   #-(or sbcl) (values nil nil))
 
-;;; Compare-and-swap for IORef cells.  The candidate non-SBCL hosts use a
-;;; one-thread approximation, so a store is sufficient there.
+;;; Compare-and-swap for IORef cells.  On other hosts than these it is a
+;;; store, which only a program with one thread can rely on.
 
 (define-mumble-function mumble::host-compare-and-swap-ref (ref old new)
   #+sbcl (sb-ext:compare-and-swap (svref ref 0) old new)
-  #-(or sbcl) (progn (setf (svref ref 0) new) old))
+  #+ecl (mp:compare-and-swap (svref ref 0) old new)
+  #-(or sbcl ecl) (progn (setf (svref ref 0) new) old))
 
 ;;; FILENAME with $VARIABLE expanded, as an absolute name.  When its
 ;;; directory exists, symbolic links and ".." in the directory are

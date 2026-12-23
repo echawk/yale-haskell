@@ -50,6 +50,15 @@
 					 (lisp:funcall
 					  (lisp:find-symbol "PRINT-BACKTRACE" "SB-DEBUG")
 					  ':count 60 ':stream (debug-stream)))))))
+				 ;; ECL grows its other stacks when the
+				 ;; condition's restart is taken, but not the
+				 ;; C stack, whose size the system fixes
+				 #+ecl
+				 (ext:stack-overflow
+				  (lambda (c)
+				    (when (not (eq? (ext:stack-overflow-type c)
+						    'ext:c-stack))
+				      (lisp:continue c))))
 				 ;; YALE_HASKELL_DEBUG=1: a Lisp backtrace for
 				 ;; an internal error
 				 (lisp:error
@@ -82,9 +91,12 @@
 	     (flush-standard-output)
 	     (lisp:format lisp:*error-output* "~&yale-haskell: stack overflow~%")
 	     2)
-	   ;; (only SBCL's: ECL's stack overflow is a storage condition it
-	   ;; recovers from by growing the stack)
-	   #+sbcl
+	   #+ecl
+	   (ext:stack-overflow ()
+	     (flush-standard-output)
+	     (lisp:format lisp:*error-output* "~&yale-haskell: stack overflow~%")
+	     2)
+	   #+(or sbcl ecl)
 	   (lisp:storage-condition ()
 	     (flush-standard-output)
 	     (lisp:format lisp:*error-output* "~&yale-haskell: out of memory~%")
@@ -101,6 +113,12 @@
 		 (begin
 		   (lisp:format lisp:*error-output* "~&yale-haskell: ~a~%" (describe-condition c))
 		   1)))
+	   ;; (not an error: ECL would start its debugger)
+	   #+ecl
+	   (ext:segmentation-violation ()
+	     (flush-standard-output)
+	     (lisp:format lisp:*error-output* "~&yale-haskell: memory fault~%")
+	     1)
 	   (lisp:error (c)
 	     (flush-standard-output)
 	     (if *program-running?*

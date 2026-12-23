@@ -18,6 +18,29 @@
 (lisp:eval-when (:compile-toplevel :load-toplevel :execute)
   (lisp:require :sb-posix))
 
+;;; POSIX calls.  (posix rename from to) is a call of sb-posix's function
+;;; on SBCL.  Elsewhere src/base/host-posix.lisp defines the same functions
+;;; over CFFI, after this file is loaded, and sets *host-posix?*; without
+;;; CFFI a primitive does what portable Common Lisp can:
+;;; (if-posix with-the-calls without).
+
+(define *host-posix?* #+sbcl '#t #-sbcl '#f)
+
+(define-syntax (if-posix with without)
+  #+sbcl (begin (lisp:identity without) with)
+  #-sbcl `(if *host-posix?* ,with ,without))
+
+(define-syntax (posix name . args)
+  #+sbcl `(,(lisp:intern (lisp:symbol-name name) "SB-POSIX") ,@args)
+  #-sbcl `(lisp:funcall (lisp:find-symbol ,(lisp:symbol-name name) "SB-POSIX") ,@args))
+
+;;; A failed call, on Lisps without sb-posix.
+#-sbcl
+(lisp:define-condition host-syscall-error (lisp:error)
+  ((errno :initarg :errno :reader host-syscall-error-errno))
+  (:report (lisp:lambda (c stream)
+	     (lisp:write-string (posix strerror (host-syscall-error-errno c)) stream))))
+
 
 ;;; Error kinds.  The numbers are what primIOErrorKind returns; keep
 ;;; them in sync with lib/haskell98/IO.hs.
@@ -114,6 +137,9 @@
        #+sbcl
        (sb-posix:syscall-error (,c)
 	 (raise-errno-error (sb-posix:syscall-errno ,c) ,location ,filename))
+       #-sbcl
+       (host-syscall-error (,c)
+	 (raise-errno-error (host-syscall-error-errno ,c) ,location ,filename))
        (lisp:end-of-file (,c)
 	 (declare (ignore ,c))
 	 (raise-io-error 'eof ,location "" ,filename))
@@ -132,8 +158,15 @@
 ;;; YALE_HASKELL_DEBUG=1: a Lisp backtrace for an internal error that an
 ;;; IO primitive turns into an IOError (an error while it forces a lazy
 ;;; string, say), as command-interface/batch.mumble prints for others.
+;;; On ECL, whose external formats have no replacement character, a byte
+;;; that is not UTF-8 is read as U+FFFD here.
 (define-syntax (with-debug-backtrace . body)
-  `(lisp:handler-bind ((lisp:error
+  `(lisp:handler-bind (#+ecl
+		       (ext:stream-decoding-error
+			(lambda (c)
+			  (declare (ignore c))
+			  (lisp:use-value (lisp:code-char #xFFFD))))
+		       (lisp:error
 			(lambda (c)
 			  (when (and (not (lisp:typep c 'haskell-io-error))
 				     (env-flag? "YALE_HASKELL_DEBUG"))
@@ -166,9 +199,22 @@
 	((eqv? errno sb-posix:exdev) 'illegal-operation)
 	(else 'other)))
 
-#+sbcl
+;;; (the same numbers on every Unix but EDQUOT)
+#-sbcl
+(define (errno-kind errno)
+  (case errno
+    ((2 20) 'does-not-exist)			; ENOENT, ENOTDIR
+    ((17) 'already-exists)			; EEXIST
+    ((16) 'already-in-use)			; EBUSY
+    ((13 1 30) 'permission)			; EACCES, EPERM, EROFS
+    ((28 24 23 #+linux 122 #-linux 69) 'full)	; ENOSPC, EMFILE, ENFILE, EDQUOT
+    ((21 22 18) 'illegal-operation)		; EISDIR, EINVAL, EXDEV
+    (else 'other)))
+
 (define (raise-errno-error errno location filename)
-  (raise-io-error (errno-kind errno) location (sb-int:strerror errno)
+  (raise-io-error (errno-kind errno) location
+		  #+sbcl (sb-int:strerror errno)
+		  #-sbcl (posix strerror errno)
 		  filename))
 
 

@@ -993,11 +993,13 @@
 	(let ((phase-start-time (get-run-time))
 	      (icode  (create-dump-code c mods (ucache-load-prelude? c))))
 	  (if (dynamic *compile-interface*)
-	      (write-compiled-code-file
-	        (ucache-cifile c)
-		icode
-		(generated-code-quality (dynamic *interface-code-quality*))
-		(dynamic *interface-chunk-size*))
+	      (call-compiling-data
+	       (lambda ()
+		 (write-compiled-code-file
+		  (ucache-cifile c)
+		  icode
+		  (generated-code-quality (dynamic *interface-code-quality*))
+		  (dynamic *interface-chunk-size*))))
 	      (write-interpreted-code-file (ucache-sifile c) icode '#f))
 	  (when (memq 'phase-time *printers*)
 	    (let* ((current-time (get-run-time))
@@ -1057,12 +1059,25 @@
 ;;; SBCL evaluates a large program form by form much more slowly than it
 ;;; compiles the same forms as a file: MicroCabal takes 100 seconds one
 ;;; way and 7 the other.  So there the code goes through a temporary
-;;; file, which is deleted after loading.
+;;; file, which is deleted after loading.  On ECL too, but for what is
+;;; typed at the prompt, which would wait for the C compiler: its evaluator
+;;; makes bytecodes, where a tail call takes stack (a loop of a million turns
+;;; is a stack overflow) and a big case is refused ("Too large jump").
 
 (define *code-file-count* 0)
 
 (define (load-code-in-core code compile? quality chunk-size)
+  #+sbcl (declare (ignore compile?))
   #+sbcl
+  (load-code-through-file code quality chunk-size)
+  #-sbcl
+  (if #+ecl (or compile? *haskell-batch-mode* (> (form-size code) 1000))
+      #-ecl '#f
+      (load-code-through-file code quality chunk-size)
+      (dynamic-let ((*code-quality* quality))
+	(call-with-ieee-floats (lambda () (eval code compile?))))))
+
+(define (load-code-through-file code quality chunk-size)
   (let* ((dir   (lisp:merge-pathnames
 		 (lisp:format lisp:nil "yale-haskell-~A-code~A/"
 			      (host-pid) (incf *code-file-count*))
@@ -1077,10 +1092,7 @@
 	   (write-compiled-code-file file code quality chunk-size)
 	   (load-with-ieee-floats file))
       (lisp:funcall (lisp:find-symbol "DELETE-DIRECTORY-TREE" "UIOP")
-		    dir ':validate '#t ':if-does-not-exist ':ignore)))
-  #-sbcl
-  (dynamic-let ((*code-quality* quality))
-    (eval code compile?)))
+		    dir ':validate '#t ':if-does-not-exist ':ignore))))
 
 ;;;=====================================================================
 ;;; Cache manager

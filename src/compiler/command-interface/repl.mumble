@@ -33,6 +33,8 @@
   (initialize-haskell-system)
   (setup-unit-cache-for 'library)
   (load-init-files)
+  ;; (not where it was when the compiler was loaded: start.lisp)
+  (setf *error-output-port* (current-output-port))
   (setf *emacs-mode* '#f)
   (setf *repl-quit?* '#f)
   (repl-say "Yale Haskell ~A~A (~A, ~(~A~) back end)   :? for help~%"
@@ -655,7 +657,7 @@
 		      :output lisp:*standard-output* :error lisp:*error-output*
 		      :input lisp:t)
   #-sbcl
-  (repl-say "~&:! is not supported on this Lisp.~%"))
+  (prim.system command))
 
 (define (repl-set words on?)
   (cond ((null? words)

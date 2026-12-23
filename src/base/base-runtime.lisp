@@ -26,7 +26,8 @@
 ;;; until the descriptor is ready (network's non-blocking sockets); other
 ;;; threads run meanwhile (src/base/concurrent-runtime.lisp).
 (cl:defun prim.wait-fd (fd read?)
-  (cl:unless (host-wait-fd fd read?)
+  (cl:unless (cl:or (host-wait-fd fd read?)
+		    #+(and yale-cffi (not sbcl)) (sb-posix:wait-fd fd read?))
     (unsupported-operation "threadWaitRead"))
   cl:nil)
 
@@ -291,21 +292,30 @@
 				 (cl:princ-to-string c)
 				 (cl:first command) cl:nil))))))
 
+;;; ECL makes one two-way stream of a process's stdin and stdout, which
+;;; closing its input would close.
+(cl:defun process-stream (s output?)
+  (cl:if (cl:typep s 'cl:two-way-stream)
+	 (cl:if output?
+		(cl:two-way-stream-output-stream s)
+		(cl:two-way-stream-input-stream s))
+	 s))
+
 ;;; The process's end of a pipe as a handle: 0 its stdin (we write), 1
 ;;; its stdout, 2 its stderr (we read).
 (cl:defun prim.process-handle (p which)
   (cl:let ((name (cl:format cl:nil "<process ~A>"
 			    (cl:case which (0 "stdin") (1 "stdout") (cl:t "stderr")))))
     (cl:case which
-      (0 (make-haskell-handle (uiop:process-info-input p) name cl:nil cl:t cl:nil))
-      (1 (make-haskell-handle (uiop:process-info-output p) name cl:t cl:nil cl:nil))
+      (0 (make-haskell-handle (process-stream (uiop:process-info-input p) cl:t) name cl:nil cl:t cl:nil))
+      (1 (make-haskell-handle (process-stream (uiop:process-info-output p) cl:nil) name cl:t cl:nil cl:nil))
       (cl:t (make-haskell-handle (uiop:process-info-error-output p) name
 				 cl:t cl:nil cl:nil)))))
 
 ;;; The exit code; a process killed by signal N is -N, as in the process
 ;;; package (uiop gives 128+N and N).
 (cl:defun prim.wait-process (p)
-  (cl:let ((in (uiop:process-info-input p)))
+  (cl:let ((in (process-stream (uiop:process-info-input p) cl:t)))
     (cl:when (cl:and in (cl:open-stream-p in))
       (cl:finish-output in)))
   (cl:multiple-value-bind (code signal) (uiop:wait-process p)
@@ -319,7 +329,9 @@
 
 ;;; createPipe: the read and write ends' descriptors, as r + w * 2^32
 (cl:defun prim.create-pipe ()
-  (cl:multiple-value-bind (r w) (host-create-pipe)
+  (cl:multiple-value-bind (r w)
+      #+(or sbcl (not yale-cffi)) (host-create-pipe)
+      #-(or sbcl (not yale-cffi)) (sb-posix:pipe)
     (cl:if (cl:and (cl:integerp r) (cl:integerp w))
            (cl:+ r (cl:ash w 32))
            (unsupported-operation "createPipe"))))
@@ -562,14 +574,23 @@
 (cl:defun knob-utf8-encode (s)
   #+sbcl (cl:map 'cl:string (cl:function cl:code-char)
 		 (sb-ext:string-to-octets s :external-format :utf-8))
-  #-sbcl s)
+  ;; (Babel is CFFI's)
+  #+(and yale-cffi (not sbcl)) (cl:map 'cl:string (cl:function cl:code-char)
+				       (babel:string-to-octets s :encoding :utf-8))
+  #-(or sbcl yale-cffi) s)
 
 (cl:defun knob-utf8-decode (s)
   #+sbcl (sb-ext:octets-to-string
 	  (cl:map '(cl:vector (cl:unsigned-byte 8))
 		  (cl:lambda (c) (cl:logand (cl:char-code c) 255)) s)
 	  :external-format '(:utf-8 :replacement #\?))
-  #-sbcl s)
+  #+(and yale-cffi (not sbcl))
+  (cl:substitute #\? (cl:code-char #xFFFD)
+		 (babel:octets-to-string
+		  (cl:map '(cl:vector (cl:unsigned-byte 8))
+			  (cl:lambda (c) (cl:logand (cl:char-code c) 255)) s)
+		  :encoding :utf-8 :errorp cl:nil))
+  #-(or sbcl yale-cffi) s)
 
 (cl:defun prim.knob-new (s) (make-knob :data s))
 

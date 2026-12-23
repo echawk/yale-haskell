@@ -12,7 +12,7 @@ showCode ExitSuccess     = "ExitSuccess"
 showCode (ExitFailure n) = "ExitFailure " ++ show n
 
 helper :: String
-helper = "bin/yale-haskell --haskell98 tests/haskell98/system/ExitHelper.hs"
+helper = "\"${YALE_HASKELL_EXE:-bin/yale-haskell}\" tests/haskell98/system/ExitHelper.hs"
 
 main :: IO ()
 main =

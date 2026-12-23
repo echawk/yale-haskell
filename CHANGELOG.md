@@ -125,6 +125,12 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   Yale backend; newtypes cross the FFI as their fields.  MicroCabal's
   Yale backend as proposed upstream (echawk/MicroCabal, branch
   yale-backend); `mcabal` passes `--yale`.
+- **ECL:** exceptions, threads, MVars, STM and GHC.Exts's primitive
+  operations work there (their runtime was loaded on SBCL only), and so do
+  files, directories, processes, pipes and signals (over CFFI, where they
+  were SBCL's sb-posix).  Int arithmetic wraps.  A first compile takes much
+  less time and memory.  doc/plans/PORTABILITY.md has the count of tests and
+  what still depends on SBCL.
 - **Haskell in Lisp:** `#@hs{ ... }#` blocks in Lisp files, with Lisp
   splices and values converted by type, and the ASDF system
   `yale-haskell/runtime` (doc/EMBEDDING.md, `make embed-test`).

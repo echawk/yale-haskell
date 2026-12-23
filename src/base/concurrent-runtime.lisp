@@ -33,7 +33,43 @@
 
 (cl:defmacro without-host-interrupts (cl:&body body)
   #+sbcl `(sb-sys:without-interrupts ,@body)
-  #-sbcl `(cl:progn ,@body))
+  #+ecl `(mp:without-interrupts ,@body)
+  #-(or sbcl ecl) `(cl:progn ,@body))
+
+;;; Locks and waiting.  On ECL a thread waits by looking again, at once
+;;; the first times and then every millisecond: its condition variables
+;;; (21.2.1) lost wakeups to interrupted threads.  An interruption is put
+;;; off there while the runtime holds a lock, which the interruption's own
+;;; function may want.
+
+(cl:defmacro with-host-lock ((lock) cl:&body body)
+  #+ecl `(mp:without-interrupts (bt2:with-lock-held (,lock) ,@body))
+  #-ecl `(bt2:with-lock-held (,lock) ,@body))
+
+(cl:defmacro host-broadcast (cv)
+  #+ecl (cl:progn cv cl:nil)
+  #-ecl `(bt2:condition-broadcast ,cv))
+
+;;; With LOCK held: until CV is signalled, or SECONDS have passed, or
+;;; for no reason (the caller looks again).  TURN counts the caller's waits.
+(cl:defmacro host-wait (cv lock turn cl:&optional seconds)
+  #+ecl
+  `(cl:progn
+     ,cv
+     (bt2:release-lock ,lock)
+     (cl:unwind-protect
+	  (cl:let ((seconds ,seconds)
+		   (ext:*interrupts-enabled* cl:t))
+	    (cl:cond (seconds (cl:sleep (cl:min seconds 1/1000)))
+		     ((cl:< ,turn 100) (bt2:thread-yield))
+		     (cl:t (cl:sleep 1/1000))))
+       (bt2:acquire-lock ,lock)))
+  #-ecl
+  (cl:progn
+    turn
+    (cl:if seconds
+	   `(bt2:condition-wait ,cv ,lock :timeout ,seconds)
+	   `(bt2:condition-wait ,cv ,lock))))
 
 ;;; A Haskell thread: its number (ThreadId), host thread, exceptions
 ;;; thrown to it and not yet raised, masking state (0 unmasked, 1 masked
@@ -65,7 +101,7 @@
 
 (cl:defmacro with-conc-lock (cl:&body body)
   `(without-host-interrupts
-     (bt2:with-lock-held (**conc-lock**) ,@body)))
+     (with-host-lock (**conc-lock**) ,@body)))
 
 ;;; The thread's own record: bound in each forked thread; the main thread
 ;;; (and any other host thread) has the main record.
@@ -100,7 +136,7 @@
                    (cl:or (cl:eql (hthread-mask h) 0)
                           (cl:and waiting (cl:eql (hthread-mask h) 1))))
     ;; (the thread that threw it waits for this)
-    (bt2:condition-broadcast **conc-cv**)
+    (host-broadcast **conc-cv**)
     (cl:setf (hthread-mask h) (cl:max 1 (hthread-mask h)))
     (cl:pop (hthread-pending h))))
 
@@ -122,7 +158,7 @@
 
 (cl:defun raise-pending-1 ()
   (without-host-interrupts
-    (cl:let ((c (bt2:with-lock-held (**conc-lock**)
+    (cl:let ((c (with-host-lock (**conc-lock**)
                   (take-pending (current-hthread) cl:nil))))
       (cl:when c (cl:error c)))))
 
@@ -134,17 +170,17 @@
     (cl:if (cl:eql id (hthread-id self))
            (cl:error c)
            (cl:let ((target (without-host-interrupts
-                              (bt2:with-lock-held (**conc-lock**)
+                              (with-host-lock (**conc-lock**)
                                 (cl:let ((h (cl:gethash id **threads**)))
                                   (cl:when (cl:and h (cl:not (hthread-done h)))
                                     (cl:setf (hthread-pending h)
                                              (cl:append (hthread-pending h) (cl:list c)))
-                                    (bt2:condition-broadcast **conc-cv**)
+                                    (host-broadcast **conc-cv**)
                                     h))))))
              (cl:when target
                ;; (a thread waiting on STM is woken to find it too)
-               (bt2:with-lock-held (**stm-lock**)
-                 (bt2:condition-broadcast **stm-cv**))
+               (with-host-lock (**stm-lock**)
+                 (host-broadcast **stm-cv**))
                (cl:ignore-errors
                 (bt2:interrupt-thread (hthread-thread target) #'raise-pending))
                (raise-wait-stop
@@ -170,14 +206,14 @@
 
 (cl:defun thread-finished (h)
   (without-host-interrupts
-    (bt2:with-lock-held (**conc-lock**)
+    (with-host-lock (**conc-lock**)
       (cl:setf (hthread-done h) cl:t)
       (cl:remhash (hthread-id h) **threads**)
       (cl:decf **live-threads**)
       ;; the threads still waiting may now all be deadlocked
-      (bt2:condition-broadcast **conc-cv**)))
-  (bt2:with-lock-held (**stm-lock**)
-    (bt2:condition-broadcast **stm-cv**)))
+      (host-broadcast **conc-cv**)))
+  (with-host-lock (**stm-lock**)
+    (host-broadcast **stm-cv**)))
 
 ;;; primForkThread :: IO () -> IO Int
 ;;; The action reports its own exceptions (Control.Concurrent's forkIO);
@@ -189,7 +225,7 @@
             (err cl:*error-output*) (term cl:*terminal-io*)
             (pkg cl:*package*) (rt cl:*readtable*)
             (h (without-host-interrupts
-                 (bt2:with-lock-held (**conc-lock**)
+                 (with-host-lock (**conc-lock**)
                    (cl:let ((h (make-hthread (cl:incf **next-thread-id**) cl:nil)))
                      (cl:setf (cl:gethash (hthread-id h) **threads**) h)
                      (cl:incf **live-threads**)
@@ -242,8 +278,8 @@
                           (cl:when (cl:<= left 0) (cl:return cl:nil))
                           (cl:setf (hthread-blocked self) 2)
                           (cl:let ((*in-runtime-wait* cl:t))
-                            (bt2:condition-wait **conc-cv** **conc-lock**
-                                                :timeout (cl:/ left cl:internal-time-units-per-second))))))))
+                            (host-wait **conc-cv** **conc-lock** 0
+                                       (cl:/ left cl:internal-time-units-per-second))))))))
       (cl:setf (hthread-blocked self) 0)
       (cl:if stop (cl:error stop) (raise-pending-if-any))))
   0)
@@ -253,7 +289,7 @@
 
 ;;; primThreadFinished :: Int -> IO Bool
 (cl:defun prim.thread-finished (id)
-  (bt2:with-lock-held (**conc-lock**)
+  (with-host-lock (**conc-lock**)
     (cl:let ((h (cl:gethash id **threads**)))
       (cl:or (cl:null h) (hthread-done h)))))
 
@@ -310,12 +346,12 @@
     (cl:macrolet ((under-conc (cl:&body body)
                     `(cl:if conc?
                             (cl:progn ,@body)
-                            (bt2:with-lock-held (**conc-lock**) ,@body))))
+                            (with-host-lock (**conc-lock**) ,@body))))
       (under-conc (cl:incf **waiting-threads**)
                   (cl:setf (hthread-waiting self) ready
                            (hthread-blocked self) why))
       (cl:unwind-protect
-           (cl:loop
+           (cl:loop for turn from 0 do
              (cl:when (cl:funcall ready) (cl:return cl:nil))
              (cl:let ((stop (under-conc
                              (cl:or (take-pending self cl:t)
@@ -324,7 +360,7 @@
                                             :deadlock)))))
                (cl:when stop (cl:return stop)))
              (cl:let ((*in-runtime-wait* cl:t))
-               (bt2:condition-wait cv lock)))
+               (host-wait cv lock turn)))
         (under-conc (cl:decf **waiting-threads**)
                     (cl:setf (hthread-waiting self) cl:nil
                              (hthread-blocked self) 0))))))
@@ -359,7 +395,7 @@
                            (cl:progn
                              (cl:setf x (cl:svref v 0)
                                       (cl:svref v 0) *empty-mvar*)
-                             (bt2:condition-broadcast **conc-cv**)
+                             (host-broadcast **conc-cv**)
                              cl:nil)))))
     (raise-wait-stop stop blocked)
     x))
@@ -378,7 +414,7 @@
      (cl:or (wait-for **conc-lock** **conc-cv** (cl:lambda () (cl:not (mvar-full? v))))
             (cl:progn
               (cl:setf (cl:svref v 0) x)
-              (bt2:condition-broadcast **conc-cv**)
+              (host-broadcast **conc-cv**)
               cl:nil)))
    blocked)
   0)
@@ -389,14 +425,14 @@
     (cl:let ((x (cl:svref v 0)))
       (cl:unless (cl:eq x *empty-mvar*)
         (cl:setf (cl:svref v 0) *empty-mvar*)
-        (bt2:condition-broadcast **conc-cv**))
+        (host-broadcast **conc-cv**))
       x)))
 
 (cl:defun mvar-try-put (v x)
   (with-conc-lock
     (cl:unless (mvar-full? v)
       (cl:setf (cl:svref v 0) x)
-      (bt2:condition-broadcast **conc-cv**)
+      (host-broadcast **conc-cv**)
       cl:t)))
 
 (cl:defun prim.new-mvar () (cl:vector *empty-mvar*))
@@ -431,7 +467,7 @@
   (without-host-interrupts
     (cl:when wrote
       (cl:incf **stm-commits**)
-      (bt2:condition-broadcast **stm-cv**))
+      (host-broadcast **stm-cv**))
     (bt2:release-lock **stm-lock**))
   0)
 
