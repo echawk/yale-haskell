@@ -28,7 +28,7 @@ typeRep = r
 typeOf :: Typeable a => a -> TypeRep a
 typeOf _ = typeRep
 
-data SomeTypeRep = forall a . SomeTypeRep (TypeRep a)
+data SomeTypeRep = forall a . SomeTypeRep !(TypeRep a)
 
 instance Eq SomeTypeRep where
   SomeTypeRep (TypeRep a) == SomeTypeRep (TypeRep b) = a == b

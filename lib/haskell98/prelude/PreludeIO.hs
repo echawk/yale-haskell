@@ -82,7 +82,7 @@ instance Monad IO where
 -- IOErrors.  The Lisp side is src/runtime/io-errors.mumble: every H98
 -- library primitive raises these conditions.
 
-data IOError = IOError IOErrorObj
+data IOError = IOError !IOErrorObj
 
 instance Eq IOError where
   IOError a == IOError b  =  primIOErrorMessage a == primIOErrorMessage b

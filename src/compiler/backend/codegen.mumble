@@ -41,9 +41,9 @@
 
 ;;; In safe mode ($YALE_HASKELL_SAFETY) the code checks that a value it
 ;;; takes apart is no thunk, which Lisp's type checks do not tell from a
-;;; cons cell (runtime-utils.mumble's whnf).  Only there: the one
-;;; constructor of a type, with one field, is represented by that field,
-;;; so an evaluated value of such a type may well be a thunk.
+;;; cons cell (runtime-utils.mumble's whnf).  Only there: the value of a
+;;; type whose constructor is its field (field-is-value?) may well be a
+;;; thunk.
 
 (predefine (safety-level))	; in csys/compiler-driver.mumble
 
@@ -397,13 +397,33 @@
 		      '((1 . apply-1) (2 . apply-2) (3 . apply-3) (4 . apply-4)))))
     `(,(if entry (cdr entry) 'apply-n) ,fncode ,@argcode)))
 
+;;; Is a value made by CON its one field?  When CON is its type's only
+;;; constructor and the field is strict, the evaluated field serves.  A
+;;; lazy field needs a cell: B undefined is a value, undefined :: B a is
+;;; not (YHS-3.8).  Two types of the Prelude are an unevaluated field all
+;;; the same, and are matched only where that makes no difference:
+;;; IOResult, an action's result (the runtime's Lisp code returns the
+;;; result itself), and PreludeArray's Box, an array's element (an array
+;;; and a mutable array share their vector, base-runtime.lisp).
+
+(define (field-is-value? con)
+  (let ((alg (con-alg con)))
+    (and (algdata-tuple? alg)
+	 (eqv? (con-arity con) 1)
+	 (or (car (con-slot-strict? con))
+	     (eq? alg (core-symbol "IOResult"))
+	     (and (eq? (def-name alg) '|Box|)
+		  (eq? (def-module alg) '|PreludeArray|))))))
+
 (define (codegen-constructor-app-aux con argcode)
   (let ((alg  (con-alg con)))
     (cond ((eq? con (core-symbol ":"))
 	   `(cons ,@argcode))
 	  ((algdata-implemented-by-lisp? alg)
 	   (apply-maybe-lambda (cadr (con-lisp-fns con)) argcode))
-	  ((algdata-tuple? alg)
+	  ((field-is-value? con)
+	   (car argcode))
+	  ((and (algdata-tuple? alg) (not (eqv? (con-arity con) 1)))
 	   `(make-tuple ,@argcode))
 	  (else
 	   `(make-tagged-data ,(con-tag con) ,@argcode)))))
@@ -607,9 +627,10 @@
 	  ((algdata-implemented-by-lisp? alg)
 	   (apply-maybe-lambda (list-ref (cddr (con-lisp-fns con)) index)
 			       (list (codegen-whnf exp))))
-	  (tuple?
-	   `(tuple-select ,arity ,index
-			  ,(if (eqv? arity 1) exp (codegen-whnf exp))))
+	  ((field-is-value? con)
+	   exp)
+	  ((and tuple? (not (eqv? arity 1)))
+	   `(tuple-select ,arity ,index ,(codegen-whnf exp)))
 	  (else
 	   `(tagged-data-select ,arity ,index ,(codegen-whnf exp)))
 	  )))

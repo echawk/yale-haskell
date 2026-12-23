@@ -28,7 +28,7 @@ import PreludeIO (IOError(..), catch)
 
 -- The kinds of IOError: the numbers are those of *io-error-kinds* in
 -- src/runtime/io-errors.mumble.
-data IOErrorType = IOErrorType Int
+data IOErrorType = IOErrorType !Int
 
 instance Eq IOErrorType where
   IOErrorType a == IOErrorType b = a == b

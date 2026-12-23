@@ -280,6 +280,9 @@ def run_test(dirname, t, seconds, verbose):
     dt = time.time() - t0
     out = open(os.path.join(work, 'yale.stdout'), errors='replace', newline='').read()
     err = open(os.path.join(work, 'yale.stderr'), errors='replace', newline='').read()
+    # GHC's driver runs a test beside its source, so that places in the
+    # output (a call stack's) are T1.hs:3:4
+    out = out.replace(path + '/', '')
     expected = ''
     for suffix in ('.stdout-' + PLATFORM, '.stdout-ws-64-' + OS, '.stdout-' + OS,
                    '.stdout-ws-64', '.stdout'):

@@ -42,10 +42,15 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   program's name, and shows the line of the source when the file can be
   read.  **Changed text:** `head{PreludeList}: head []` is now
   `Prelude.head: empty list`, and the like.
-- **GHC's testsuite:** 716 of the 1,054 programs that
+- **GHC's testsuite:** 718 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**
+  - A type with one constructor and one lazy field (`data B a = B a`) was
+    represented by its field, so that `B undefined` was itself undefined:
+    `evaluate`, `seq`, `$!`, `!` patterns and strict fields evaluated the
+    field.  It now has a cell of its own; strict and unlifted (`Int#`)
+    fields, and newtypes, need none.
   - A constructor matched where it is built evaluates its strict fields
     (`case U undefined 1 of U _ y -> y`, U's first field strict).
   - A method whose own context constrains a multi-parameter class's
