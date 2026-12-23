@@ -65,7 +65,20 @@
 	       (args (list left (parse-btype)))))
 	(else (parse-type-operators-2 left))))
 
+;;; a `m` b, m a type variable: m a b
+(define (type-variable-operator-here?)
+  (and (haskell98?) (eq-token? '\`) (eq? (peek-1-type) 'varid)))
+
 (define (parse-type-operators-2 left)
+  (if (type-variable-operator-here?)
+      (begin
+	(advance-token)
+	(let ((var (tyvar->ast)))
+	  (require-token \` (signal-missing-token "`\``" "infix type variable"))
+	  (parse-type-operators (**tyapp var (list left (parse-btype))))))
+      (parse-type-operators-3 left)))
+
+(define (parse-type-operators-3 left)
   (if (type-operator-here?)
       ;; the operands and operators, associated by the operators'
       ;; fixities once they are known (a %type-op-chain, symbol-table's

@@ -510,6 +510,9 @@
 		    (lisp:remove "NoMonoLocalBinds" (dynamic *language-extensions*)
 				 :test (function string=?))))
 	    (add-language-extensions (language-standard-extensions name))
+	    ;; (its old name)
+	    (when (string=? name "DoRec")
+	      (add-language-extensions '("RecursiveDo")))
 	    (push name (dynamic *language-extensions*)))))))
 
 ;;; E for NoE (but not for NondecreasingIndentation).

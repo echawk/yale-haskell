@@ -50,7 +50,10 @@
 			 (and (eq? type 'varid)
 			      (pair? args)
 			      (member (car args) '("rec" "mdo"))
-			      (language-extension? "RecursiveDo")))))
+			      (or (language-extension? "RecursiveDo")
+				  ;; (Arrows: a command do's rec)
+				  (and (language-extension? "Arrows")
+				       (equal? (car args) "rec")))))))
 
 (define (emit-token/string type string-as-list)
   (emit-token type (list->string string-as-list)))
