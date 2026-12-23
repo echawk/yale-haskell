@@ -70,8 +70,21 @@
 ;;; interface uses CFFI, both installed with ocicl.
 
 (lisp:require :asdf)
+;;; The libraries' compiled files are kept with the build's (image.lisp does
+;;; so on SBCL), not in the home directory of whoever builds: another user's
+;;; run would otherwise compile them again, at every start when it cannot
+;;; write there.
+(asdf:initialize-output-translations
+ (lisp:let ((root (lisp:truename "./")))
+   `(:output-translations :ignore-inherited-configuration
+     ((,root :**/ :*.*.*)
+      (,root ,(lisp:concatenate 'lisp:string
+		"build/" mumble-implementation::*lisp-implementation-name*
+		"/asdf-cache")
+	     :**/ :*.*.*)))))
 (asdf:initialize-source-registry
- `(:source-registry (:tree ,(lisp:merge-pathnames "ocicl/" (lisp:truename "./")))
+ `(:source-registry (:directory ,(lisp:truename "./"))
+		    (:tree ,(lisp:merge-pathnames "ocicl/" (lisp:truename "./")))
 		    :inherit-configuration))
 
 (define (load-asdf-system name)
@@ -79,10 +92,8 @@
 				(lisp:*readtable* (lisp:copy-readtable lisp:nil)))
 		       (asdf:load-system name))
     (lisp:error (c)
-      (lisp:format lisp:*error-output*
-		   "~&Cannot load ~(~a~) (~a).~%Run `ocicl install' in the source directory.~%"
-		   name c)
-      (exit 1))))
+      (lisp:error "Cannot load ~(~a~) (~a).~%Run `ocicl install' in the source directory."
+		  name c))))
 
 ;;; with-user-abort, which clingon uses, does not know ABCL.
 #+abcl
@@ -104,6 +115,7 @@
 	      (lisp:funcall (lisp:intern "FOREIGN-SYMBOL-POINTER" "CFFI") "getenv")))
   (lisp:pushnew ':yale-cffi lisp:*features*)
   (load-plain-cl-file "src/ffi/ffi-runtime.lisp")
+  (load-plain-cl-file "src/base/host-posix.lisp")
   ;; errno values (tools/gen/gen-errno.sh), when generated for this system
   (let ((errnos (lisp:format lisp:nil "src/ffi/errno-~(~a~).lisp"
 			     (lisp:software-type))))
@@ -112,6 +124,15 @@
 (load-plain-cl-file "src/base/base-runtime.lisp")
 (load-plain-cl-file "src/base/text-runtime.lisp")
 (load-plain-cl-file "src/base/posix-runtime.lisp")
+;;; Threads, parallel evaluation and GHC's primops, over CFFI's memory and
+;;; Bordeaux Threads (src/base/host-runtime.lisp).
+(load-asdf-system :bordeaux-threads)
+(load-asdf-system :lparallel)
+(load-asdf-system :trivial-garbage)
+(load-plain-cl-file "src/base/host-runtime.lisp")
+(load-plain-cl-file "src/base/parallel-runtime.lisp")
+(load-plain-cl-file "src/base/primops-runtime.lisp")
+(load-plain-cl-file "src/base/concurrent-runtime.lisp")
 (load-plain-cl-file "src/cli/cli.lisp")
 
 (define (haskell-toplevel)

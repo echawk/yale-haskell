@@ -1,19 +1,20 @@
 ;;; posix-runtime.lisp -- primitives for the System.Posix subset
 ;;; (lib/haskell98/PosixPrims.hi, System/Posix*.hs): file status, modes and
 ;;; times, links, file descriptors, signals.  Plain CL in the MUMBLE-USER
-;;; package, over SBCL's sb-posix (on another Lisp each raises an IOError),
-;;; loaded into the image like base-runtime.lisp.  Platform constants
-;;; (open flags, S_IF* bits, signal numbers) come from sb-posix, not from
-;;; the Haskell side.
+;;; package, over SBCL's sb-posix or, on another Lisp, host-posix.lisp's
+;;; package of the same name (over CFFI; without CFFI each raises an
+;;; IOError), loaded into the image like base-runtime.lisp.  Platform
+;;; constants (open flags, S_IF* bits, signal numbers) come from there, not
+;;; from the Haskell side.
 
 (cl:in-package "MUMBLE-USER")
 
 #+sbcl (cl:require :sb-posix)
 
-;;; Elsewhere a stand-in SB-POSIX package exporting the names used here,
-;;; so that this file reads (ECL failed on it since 59a1ecb); the bodies
-;;; that call them are never run there.
-#-sbcl
+;;; (:yale-cffi: CFFI works here, as it always does on SBCL.)
+;;; Without CFFI: an SB-POSIX package with the names used here, so that
+;;; this file reads; the bodies that call them are never run there.
+#-yale-cffi
 (cl:eval-when (:compile-toplevel :load-toplevel :execute)
   (cl:unless (cl:find-package "SB-POSIX")
     (cl:make-package "SB-POSIX" :use '()))
@@ -23,11 +24,11 @@
 	     "SB-POSIX"))
 
 (cl:defmacro with-posix-errors ((location cl:&optional path) cl:&body body)
-  #+sbcl
+  #+yale-cffi
   `(cl:handler-case (cl:progn ,@body)
      (sb-posix:syscall-error (c)
        (raise-errno-error (sb-posix:syscall-errno c) ,location ,path)))
-  #-sbcl
+  #-yale-cffi
   (cl:progn
     body
     `(raise-io-error 'other ,location "not supported on this Lisp" ,path)))
@@ -42,15 +43,15 @@
   (with-posix-errors ("getFdStatus")
     (sb-posix:fstat fd)))
 
-(cl:defun prim.stat-mode (st) #+sbcl (sb-posix:stat-mode st) #-sbcl 0)
-(cl:defun prim.stat-size (st) #+sbcl (sb-posix:stat-size st) #-sbcl 0)
-(cl:defun prim.stat-mtime (st) #+sbcl (sb-posix:stat-mtime st) #-sbcl 0)
-(cl:defun prim.stat-atime (st) #+sbcl (sb-posix:stat-atime st) #-sbcl 0)
+(cl:defun prim.stat-mode (st) #+yale-cffi (sb-posix:stat-mode st) #-yale-cffi 0)
+(cl:defun prim.stat-size (st) #+yale-cffi (sb-posix:stat-size st) #-yale-cffi 0)
+(cl:defun prim.stat-mtime (st) #+yale-cffi (sb-posix:stat-mtime st) #-yale-cffi 0)
+(cl:defun prim.stat-atime (st) #+yale-cffi (sb-posix:stat-atime st) #-yale-cffi 0)
 
 ;;; The other fields: 0 device, 1 inode, 2 link count, 3 owner, 4 group,
 ;;; 5 special device, 6 status change time.
 (cl:defun prim.stat-field (st i)
-  #+sbcl
+  #+yale-cffi
   (cl:case i
     (0 (sb-posix:stat-dev st))
     (1 (sb-posix:stat-ino st))
@@ -59,12 +60,12 @@
     (4 (sb-posix:stat-gid st))
     (5 (sb-posix:stat-rdev st))
     (cl:t (sb-posix:stat-ctime st)))
-  #-sbcl 0)
+  #-yale-cffi 0)
 
 ;;; The file type of a mode: 0 regular, 1 directory, 2 symbolic link,
 ;;; 3 named pipe, 4 other, 5 block device, 6 character device, 7 socket.
 (cl:defun prim.mode-file-type (mode)
-  #+sbcl
+  #+yale-cffi
   (cl:let ((ty (cl:logand mode sb-posix:s-ifmt)))
     (cl:cond ((cl:= ty sb-posix:s-ifreg) 0)
 	     ((cl:= ty sb-posix:s-ifdir) 1)
@@ -74,7 +75,7 @@
 	     ((cl:= ty sb-posix:s-ifchr) 6)
 	     ((cl:= ty sb-posix:s-ifsock) 7)
 	     (cl:t 4)))
-  #-sbcl 4)
+  #-yale-cffi 4)
 
 (cl:defun prim.posix-chmod (path mode)
   (with-posix-errors ("setFileMode" path) (sb-posix:chmod path mode)) 0)
@@ -116,7 +117,7 @@
 		  path mode dev)
 		 -1)
     (raise-errno-error (sb-alien:get-errno) "createDevice" path))
-  #-sbcl (raise-io-error 'other "createDevice" "not supported on this Lisp" path)
+  #-sbcl (with-posix-errors ("createDevice" path) (sb-posix:mknod path mode dev))
   0)
 
 ;;; chown, or lchown when not FOLLOW? (a symbolic link's own owner)
@@ -138,11 +139,11 @@
   (with-posix-errors ("setFdSize") (sb-posix:ftruncate fd size)) 0)
 
 (cl:defun prim.posix-umask (mask)
-  #+sbcl (sb-posix:umask mask) #-sbcl 0)
+  #+yale-cffi (sb-posix:umask mask) #-yale-cffi 0)
 
 ;;; access(2): whether the file allows the access asked for (R, W, X).
 (cl:defun prim.posix-access (path r? w? x?)
-  #+sbcl
+  #+yale-cffi
   (cl:handler-case
       (cl:progn
 	(sb-posix:access path (cl:logior (cl:if r? sb-posix:r-ok 0)
@@ -150,7 +151,7 @@
 					 (cl:if x? sb-posix:x-ok 0)))
 	cl:t)
     (sb-posix:syscall-error () cl:nil))
-  #-sbcl cl:nil)
+  #-yale-cffi cl:nil)
 
 ;;; pathconf(2) and fpathconf: the POSIX variables 0 LINK_MAX, 1 MAX_CANON,
 ;;; 2 MAX_INPUT, 3 NAME_MAX, 4 PATH_MAX, 5 PIPE_BUF, 6 CHOWN_RESTRICTED,
@@ -168,7 +169,9 @@
     (cl:if (cl:= r -1)
 	   (raise-errno-error (sb-alien:get-errno) "getPathVar" path)
 	   r))
-  #-sbcl (raise-io-error 'other "getPathVar" "not supported on this Lisp" path))
+  #-sbcl
+  (with-posix-errors ("getPathVar" path)
+    (sb-posix:pathconf path (pathconf-name var))))
 
 (cl:defun prim.posix-fpathconf (fd var)
   #+sbcl
@@ -179,7 +182,9 @@
     (cl:if (cl:= r -1)
 	   (raise-errno-error (sb-alien:get-errno) "getFdPathVar" "")
 	   r))
-  #-sbcl (raise-io-error 'other "getFdPathVar" "not supported on this Lisp" ""))
+  #-sbcl
+  (with-posix-errors ("getFdPathVar" "")
+    (sb-posix:fpathconf fd (pathconf-name var))))
 
 ;;; mkstemp(3): the descriptor and the file's name, a cons read by the
 ;;; two accessors.
@@ -193,7 +198,8 @@
 
 ;;; time(2): the seconds since the epoch.
 (cl:defun prim.posix-time ()
-  #+sbcl (sb-posix:time) #-sbcl (cl:- (cl:get-universal-time) 2208988800))
+  #+yale-cffi (sb-posix:time)
+  #-yale-cffi (cl:- (cl:get-universal-time) 2208988800))
 
 ;;; uname(2)'s fields, from the Lisp's own: 0 the system ("Darwin"), 1 the
 ;;; node, 2 the release, 3 the version, 4 the machine ("arm64", "x86_64").
@@ -273,7 +279,11 @@
        #+sbcl (cl:if (cl:typep s 'sb-sys:fd-stream)
 		     (sb-sys:fd-stream-fd s)
 		     (raise-io-error 'illegal-operation "handleToFd" "not a file" ""))
-       #-sbcl (raise-io-error 'illegal-operation "handleToFd" "not supported" "")))))
+       #+ecl (cl:if (cl:typep s 'cl:file-stream)
+		    (ext:file-stream-fd s)
+		    (raise-io-error 'illegal-operation "handleToFd" "not a file" ""))
+       #-(or sbcl ecl)
+       (raise-io-error 'illegal-operation "handleToFd" "not supported" "")))))
 
 ;;; A Handle on descriptor FD (System.Posix.IO.fdToHandle): MODE 0 read,
 ;;; 1 write, 2 read-write, Latin-1 (binary), named NAME.
@@ -283,14 +293,30 @@
 				     :buffering :full :external-format :latin-1
 				     :name name)))
     (make-haskell-handle s name (cl:/= mode 1) (cl:/= mode 0) cl:nil))
-  #-sbcl (raise-io-error 'illegal-operation "fdToHandle" "not supported" name))
+  #+ecl
+  (make-haskell-handle
+   (ext:make-stream-from-fd fd
+			    ;; as the descriptor was opened, which C's fdopen
+			    ;; insists on (an end of a pipe is one-way)
+			    (cl:case (cl:if (cl:= mode 2)
+					    (cl:logand 3 (sb-posix:fcntl fd sb-posix:f-getfl))
+					    mode)
+			      (0 :input) (1 :output) (cl:t :io))
+			    :element-type 'cl:character :buffering :full :external-format :latin-1)
+   name (cl:/= mode 1) (cl:/= mode 0) cl:nil)
+  #-(or sbcl ecl)
+  (raise-io-error 'illegal-operation "fdToHandle" "not supported" name))
 
 ;;; Signals.  The number of a signal by name ("INT", ...).
 (cl:defun prim.signal-number (name)
   #+sbcl
   (cl:let ((sym (cl:find-symbol (cl:concatenate 'cl:string "SIG" name) "SB-POSIX")))
     (cl:if (cl:and sym (cl:boundp sym)) (cl:symbol-value sym) 0))
-  #-sbcl 0)
+  ;; +SIGINT+ in ECL's EXT
+  #+ecl
+  (cl:let ((sym (cl:find-symbol (cl:concatenate 'cl:string "+SIG" name "+") "EXT")))
+    (cl:if (cl:and sym (cl:boundp sym)) (cl:symbol-value sym) 0))
+  #-(or sbcl ecl) 0)
 
 ;;; installHandler: KIND 0 default, 1 ignore, 2 catch (ACTION, an IO (),
 ;;; runs when the signal arrives).
@@ -303,19 +329,28 @@
 	   signum (cl:lambda (signal info context)
 		    (cl:declare (cl:ignore signal info context))
 		    (run-io-action action)))))
+  #+ecl
+  (ext:set-signal-handler
+   signum
+   (cl:case kind
+     (0 :default)
+     (1 :ignore)
+     (cl:t (cl:lambda () (run-io-action action)))))
+  #-(or sbcl ecl)
+  (raise-io-error 'other "installHandler" "not supported on this Lisp" "")
   0)
 
 (cl:defun prim.raise-signal (signum)
-  #+sbcl (sb-posix:kill (sb-posix:getpid) signum)
+  (with-posix-errors ("raiseSignal") (sb-posix:kill (sb-posix:getpid) signum))
   0)
 
 ;;; signalProcess: SIGNUM to process PID (a negative PID: its group)
 (cl:defun prim.signal-process (pid signum)
-  #+sbcl (sb-posix:kill pid signum)
+  (with-posix-errors ("signalProcess") (sb-posix:kill pid signum))
   0)
 
 (cl:defun prim.get-process-id ()
-  #+sbcl (sb-posix:getpid) #-sbcl 0)
+  (host-pid))
 
 ;;; The terminal's canonical mode (stty icanon), as getEcho and setEcho
 ;;; change echo (base-runtime.lisp).

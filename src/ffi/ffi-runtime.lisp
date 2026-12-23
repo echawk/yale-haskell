@@ -45,7 +45,9 @@
 (define-peek-poke "FLOAT" :float)
 (define-peek-poke "PTR" :pointer)
 
-;;; Memory
+;;; Memory: C's own malloc and free, since a Haskell program may pass what
+;;; one side allocated to the other to free (finalizerFree).  CFFI's
+;;; foreign-alloc is another allocator on ECL.
 
 (cl:defun prim.malloc (n)
   (cl:let ((p (cffi:foreign-funcall "malloc" :size (cl:max n 1) :pointer)))
@@ -56,7 +58,7 @@
   (cffi:foreign-funcall "calloc" :size (cl:max n 1) :size 1 :pointer))
 (cl:defun prim.realloc (p n)
   (cffi:foreign-funcall "realloc" :pointer p :size (cl:max n 1) :pointer))
-(cl:defun prim.free (p) (cffi:foreign-free p) 0)
+(cl:defun prim.free (p) (cffi:foreign-funcall "free" :pointer p :void) 0)
 (cl:defun prim.copy-bytes (dst src n)
   (cffi:foreign-funcall "memcpy" :pointer dst :pointer src :size n :pointer) 0)
 (cl:defun prim.move-bytes (dst src n)
@@ -67,7 +69,16 @@
 ;;; C strings, UTF-8.  The Haskell side's String conversions are done by
 ;;; the primitive wrappers (a String argument arrives as a Lisp string).
 
-(cl:defun prim.new-cstring (s) (cffi:foreign-string-alloc s :encoding :utf-8))
+(cl:defun prim.new-cstring (s)
+  #+sbcl (cffi:foreign-string-alloc s :encoding :utf-8)	; malloc there
+  #-sbcl
+  (cl:let* ((bytes (babel:string-to-octets s :encoding :utf-8))
+	    (n (cl:length bytes))
+	    (p (prim.malloc (cl:1+ n))))
+    (cl:dotimes (i n)
+      (cl:setf (cffi:mem-aref p :uint8 i) (cl:aref bytes i)))
+    (cl:setf (cffi:mem-aref p :uint8 n) 0)
+    p))
 (cl:defun prim.peek-cstring (p)
   (cl:let ((babel-encodings:*suppress-character-coding-errors* cl:t))  ; bad bytes as U+FFFD
     (cffi:foreign-string-to-lisp p :encoding :utf-8)))
@@ -258,9 +269,13 @@
 (cl:defun ffi-compile-callback (sym rtype atypes fn)
   (cl:let ((params (cl:loop for i from 0 below (cl:length atypes)
 			    collect (cl:intern (cl:format cl:nil "A~D" i)))))
+    ;; (ECL takes a function object quoted in a call for its definition, so
+    ;; the call goes through a variable, SYM, there)
+    #-sbcl (cl:proclaim `(cl:special ,sym))
+    #-sbcl (cl:setf (cl:symbol-value sym) fn)
     (cl:eval `(cffi:defcallback ,sym ,rtype
 		  ,(cl:mapcar #'cl:list params atypes)
-		(cl:funcall ',fn ,@params)))
+		(cl:funcall #+sbcl ',fn #-sbcl ,sym ,@params)))
     (cffi:get-callback sym)))
 
 (cl:defun ffi-make-callback-pool (name adapter rtype atypes)

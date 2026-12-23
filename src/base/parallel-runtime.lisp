@@ -1,8 +1,8 @@
 ;;; parallel-runtime.lisp -- parallel evaluation for Control.Parallel
 ;;; (lib/haskell98/ParallelPrims.hi): sparks evaluated by a pool of
 ;;; lparallel worker threads, and the thread-safe thunk evaluation they
-;;; need.  Plain CL in the MUMBLE-USER package, loaded into the SBCL image
-;;; by yale-haskell/executable (yale-haskell.asd).
+;;; need.  Plain CL in the MUMBLE-USER package, over host-runtime.lisp's
+;;; atomic operations, loaded with the base runtime.
 ;;;
 ;;; As with GHC, the number of capabilities is +RTS -N[n] (or GHCRTS),
 ;;; read by strip-rts-options (src/runtime/system-prims.mumble); with one,
@@ -30,8 +30,8 @@
 
 (cl:defparameter *max-sparks* 8192)
 
-(sb-ext:defglobal **pending-sparks** (cl:list 0))
-(sb-ext:defglobal **spark-lock** (sb-thread:make-mutex :name "spark pool"))
+(yale-host:defglobal **pending-sparks** (cl:list 0))
+(yale-host:defglobal **spark-lock** (yale-host:make-mutex :name "spark pool"))
 
 (cl:defun capabilities ()
   "The number of capabilities: -N's, or for -N alone one per processor."
@@ -52,14 +52,14 @@
 (cl:defun ensure-spark-pool ()
   "Start the workers, once; true when there are any."
   (cl:or lparallel:*kernel*
-         (sb-thread:with-mutex (**spark-lock**)
+         (yale-host:with-mutex (**spark-lock**)
            (cl:or lparallel:*kernel*
                   (cl:let ((n (capabilities)))
                     (cl:when (cl:> n 1)
                       (cl:setf *capabilities* n)
                       ;; before any worker runs (read-barrier tests it)
                       (cl:setf *parallel-active* cl:t)
-                      (sb-thread:barrier (:memory))
+                      (yale-host:barrier (:memory))
                       (cl:setf lparallel:*kernel*
                                (lparallel:make-kernel (cl:1- n) :name "spark"))))))))
 
@@ -74,10 +74,10 @@ be evaluating thunks too."
       (cl:let ((c (cl:car th)))
         (cl:cond
           ((cl:eq c '|%thunk-evaluated%|)
-           (sb-thread:barrier (:read))
+           (yale-host:barrier (:read))
            (cl:return (cl:cdr th)))
           ((cl:eq c '|%thunk-unevaluated%|)
-           (cl:when (cl:eq (sb-ext:compare-and-swap (cl:car th) '|%thunk-unevaluated%|
+           (cl:when (cl:eq (yale-host:compare-and-swap (cl:car th) '|%thunk-unevaluated%|
                                                     '|%thunk-blackhole%|)
                            '|%thunk-unevaluated%|)
              (cl:return (evaluate-claimed-thunk th))))
@@ -85,16 +85,16 @@ be evaluating thunks too."
            ;; blackholed: by this thread (a loop), or by another one, or
            ;; (before parallel evaluation began) by the main thread
            (cl:let ((d (cl:cdr th)))
-             (cl:when (cl:and (claim? d) (cl:eq (claim-owner d) sb-thread:*current-thread*))
+             (cl:when (cl:and (claim? d) (cl:eq (claim-owner d) yale-host:*current-thread*))
                (haskell-loop-error))
              (cl:incf spins)
              (cl:if (cl:< spins 1000)
-                    (sb-thread:thread-yield)
+                    (yale-host:thread-yield)
                     (cl:sleep 0.0002)))))))))
 
 (cl:defun evaluate-claimed-thunk (th)
   (cl:let ((code (cl:cdr th)))
-    (cl:setf (cl:cdr th) (make-claim sb-thread:*current-thread* code))
+    (cl:setf (cl:cdr th) (make-claim yale-host:*current-thread* code))
     (cl:let ((result
                (cl:if *track-blackholes*
                       (cl:let ((old *blackhole-trail*))
@@ -104,9 +104,9 @@ be evaluating thunks too."
                       (cl:funcall (cl:the cl:function code)))))
       ;; publish: the result's own fields, then the result, then the
       ;; marker, each visible before the next (arm64 reorders stores)
-      (sb-thread:barrier (:write))
+      (yale-host:barrier (:write))
       (cl:setf (cl:cdr th) result)
-      (sb-thread:barrier (:write))
+      (yale-host:barrier (:write))
       (cl:setf (cl:car th) '|%thunk-evaluated%|)
       result)))
 
@@ -114,7 +114,7 @@ be evaluating thunks too."
 ;;; Sparks
 
 (cl:defun run-spark (th)
-  (sb-ext:atomic-decf (cl:car **pending-sparks**))
+  (yale-host:atomic-decf (cl:car **pending-sparks**))
   ;; a spark already evaluated, or being evaluated, fizzles
   (cl:when (cl:eq (cl:car th) '|%thunk-unevaluated%|)
     (cl:let ((*track-blackholes* cl:t)
@@ -137,7 +137,7 @@ be evaluating thunks too."
                    (cl:not (cl:eql *capabilities* 1))
                    (ensure-spark-pool)
                    (cl:< (cl:car **pending-sparks**) *max-sparks*))
-    (sb-ext:atomic-incf (cl:car **pending-sparks**))
+    (yale-host:atomic-incf (cl:car **pending-sparks**))
     (cl:let ((lparallel:*task-priority* :low))
       (lparallel:future (run-spark x)))))
 

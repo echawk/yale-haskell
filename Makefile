@@ -57,8 +57,8 @@ Y2       := $(CURDIR)
 BUILD    := build/$(BUILD_NAME)
 LOGS     := $(BUILD)/logs
 
-# bin/yale-haskell is a link to the usual build's executable.
-RUN_YALE := $(if $(filter sbcl-safe,$(BUILD_NAME)),$(BUILD)/haskell98,bin)/yale-haskell
+# bin/yale-haskell is a link to the usual build's executable (SBCL's).
+RUN_YALE := $(if $(filter sbcl,$(BUILD_NAME)),bin,$(BUILD)/haskell98)/yale-haskell
 
 export Y2
 export HASKELL := $(Y2)

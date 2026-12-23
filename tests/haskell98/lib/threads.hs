@@ -20,7 +20,10 @@ main = do
   print (sum ys)
   -- killThread interrupts a sleeping thread, whose finally runs
   done <- newEmptyMVar
-  t <- forkIO (threadDelay 10000000 `finally` putMVar done "finalizer ran")
+  asleep <- newEmptyMVar
+  t <- forkIO ((putMVar asleep () >> threadDelay 10000000)
+                 `finally` putMVar done "finalizer ran")
+  takeMVar asleep
   threadDelay 1000
   killThread t
   takeMVar done >>= putStrLn

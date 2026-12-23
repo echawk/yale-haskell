@@ -4,6 +4,67 @@ Mumble is about 2,700 lines of CL macros and packages
 (src/mumble/cl-*.lisp); the compiler is ordinary code on top.  Porting
 is mostly a matter of finding the SBCL-specific bits.
 
+## ECL baseline of 2026-12-23 (YHS-0.7)
+
+ECL 21.2.1 (Ubuntu's package) on Linux x86-64, 4 cores, with the changes
+below; 995 of the 998 haskell98 tests that run there pass (942 before the last
+round of fixes).  Without the changes the image built and ran simple
+programs, but a caught exception, an MVar, a thread or a primitive operation
+of GHC.Exts was an undefined function: the runtime files that define them
+were loaded on SBCL only.
+
+What was SBCL-only and now has a portable form beside SBCL's own:
+
+| What | Where | SBCL | Elsewhere |
+|---|---|---|---|
+| Raw memory, compare-and-swap, barriers, finalizers, mutexes | `src/base/host-runtime.lisp` (package YALE-HOST) | SBCL's own symbols, so the same code as before | CFFI, Bordeaux Threads, trivial-garbage; ECL's own compare-and-swap |
+| POSIX calls: files, directories, descriptors, pipes, signals, clocks | `src/base/host-posix.lisp` | sb-posix | the same functions over CFFI, for Linux (x86-64, arm64) and macOS |
+| Int arithmetic that wraps | `wrapping-op`, `cl-definitions.lisp` | modular arithmetic | C arithmetic on ECL; otherwise a test and a wrap |
+| UTF-8 conversion, binary handles | `base-runtime.lisp`, `text-runtime.lisp`, `handle-prims.mumble` | SBCL's external formats | Babel; ECL's external formats |
+| Haskell threads | `concurrent-runtime.lisp` | Bordeaux Threads, condition variables | the same; on ECL its own threads, and one that waits looks again every millisecond (21.2.1 lost wakeups to interrupted threads, and an exception could find a lock of Bordeaux Threads' own held) |
+| Memory allocated for C | `ffi-runtime.lisp` | `malloc` | `malloc` too (CFFI's allocator on ECL is another one, and `free` of its memory crashed) |
+| A program's own modules | `load-code-in-core` | compiled as a file | compiled as a file on ECL too: its bytecodes keep a stack frame for a tail call |
+
+Also: a unit's interface is compiled by ECL without C optimization
+(`call-compiling-data`): the Prelude's took gcc 2 minutes 20 seconds at -O2,
+and more than 13 GB at -O1; it takes 10 seconds and little memory now.  The C stack is 1 GB
+(`$YALE_HASKELL_STACK_MB`), where dash's `ulimit` had left it at 8 MB.  The
+libraries' compiled files are in `build/ecl/asdf-cache`, not in the home
+directory of whoever ran it first.
+
+What still depends on SBCL:
+
+- **Standalone executables** (`yale-haskell build`): SBCL saves its image.
+  On ECL ASDF's `program-op` could link one.
+- **Tail calls of unknown functions.**  A call of a known function in tail
+  position is a jump on ECL too, but one through a function value takes
+  stack, so `length` of 20 million elements overflows 1 GB
+  (`prelude/length-long`).
+- **The width of Int:** 63 bits on SBCL, 62 on ECL (each Lisp's fixnums).
+  `language/show-integral` and `lib/intmap-negative` print it.
+- **File names with `*`, `?` or `[`**, which `cl:pathname` takes for
+  patterns; SBCL has `parse-native-namestring`.
+- **Checks of the generated code** by the Lisp compiler's warnings, Lisp
+  backtraces (`YALE_HASKELL_DEBUG`), `:profile`, the heap census and the
+  garbage collector's settings.
+- **Compile time.**  ECL compiles through C.  A first run compiles the library
+  modules it imports: 80 seconds for `Control.Exception`, 10 minutes for
+  `Language.Haskell.TH`.  Later runs start in 1.4 seconds, and a small program
+  compiles in 1 to 2 seconds more.
+  The slowest test program, `language/derived-read-large-record`, takes 45
+  seconds, as on SBCL.
+
+The three that fail are `language/show-integral`, `lib/intmap-negative` and
+`prelude/length-long`, for the causes above; the standalone executables'
+test is skipped.  To repeat it:
+
+    make LISP=ecl
+    make LISP=ecl test TESTFLAGS="-j 4 -t 300"
+
+Without a filled unit cache many tests time out: run a program that imports
+the module once first.  ABCL was not run (it is not installed on the test
+machine), and CCL was not run again.
+
 ## ECL check of 2026-10-16 (partial)
 
 The ECL build had been broken since 59a1ecb (System.Posix): its
@@ -95,7 +156,9 @@ failing on ECL:
   - `src/cli/abcl-with-user-abort.lisp` stands in for with-user-abort,
     which clingon needs but which does not support ABCL.
 
-## ECL: the 7 failures
+## ECL: the 7 failures of 2026-10-09
+
+(1, 3, 4 and 5 are fixed; 2 is the width of Int, above.)
 
 1. **deep-recursion, tail-calls, cputime:**
    - The C stack overflows. ECL runs on the main thread, whose stack macOS
@@ -218,7 +281,8 @@ continues to check the end-to-end behavior.
 
 ## Next steps
 
-1. **CFFI-based POSIX layer** for the `#-sbcl` system primitives (ECL item 3).
+1. **ABCL:** run the suite, now that threads, primops and POSIX calls have a
+   portable form (they need CFFI there, so JNA).
 2. **Make the Int width a host constant** everywhere
    (`most-positive-fixnum`). Data.Bits already does this; Data.Int/Data.Word
    and the tests remain.

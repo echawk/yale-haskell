@@ -59,6 +59,9 @@ tests/<dialect>/<area>/<name>.repl      an interactive session instead of a prog
   the tests and the libraries they import with type checks (README.md);
   `make SAFE=1 test` runs the suite with a Prelude that has them too.
   `YALE_HASKELL_EXE=PATH` runs the tests with another executable.
+- **Another Lisp.**  `make LISP=ecl test` or `YALE_HASKELL_LISP=ecl
+  tests/run-tests ...` tests ECL's build (doc/plans/PORTABILITY.md has what
+  fails there; give it `-t 300`, and a filled unit cache).
   Every run ends with checks of the command line, `yale-haskell build`
   and safe mode itself, which no single `.hs` file can express.
 - **Expected failures.**  A test for something not implemented yet

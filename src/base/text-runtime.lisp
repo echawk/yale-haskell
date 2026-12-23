@@ -332,7 +332,9 @@
 (cl:defun latin-1-stream-p (s)
   #+sbcl (cl:let ((ef (cl:stream-external-format s)))
 	   (cl:member (cl:if (cl:consp ef) (cl:car ef) ef) '(:latin-1 :latin1 :iso-8859-1)))
-  #-sbcl cl:nil)
+  #+ecl (cl:let ((ef (cl:stream-external-format s)))
+	  (cl:member (cl:if (cl:consp ef) (cl:car ef) ef) '(:latin-1 :iso-8859-1)))
+  #-(or sbcl ecl) cl:nil)
 
 (cl:defun bytes-to-text (b)
   (cl:if (cl:every (cl:lambda (c) (cl:< (cl:char-code c) 128)) b)
@@ -342,13 +344,20 @@
 	  (sb-ext:octets-to-string
 	   (cl:map '(cl:vector (cl:unsigned-byte 8)) #'cl:char-code b)
 	   :external-format '(:utf-8 :replacement #\U+FFFD)))
-	 #-sbcl b))
+	 #+(and yale-cffi (not sbcl))
+	 (text-from-string
+	  (babel:octets-to-string
+	   (cl:map '(cl:vector (cl:unsigned-byte 8)) #'cl:char-code b)
+	   :encoding :utf-8 :errorp cl:nil))
+	 #-(or sbcl yale-cffi) b))
 
 (cl:defun text-to-bytes (s)
   (cl:if (cl:every (cl:lambda (c) (cl:< (cl:char-code c) 128)) s)
 	 s
 	 #+sbcl (cl:map 'text #'cl:code-char (sb-ext:string-to-octets s :external-format :utf-8))
-	 #-sbcl s))
+	 #+(and yale-cffi (not sbcl))
+	 (cl:map 'text #'cl:code-char (babel:string-to-octets s :encoding :utf-8))
+	 #-(or sbcl yale-cffi) s))
 
 (cl:defun prim.bytes-h-put-str (h b)
   (cl:let ((s (handle-stream h)))
