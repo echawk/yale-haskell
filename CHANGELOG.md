@@ -36,13 +36,13 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   typed.
 - **Run-time errors** say where they came from.  `HasCallStack`
   (GHC.Stack) gives real call stacks; `error`, `undefined`, `head`,
-  `tail`, `last`, `init` and `fromJust` report where the program used
-  them, and a failed match its place (`f.hs:5:1: Non-exhaustive patterns
+  `tail`, `last`, `init`, `!!`, `read` and `fromJust` report where the program
+  used them, and a failed match its place (`f.hs:5:1: Non-exhaustive patterns
   in function f`), as GHC does.  An uncaught error begins with the
   program's name, and shows the line of the source when the file can be
   read.  **Changed text:** `head{PreludeList}: head []` is now
   `Prelude.head: empty list`, and the like.
-- **GHC's testsuite:** 712 of the 1,054 programs that
+- **GHC's testsuite:** 716 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**

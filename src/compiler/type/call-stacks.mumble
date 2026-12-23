@@ -28,7 +28,11 @@
     (and (class? class)
 	 (eq? (def-name class) '|IP|)
 	 (eq? (def-module class) '|PreludeModern|)
-	 (equal? (ntype-symbol-string (car (mp-placeholder-types p))) "callStack"))))
+	 (or (equal? (ntype-symbol-string (car (mp-placeholder-types p))) "callStack")
+	     ;; an implicit parameter of any name, ?loc :: CallStack
+	     (let ((type (prune (cadr (mp-placeholder-types p)))))
+	       (and (ntycon? type)
+		    (eq? (ntycon-tycon type) (prelude-modern-def '|CallStack|))))))))
 
 ;;; The text of a type-level string (TypeSymbol of its characters), or #f.
 

@@ -133,8 +133,8 @@ shop.hs:3:27: error: [UNDEFINED-SYMBOL]
 ```
 
 An uncaught run-time error gives the program's name, the message and,
-for `error`, `undefined`, `head`, `tail`, `last`, `init`, `fromJust` and
-failed matches, the place:
+for `error`, `undefined`, `head`, `tail`, `last`, `init`, `!!`, `read`,
+`fromJust` and failed matches, the place:
 
 ```
 shop: average of no numbers

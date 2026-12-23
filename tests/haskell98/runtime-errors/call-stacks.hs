@@ -29,11 +29,16 @@ myHead :: HasCallStack => [a] -> a
 myHead []    = error "empty"
 myHead (x:_) = x
 
+-- an implicit parameter of any name, if it is a CallStack
+located :: (?loc :: CallStack) => Int -> String
+located n = show n ++ " " ++ prettyCallStack ?loc
+
 main :: IO ()
 main = do
   putStrLn (f 0)
   putStrLn (f 1)
   putStrLn noStack
+  putStrLn (located 7)
   putStrLn (m (0 :: Int))
   putStrLn (m True)
   putStrLn frozen
