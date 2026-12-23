@@ -95,7 +95,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-3.5 | Fixpoint round counters | GATE-2 | todo | |
 | YHS-3.6 | Compile-time benchmark | GATE-2 | todo | Cold unit cache: set `YALE_HASKELL_CACHE_DIR` to a fresh directory. |
 | YHS-3.7 | HasCallStack with locations | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.7.md`, `notes/YHS-3.7.review.md`. |
-| YHS-3.8 | A type with one constructor of one lazy field is its field | — | todo | `data B a = B a`: `evaluate (B undefined)` fails, as `make-tuple` of one value is that value. Needs a cell of its own (`make-tagged-data`), the runtime's Lisp code that knows the layout, and a benchmark. |
+| YHS-3.8 | A type with one constructor of one lazy field is its field | — | done | Merged into `ng`. See `notes/YHS-3.8.md`, `notes/YHS-3.8.review.md`. |
 | YHS-3.9 | Error messages: the source line, the cause, a suggestion | YHS-3.2 | done | Added at the owner's request (2026-12-23). Merged into `ng`. See `notes/YHS-3.7.md`, `notes/YHS-3.7.review.md`. |
 | GATE-3 | Milestone 3 gate | YHS-3.1–3.6 | todo | |
 
