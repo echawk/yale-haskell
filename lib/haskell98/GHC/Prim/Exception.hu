@@ -1,0 +1,3 @@
+:output $LIBRARYBIN/GHC/Prim/
+:o= all
+Exception.hs

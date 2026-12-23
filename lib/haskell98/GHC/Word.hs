@@ -3,7 +3,9 @@
 -- constructors (W8# ...), as conversions from the unboxed type
 -- (Word8# etc. are Word, GHC.Exts).
 module GHC.Word (
-    Word, Word8(W8#), Word16(W16#), Word32(W32#), Word64(W64#)
+    Word, Word8(W8#), Word16(W16#), Word32(W32#), Word64(W64#),
+    byteSwap16, byteSwap32, byteSwap64,
+    bitReverse8, bitReverse16, bitReverse32, bitReverse64
   ) where
 
 import Data.Word

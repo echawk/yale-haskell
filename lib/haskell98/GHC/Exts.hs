@@ -39,7 +39,11 @@ module GHC.Exts (
     lazy, inline, oneShot, seq, seq#, build, augment,
     IsList(..), Item, IsString(fromString),
     coerce, Coercible,
-    module GHC.PrimOps, module GHC.PrimOpsTyped, UnliftedType, UnliftedRep,
+    module GHC.PrimOps, module GHC.PrimOpsTyped, module GHC.PrimOpsNum,
+    module GHC.PrimOpsConc, nullAddr#, remAddr#, noinline, considerAccessible, void#,
+    reallyUnsafePtrEquality, unsafePtrEquality#, sameArray#, sameSmallArray#,
+    breakpoint, breakpointCond, traceEvent, currentCallStack, SpecConstrAnnotation(..),
+    UnliftedType, UnliftedRep,
     RuntimeRep(..), Levity(..), TYPE, LiftedRep, SPEC(..),
     Ptr(Ptr), FunPtr(FunPtr), Down(..), sortWith, groupWith, the, realWorld#, runRW#, noDuplicate#, keepAlive#,
     atomicModifyMutVar#, atomicModifyMutVar2#, atomicModifyMutVar_#,
@@ -61,6 +65,8 @@ import Data.Proxy (Proxy(Proxy))
 import BasePrims (primPtrEq)
 import GHC.PrimOps
 import GHC.PrimOpsTyped
+import GHC.PrimOpsNum
+import GHC.PrimOpsConc
 import Foreign.Ptr (Ptr, FunPtr)
 import Data.Ord (Down(..), comparing)
 import Data.List (sortBy, groupBy)
@@ -245,7 +251,7 @@ isTrue# n = n /= 0
 uncheckedIShiftL#, uncheckedIShiftRA#, uncheckedIShiftRL# :: Int -> Int -> Int
 uncheckedIShiftL# = shiftL
 uncheckedIShiftRA# = shiftR
-uncheckedIShiftRL# a n = if a >= 0 then shiftR a n else shiftR a n
+uncheckedIShiftRL# = uncheckedIShiftRL64#
 
 (+##), (-##), (*##), (/##), (**##) :: Double -> Double -> Double
 (+##) = (+)
@@ -450,6 +456,36 @@ lazy x = x
 inline x = x
 oneShot x = x
 
+noinline :: a -> a
+noinline x = x
+
+considerAccessible :: Bool
+considerAccessible = True
+
+void# :: (# #)
+void# = (# #)
+
+breakpoint :: a -> a
+breakpoint x = x
+
+breakpointCond :: Bool -> a -> a
+breakpointCond _ x = x
+
+traceEvent :: String -> IO ()
+traceEvent _ = return ()
+
+currentCallStack :: IO [String]
+currentCallStack = return []
+
+data SpecConstrAnnotation = NoSpecConstr | ForceSpecConstr
+  deriving (Eq)
+
+nullAddr# :: Addr#
+nullAddr# = int2Addr# 0
+
+remAddr# :: Addr# -> Int -> Int
+remAddr# a n = addr2Int# a `rem` n
+
 seq# :: a -> s -> (s, a)
 seq# a s = a `seq` (s, a)
 
@@ -462,6 +498,18 @@ augment g xs = g (:) xs
 -- 1 when the arguments are the same object (after evaluating them)
 reallyUnsafePtrEquality# :: a -> a -> Int#
 reallyUnsafePtrEquality# x y = if primPtrEq x y then 1 else 0
+
+reallyUnsafePtrEquality :: a -> a -> Int#
+reallyUnsafePtrEquality = GHC.Exts.reallyUnsafePtrEquality#
+
+unsafePtrEquality# :: a -> b -> Int#
+unsafePtrEquality# x y = GHC.Exts.reallyUnsafePtrEquality# x (unsafeCoerce y)
+
+sameArray# :: Array# a -> Array# a -> Int#
+sameArray# = GHC.Exts.reallyUnsafePtrEquality#
+
+sameSmallArray# :: SmallArray# a -> SmallArray# a -> Int#
+sameSmallArray# = GHC.Exts.reallyUnsafePtrEquality#
 
 -- GHC.CString's (ghc-prim; GHC.Exts re-exports them, as base >= 4.15
 -- does: unicode-data's): C strings at an Addr#

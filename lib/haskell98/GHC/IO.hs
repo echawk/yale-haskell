@@ -8,7 +8,7 @@ module GHC.IO (
     IO(IO), unIO, unsafePerformIO, unsafeInterleaveIO,
     unsafeDupablePerformIO, unsafeDupableInterleaveIO, stToIO, ioToST,
     unsafeIOToST, unsafeSTToIO, liftIO, failIO, mplusIO, noDuplicate,
-    evaluate, throwIO, catch, mask, mask_, uninterruptibleMask,
+    unsafeUnmask, evaluate, throwIO, catch, catchNoPropagate, mask, mask_, uninterruptibleMask,
     uninterruptibleMask_, onException, bracket, finally
   ) where
 
@@ -18,10 +18,18 @@ import GHC.PrimOps (State#, RealWorld)
 import Unsafe.Coerce (unsafeCoerce)
 import System.IO.Unsafe (unsafePerformIO, unsafeInterleaveIO,
                          unsafeDupablePerformIO)
+import ConcurrentBase (withMaskState)
 import STBase (stToIO, ioToST, unsafeIOToST, unsafeSTToIO)
-import Control.Exception (evaluate, throwIO, catch, mask, mask_,
+import Control.Exception (Exception, evaluate, throwIO, catch, mask, mask_,
                           uninterruptibleMask, uninterruptibleMask_,
                           onException, bracket, finally)
+
+unsafeUnmask :: P.IO a -> P.IO a
+unsafeUnmask = withMaskState 0
+
+-- (no exception carries a context here)
+catchNoPropagate :: Exception e => P.IO a -> (e -> P.IO a) -> P.IO a
+catchNoPropagate = catch
 
 data Box a = Box a
 

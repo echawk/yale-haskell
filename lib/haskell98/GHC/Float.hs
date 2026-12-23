@@ -3,11 +3,11 @@
 module GHC.Float (
     castDoubleToWord64, castWord64ToDouble, castFloatToWord32,
     castWord32ToFloat, float2Double, double2Float, int2Double, double2Int,
-    int2Float, float2Int, floatToDigits, showFloat, log1p, expm1,
+    int2Float, float2Int, word2Double, word2Float, floatToDigits, showFloat, log1p, expm1,
     RealFloat(..), Floating(..)
   ) where
 
-import Data.Word (Word32, Word64)
+import Data.Word (Word, Word32, Word64)
 import Numeric (floatToDigits, showFloat)
 
 float2Double :: Float -> Double
@@ -27,6 +27,12 @@ int2Float = fromIntegral
 
 float2Int :: Float -> Int
 float2Int = truncate
+
+word2Double :: Word -> Double
+word2Double = fromIntegral
+
+word2Float :: Word -> Float
+word2Float = fromIntegral
 
 log1p, expm1 :: Floating a => a -> a
 log1p x = log (1 + x)

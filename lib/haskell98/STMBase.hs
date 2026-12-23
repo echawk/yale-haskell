@@ -7,7 +7,7 @@
 module STMBase (
     STM, atomically, retry, orElse, check, throwSTM, catchSTM,
     unsafeIOToSTM, TVar, newTVar, newTVarIO, readTVar, readTVarIO,
-    writeTVar
+    writeTVar, stmState, stateSTM
   ) where
 
 import Prelude hiding (catch)
@@ -16,6 +16,7 @@ import Control.Exception (Exception(..), SomeException(..), throwIO, try,
                           mask, BlockedIndefinitelyOnSTM(..))
 import Monad (MonadPlus)
 import Data.IORef
+import System.IO.Unsafe (unsafePerformIO)
 import BasePrims (Exc)
 import ConcurrentPrims (primSTMLock, primSTMUnlock, primSTMWait)
 
@@ -49,6 +50,24 @@ instance Show Retry where
   showsPrec _ _ = showString "<<retry>>"
 
 instance Exception Retry
+
+-- GHC's STM is a function of the State# token alone (GHC.PrimOpsConc): the
+-- log of the transaction that runs (there is one at a time) is kept here
+-- for those.  stmState is a transaction's action inside such a function.
+runningLog :: IORef Log
+runningLog = unsafePerformIO (newIORef [] >>= newIORef)
+{-# NOINLINE runningLog #-}
+
+stmState :: STM a -> IO a
+stmState (STM f) = readIORef runningLog >>= f
+
+stateSTM :: IO a -> STM a
+stateSTM io = STM (\l -> do
+  outer <- readIORef runningLog
+  writeIORef runningLog l
+  r <- try io
+  writeIORef runningLog outer
+  either (\e -> throwIO (e :: SomeException)) return r)
 
 isRetry :: SomeException -> Bool
 isRetry e = case fromException e of
