@@ -1,0 +1,3 @@
+:output $LIBRARYBIN/GHC/Num/
+:o= all
+Integer.hs

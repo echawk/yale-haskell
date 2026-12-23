@@ -248,6 +248,112 @@ freeStablePtr# :: StablePtr# a -> State# s -> State# s
 eqStablePtr# :: StablePtr# a -> StablePtr# b -> Int
 touch# :: a -> State# s -> State# s
 reallyUnsafePtrEquality# :: a -> a -> Int
+indexWord8ArrayAsChar# :: ByteArray# -> Int -> Char
+readWord8ArrayAsChar# :: MutableByteArray# s -> Int -> State# s -> (State# s, Char)
+writeWord8ArrayAsChar# :: MutableByteArray# s -> Int -> Char -> State# s -> State# s
+indexWord8OffAddrAsChar# :: Addr# -> Int -> Char
+readWord8OffAddrAsChar# :: Addr# -> Int -> State# s -> (State# s, Char)
+writeWord8OffAddrAsChar# :: Addr# -> Int -> Char -> State# s -> State# s
+indexWord8ArrayAsWideChar# :: ByteArray# -> Int -> Char
+readWord8ArrayAsWideChar# :: MutableByteArray# s -> Int -> State# s -> (State# s, Char)
+writeWord8ArrayAsWideChar# :: MutableByteArray# s -> Int -> Char -> State# s -> State# s
+indexWord8OffAddrAsWideChar# :: Addr# -> Int -> Char
+readWord8OffAddrAsWideChar# :: Addr# -> Int -> State# s -> (State# s, Char)
+writeWord8OffAddrAsWideChar# :: Addr# -> Int -> Char -> State# s -> State# s
+indexWord8ArrayAsInt# :: ByteArray# -> Int -> Int
+readWord8ArrayAsInt# :: MutableByteArray# s -> Int -> State# s -> (State# s, Int)
+writeWord8ArrayAsInt# :: MutableByteArray# s -> Int -> Int -> State# s -> State# s
+indexWord8OffAddrAsInt# :: Addr# -> Int -> Int
+readWord8OffAddrAsInt# :: Addr# -> Int -> State# s -> (State# s, Int)
+writeWord8OffAddrAsInt# :: Addr# -> Int -> Int -> State# s -> State# s
+yale_indexWord8ArrayAsWord# :: ByteArray# -> Int -> w
+yale_readWord8ArrayAsWord# :: MutableByteArray# s -> Int -> State# s -> (State# s, w)
+yale_writeWord8ArrayAsWord# :: MutableByteArray# s -> Int -> w -> State# s -> State# s
+yale_indexWord8OffAddrAsWord# :: Addr# -> Int -> w
+yale_readWord8OffAddrAsWord# :: Addr# -> Int -> State# s -> (State# s, w)
+yale_writeWord8OffAddrAsWord# :: Addr# -> Int -> w -> State# s -> State# s
+indexWord8ArrayAsInt16# :: ByteArray# -> Int -> Int
+readWord8ArrayAsInt16# :: MutableByteArray# s -> Int -> State# s -> (State# s, Int)
+writeWord8ArrayAsInt16# :: MutableByteArray# s -> Int -> Int -> State# s -> State# s
+indexWord8OffAddrAsInt16# :: Addr# -> Int -> Int
+readWord8OffAddrAsInt16# :: Addr# -> Int -> State# s -> (State# s, Int)
+writeWord8OffAddrAsInt16# :: Addr# -> Int -> Int -> State# s -> State# s
+indexWord8ArrayAsInt32# :: ByteArray# -> Int -> Int
+readWord8ArrayAsInt32# :: MutableByteArray# s -> Int -> State# s -> (State# s, Int)
+writeWord8ArrayAsInt32# :: MutableByteArray# s -> Int -> Int -> State# s -> State# s
+indexWord8OffAddrAsInt32# :: Addr# -> Int -> Int
+readWord8OffAddrAsInt32# :: Addr# -> Int -> State# s -> (State# s, Int)
+writeWord8OffAddrAsInt32# :: Addr# -> Int -> Int -> State# s -> State# s
+indexWord8ArrayAsInt64# :: ByteArray# -> Int -> Int
+readWord8ArrayAsInt64# :: MutableByteArray# s -> Int -> State# s -> (State# s, Int)
+writeWord8ArrayAsInt64# :: MutableByteArray# s -> Int -> Int -> State# s -> State# s
+indexWord8OffAddrAsInt64# :: Addr# -> Int -> Int
+readWord8OffAddrAsInt64# :: Addr# -> Int -> State# s -> (State# s, Int)
+writeWord8OffAddrAsInt64# :: Addr# -> Int -> Int -> State# s -> State# s
+yale_indexWord8ArrayAsWord16# :: ByteArray# -> Int -> w
+yale_readWord8ArrayAsWord16# :: MutableByteArray# s -> Int -> State# s -> (State# s, w)
+yale_writeWord8ArrayAsWord16# :: MutableByteArray# s -> Int -> w -> State# s -> State# s
+yale_indexWord8OffAddrAsWord16# :: Addr# -> Int -> w
+yale_readWord8OffAddrAsWord16# :: Addr# -> Int -> State# s -> (State# s, w)
+yale_writeWord8OffAddrAsWord16# :: Addr# -> Int -> w -> State# s -> State# s
+yale_indexWord8ArrayAsWord32# :: ByteArray# -> Int -> w
+yale_readWord8ArrayAsWord32# :: MutableByteArray# s -> Int -> State# s -> (State# s, w)
+yale_writeWord8ArrayAsWord32# :: MutableByteArray# s -> Int -> w -> State# s -> State# s
+yale_indexWord8OffAddrAsWord32# :: Addr# -> Int -> w
+yale_readWord8OffAddrAsWord32# :: Addr# -> Int -> State# s -> (State# s, w)
+yale_writeWord8OffAddrAsWord32# :: Addr# -> Int -> w -> State# s -> State# s
+yale_indexWord8ArrayAsWord64# :: ByteArray# -> Int -> w
+yale_readWord8ArrayAsWord64# :: MutableByteArray# s -> Int -> State# s -> (State# s, w)
+yale_writeWord8ArrayAsWord64# :: MutableByteArray# s -> Int -> w -> State# s -> State# s
+yale_indexWord8OffAddrAsWord64# :: Addr# -> Int -> w
+yale_readWord8OffAddrAsWord64# :: Addr# -> Int -> State# s -> (State# s, w)
+yale_writeWord8OffAddrAsWord64# :: Addr# -> Int -> w -> State# s -> State# s
+indexWord8ArrayAsFloat# :: ByteArray# -> Int -> Float
+readWord8ArrayAsFloat# :: MutableByteArray# s -> Int -> State# s -> (State# s, Float)
+writeWord8ArrayAsFloat# :: MutableByteArray# s -> Int -> Float -> State# s -> State# s
+indexWord8OffAddrAsFloat# :: Addr# -> Int -> Float
+readWord8OffAddrAsFloat# :: Addr# -> Int -> State# s -> (State# s, Float)
+writeWord8OffAddrAsFloat# :: Addr# -> Int -> Float -> State# s -> State# s
+indexWord8ArrayAsDouble# :: ByteArray# -> Int -> Double
+readWord8ArrayAsDouble# :: MutableByteArray# s -> Int -> State# s -> (State# s, Double)
+writeWord8ArrayAsDouble# :: MutableByteArray# s -> Int -> Double -> State# s -> State# s
+indexWord8OffAddrAsDouble# :: Addr# -> Int -> Double
+readWord8OffAddrAsDouble# :: Addr# -> Int -> State# s -> (State# s, Double)
+writeWord8OffAddrAsDouble# :: Addr# -> Int -> Double -> State# s -> State# s
+indexWord8ArrayAsAddr# :: ByteArray# -> Int -> Addr#
+readWord8ArrayAsAddr# :: MutableByteArray# s -> Int -> State# s -> (State# s, Addr#)
+writeWord8ArrayAsAddr# :: MutableByteArray# s -> Int -> Addr# -> State# s -> State# s
+indexWord8OffAddrAsAddr# :: Addr# -> Int -> Addr#
+readWord8OffAddrAsAddr# :: Addr# -> Int -> State# s -> (State# s, Addr#)
+writeWord8OffAddrAsAddr# :: Addr# -> Int -> Addr# -> State# s -> State# s
+indexWord8ArrayAsStablePtr# :: ByteArray# -> Int -> StablePtr# a
+readWord8ArrayAsStablePtr# :: MutableByteArray# s -> Int -> State# s -> (State# s, StablePtr# a)
+writeWord8ArrayAsStablePtr# :: MutableByteArray# s -> Int -> StablePtr# a -> State# s -> State# s
+indexWord8OffAddrAsStablePtr# :: Addr# -> Int -> StablePtr# a
+readWord8OffAddrAsStablePtr# :: Addr# -> Int -> State# s -> (State# s, StablePtr# a)
+writeWord8OffAddrAsStablePtr# :: Addr# -> Int -> StablePtr# a -> State# s -> State# s
+casInt8Array# :: MutableByteArray# s -> Int -> Int -> Int -> State# s -> (State# s, Int)
+casInt16Array# :: MutableByteArray# s -> Int -> Int -> Int -> State# s -> (State# s, Int)
+casInt32Array# :: MutableByteArray# s -> Int -> Int -> Int -> State# s -> (State# s, Int)
+casInt64Array# :: MutableByteArray# s -> Int -> Int -> Int -> State# s -> (State# s, Int)
+atomicExchangeAddrAddr# :: Addr# -> Addr# -> State# s -> (State# s, Addr#)
+atomicCasAddrAddr# :: Addr# -> Addr# -> Addr# -> State# s -> (State# s, Addr#)
+yale_atomicExchangeWordAddr# :: Addr# -> w -> State# s -> (State# s, w)
+yale_atomicCasWordAddr# :: Addr# -> w -> w -> State# s -> (State# s, w)
+yale_atomicCasWord8Addr# :: Addr# -> w -> w -> State# s -> (State# s, w)
+yale_atomicCasWord16Addr# :: Addr# -> w -> w -> State# s -> (State# s, w)
+yale_atomicCasWord32Addr# :: Addr# -> w -> w -> State# s -> (State# s, w)
+yale_atomicCasWord64Addr# :: Addr# -> w -> w -> State# s -> (State# s, w)
+yale_fetchAddWordAddr# :: Addr# -> w -> State# s -> (State# s, w)
+yale_fetchSubWordAddr# :: Addr# -> w -> State# s -> (State# s, w)
+yale_fetchAndWordAddr# :: Addr# -> w -> State# s -> (State# s, w)
+yale_fetchNandWordAddr# :: Addr# -> w -> State# s -> (State# s, w)
+yale_fetchOrWordAddr# :: Addr# -> w -> State# s -> (State# s, w)
+yale_fetchXorWordAddr# :: Addr# -> w -> State# s -> (State# s, w)
+copyAddrToAddr# :: Addr# -> Addr# -> Int -> State# RealWorld -> State# RealWorld
+copyAddrToAddrNonOverlapping# :: Addr# -> Addr# -> Int -> State# RealWorld -> State# RealWorld
+setAddrRange# :: Addr# -> Int -> Int -> State# RealWorld -> State# RealWorld
+atomicSwapMutVar# :: MutVar# s a -> a -> State# s -> (State# s, a)
 
 {-#
 newByteArray# :: LispName("prim.new-byte-array#"), Strictness("S,S")
@@ -274,22 +380,22 @@ copyMutableByteArrayToAddr# :: LispName("prim.copy-mutable-byte-array-to-addr#")
 copyAddrToByteArray# :: LispName("prim.copy-addr-to-byte-array#"), Strictness("S,S,S,S,S")
 setByteArray# :: LispName("prim.set-byte-array#"), Strictness("S,S,S,S,S")
 compareByteArrays# :: LispName("prim.compare-byte-arrays#"), Strictness("S,S,S,S,S")
-indexCharArray# :: LispName("prim.index-char-array#"), Strictness("S,S")
-readCharArray# :: LispName("prim.read-char-array#"), Strictness("S,S,S")
-writeCharArray# :: LispName("prim.write-char-array#"), Strictness("S,S,S,S")
-indexCharOffAddr# :: LispName("prim.index-char-off-addr#"), Strictness("S,S")
-readCharOffAddr# :: LispName("prim.read-char-off-addr#"), Strictness("S,S,S")
-writeCharOffAddr# :: LispName("prim.write-char-off-addr#"), Strictness("S,S,S,S")
-primSetCharArray# :: LispName("prim.set-char-array#"), Strictness("S,S,S,S,S")
-primSetCharOffAddr# :: LispName("prim.set-char-off-addr#"), Strictness("S,S,S,S,S")
-indexWideCharArray# :: LispName("prim.index-wide-char-array#"), Strictness("S,S")
-readWideCharArray# :: LispName("prim.read-wide-char-array#"), Strictness("S,S,S")
-writeWideCharArray# :: LispName("prim.write-wide-char-array#"), Strictness("S,S,S,S")
-indexWideCharOffAddr# :: LispName("prim.index-wide-char-off-addr#"), Strictness("S,S")
-readWideCharOffAddr# :: LispName("prim.read-wide-char-off-addr#"), Strictness("S,S,S")
-writeWideCharOffAddr# :: LispName("prim.write-wide-char-off-addr#"), Strictness("S,S,S,S")
-primSetWideCharArray# :: LispName("prim.set-wide-char-array#"), Strictness("S,S,S,S,S")
-primSetWideCharOffAddr# :: LispName("prim.set-wide-char-off-addr#"), Strictness("S,S,S,S,S")
+indexCharArray# :: LispName("prim.index-char-array#"), Strictness("S,S"), NoConversion
+readCharArray# :: LispName("prim.read-char-array#"), Strictness("S,S,S"), NoConversion
+writeCharArray# :: LispName("prim.write-char-array#"), Strictness("S,S,S,S"), NoConversion
+indexCharOffAddr# :: LispName("prim.index-char-off-addr#"), Strictness("S,S"), NoConversion
+readCharOffAddr# :: LispName("prim.read-char-off-addr#"), Strictness("S,S,S"), NoConversion
+writeCharOffAddr# :: LispName("prim.write-char-off-addr#"), Strictness("S,S,S,S"), NoConversion
+primSetCharArray# :: LispName("prim.set-char-array#"), Strictness("S,S,S,S,S"), NoConversion
+primSetCharOffAddr# :: LispName("prim.set-char-off-addr#"), Strictness("S,S,S,S,S"), NoConversion
+indexWideCharArray# :: LispName("prim.index-wide-char-array#"), Strictness("S,S"), NoConversion
+readWideCharArray# :: LispName("prim.read-wide-char-array#"), Strictness("S,S,S"), NoConversion
+writeWideCharArray# :: LispName("prim.write-wide-char-array#"), Strictness("S,S,S,S"), NoConversion
+indexWideCharOffAddr# :: LispName("prim.index-wide-char-off-addr#"), Strictness("S,S"), NoConversion
+readWideCharOffAddr# :: LispName("prim.read-wide-char-off-addr#"), Strictness("S,S,S"), NoConversion
+writeWideCharOffAddr# :: LispName("prim.write-wide-char-off-addr#"), Strictness("S,S,S,S"), NoConversion
+primSetWideCharArray# :: LispName("prim.set-wide-char-array#"), Strictness("S,S,S,S,S"), NoConversion
+primSetWideCharOffAddr# :: LispName("prim.set-wide-char-off-addr#"), Strictness("S,S,S,S,S"), NoConversion
 indexIntArray# :: LispName("prim.index-int-array#"), Strictness("S,S")
 readIntArray# :: LispName("prim.read-int-array#"), Strictness("S,S,S")
 writeIntArray# :: LispName("prim.write-int-array#"), Strictness("S,S,S,S")
@@ -476,4 +582,110 @@ freeStablePtr# :: LispName("prim.free-stable-ptr#"), Strictness("S,S")
 eqStablePtr# :: LispName("prim.eq-stable-ptr#"), Strictness("S,S")
 touch# :: LispName("prim.touch#"), Strictness("N,S")
 reallyUnsafePtrEquality# :: LispName("prim.really-unsafe-ptr-equality#"), Strictness("N,N")
+indexWord8ArrayAsChar# :: LispName("prim.index-word8-array-as-char#"), Strictness("S,S"), NoConversion
+readWord8ArrayAsChar# :: LispName("prim.read-word8-array-as-char#"), Strictness("S,S,S"), NoConversion
+writeWord8ArrayAsChar# :: LispName("prim.write-word8-array-as-char#"), Strictness("S,S,S,S"), NoConversion
+indexWord8OffAddrAsChar# :: LispName("prim.index-word8-off-addr-as-char#"), Strictness("S,S"), NoConversion
+readWord8OffAddrAsChar# :: LispName("prim.read-word8-off-addr-as-char#"), Strictness("S,S,S"), NoConversion
+writeWord8OffAddrAsChar# :: LispName("prim.write-word8-off-addr-as-char#"), Strictness("S,S,S,S"), NoConversion
+indexWord8ArrayAsWideChar# :: LispName("prim.index-word8-array-as-wide-char#"), Strictness("S,S"), NoConversion
+readWord8ArrayAsWideChar# :: LispName("prim.read-word8-array-as-wide-char#"), Strictness("S,S,S"), NoConversion
+writeWord8ArrayAsWideChar# :: LispName("prim.write-word8-array-as-wide-char#"), Strictness("S,S,S,S"), NoConversion
+indexWord8OffAddrAsWideChar# :: LispName("prim.index-word8-off-addr-as-wide-char#"), Strictness("S,S"), NoConversion
+readWord8OffAddrAsWideChar# :: LispName("prim.read-word8-off-addr-as-wide-char#"), Strictness("S,S,S"), NoConversion
+writeWord8OffAddrAsWideChar# :: LispName("prim.write-word8-off-addr-as-wide-char#"), Strictness("S,S,S,S"), NoConversion
+indexWord8ArrayAsInt# :: LispName("prim.index-word8-array-as-int#"), Strictness("S,S")
+readWord8ArrayAsInt# :: LispName("prim.read-word8-array-as-int#"), Strictness("S,S,S")
+writeWord8ArrayAsInt# :: LispName("prim.write-word8-array-as-int#"), Strictness("S,S,S,S")
+indexWord8OffAddrAsInt# :: LispName("prim.index-word8-off-addr-as-int#"), Strictness("S,S")
+readWord8OffAddrAsInt# :: LispName("prim.read-word8-off-addr-as-int#"), Strictness("S,S,S")
+writeWord8OffAddrAsInt# :: LispName("prim.write-word8-off-addr-as-int#"), Strictness("S,S,S,S")
+yale_indexWord8ArrayAsWord# :: LispName("prim.index-word8-array-as-word#"), Strictness("S,S")
+yale_readWord8ArrayAsWord# :: LispName("prim.read-word8-array-as-word#"), Strictness("S,S,S")
+yale_writeWord8ArrayAsWord# :: LispName("prim.write-word8-array-as-word#"), Strictness("S,S,S,S")
+yale_indexWord8OffAddrAsWord# :: LispName("prim.index-word8-off-addr-as-word#"), Strictness("S,S")
+yale_readWord8OffAddrAsWord# :: LispName("prim.read-word8-off-addr-as-word#"), Strictness("S,S,S")
+yale_writeWord8OffAddrAsWord# :: LispName("prim.write-word8-off-addr-as-word#"), Strictness("S,S,S,S")
+indexWord8ArrayAsInt16# :: LispName("prim.index-word8-array-as-int16#"), Strictness("S,S")
+readWord8ArrayAsInt16# :: LispName("prim.read-word8-array-as-int16#"), Strictness("S,S,S")
+writeWord8ArrayAsInt16# :: LispName("prim.write-word8-array-as-int16#"), Strictness("S,S,S,S")
+indexWord8OffAddrAsInt16# :: LispName("prim.index-word8-off-addr-as-int16#"), Strictness("S,S")
+readWord8OffAddrAsInt16# :: LispName("prim.read-word8-off-addr-as-int16#"), Strictness("S,S,S")
+writeWord8OffAddrAsInt16# :: LispName("prim.write-word8-off-addr-as-int16#"), Strictness("S,S,S,S")
+indexWord8ArrayAsInt32# :: LispName("prim.index-word8-array-as-int32#"), Strictness("S,S")
+readWord8ArrayAsInt32# :: LispName("prim.read-word8-array-as-int32#"), Strictness("S,S,S")
+writeWord8ArrayAsInt32# :: LispName("prim.write-word8-array-as-int32#"), Strictness("S,S,S,S")
+indexWord8OffAddrAsInt32# :: LispName("prim.index-word8-off-addr-as-int32#"), Strictness("S,S")
+readWord8OffAddrAsInt32# :: LispName("prim.read-word8-off-addr-as-int32#"), Strictness("S,S,S")
+writeWord8OffAddrAsInt32# :: LispName("prim.write-word8-off-addr-as-int32#"), Strictness("S,S,S,S")
+indexWord8ArrayAsInt64# :: LispName("prim.index-word8-array-as-int64#"), Strictness("S,S")
+readWord8ArrayAsInt64# :: LispName("prim.read-word8-array-as-int64#"), Strictness("S,S,S")
+writeWord8ArrayAsInt64# :: LispName("prim.write-word8-array-as-int64#"), Strictness("S,S,S,S")
+indexWord8OffAddrAsInt64# :: LispName("prim.index-word8-off-addr-as-int64#"), Strictness("S,S")
+readWord8OffAddrAsInt64# :: LispName("prim.read-word8-off-addr-as-int64#"), Strictness("S,S,S")
+writeWord8OffAddrAsInt64# :: LispName("prim.write-word8-off-addr-as-int64#"), Strictness("S,S,S,S")
+yale_indexWord8ArrayAsWord16# :: LispName("prim.index-word8-array-as-word16#"), Strictness("S,S")
+yale_readWord8ArrayAsWord16# :: LispName("prim.read-word8-array-as-word16#"), Strictness("S,S,S")
+yale_writeWord8ArrayAsWord16# :: LispName("prim.write-word8-array-as-word16#"), Strictness("S,S,S,S")
+yale_indexWord8OffAddrAsWord16# :: LispName("prim.index-word8-off-addr-as-word16#"), Strictness("S,S")
+yale_readWord8OffAddrAsWord16# :: LispName("prim.read-word8-off-addr-as-word16#"), Strictness("S,S,S")
+yale_writeWord8OffAddrAsWord16# :: LispName("prim.write-word8-off-addr-as-word16#"), Strictness("S,S,S,S")
+yale_indexWord8ArrayAsWord32# :: LispName("prim.index-word8-array-as-word32#"), Strictness("S,S")
+yale_readWord8ArrayAsWord32# :: LispName("prim.read-word8-array-as-word32#"), Strictness("S,S,S")
+yale_writeWord8ArrayAsWord32# :: LispName("prim.write-word8-array-as-word32#"), Strictness("S,S,S,S")
+yale_indexWord8OffAddrAsWord32# :: LispName("prim.index-word8-off-addr-as-word32#"), Strictness("S,S")
+yale_readWord8OffAddrAsWord32# :: LispName("prim.read-word8-off-addr-as-word32#"), Strictness("S,S,S")
+yale_writeWord8OffAddrAsWord32# :: LispName("prim.write-word8-off-addr-as-word32#"), Strictness("S,S,S,S")
+yale_indexWord8ArrayAsWord64# :: LispName("prim.index-word8-array-as-word64#"), Strictness("S,S")
+yale_readWord8ArrayAsWord64# :: LispName("prim.read-word8-array-as-word64#"), Strictness("S,S,S")
+yale_writeWord8ArrayAsWord64# :: LispName("prim.write-word8-array-as-word64#"), Strictness("S,S,S,S")
+yale_indexWord8OffAddrAsWord64# :: LispName("prim.index-word8-off-addr-as-word64#"), Strictness("S,S")
+yale_readWord8OffAddrAsWord64# :: LispName("prim.read-word8-off-addr-as-word64#"), Strictness("S,S,S")
+yale_writeWord8OffAddrAsWord64# :: LispName("prim.write-word8-off-addr-as-word64#"), Strictness("S,S,S,S")
+indexWord8ArrayAsFloat# :: LispName("prim.index-word8-array-as-float#"), Strictness("S,S")
+readWord8ArrayAsFloat# :: LispName("prim.read-word8-array-as-float#"), Strictness("S,S,S")
+writeWord8ArrayAsFloat# :: LispName("prim.write-word8-array-as-float#"), Strictness("S,S,S,S")
+indexWord8OffAddrAsFloat# :: LispName("prim.index-word8-off-addr-as-float#"), Strictness("S,S")
+readWord8OffAddrAsFloat# :: LispName("prim.read-word8-off-addr-as-float#"), Strictness("S,S,S")
+writeWord8OffAddrAsFloat# :: LispName("prim.write-word8-off-addr-as-float#"), Strictness("S,S,S,S")
+indexWord8ArrayAsDouble# :: LispName("prim.index-word8-array-as-double#"), Strictness("S,S")
+readWord8ArrayAsDouble# :: LispName("prim.read-word8-array-as-double#"), Strictness("S,S,S")
+writeWord8ArrayAsDouble# :: LispName("prim.write-word8-array-as-double#"), Strictness("S,S,S,S")
+indexWord8OffAddrAsDouble# :: LispName("prim.index-word8-off-addr-as-double#"), Strictness("S,S")
+readWord8OffAddrAsDouble# :: LispName("prim.read-word8-off-addr-as-double#"), Strictness("S,S,S")
+writeWord8OffAddrAsDouble# :: LispName("prim.write-word8-off-addr-as-double#"), Strictness("S,S,S,S")
+indexWord8ArrayAsAddr# :: LispName("prim.index-word8-array-as-addr#"), Strictness("S,S")
+readWord8ArrayAsAddr# :: LispName("prim.read-word8-array-as-addr#"), Strictness("S,S,S")
+writeWord8ArrayAsAddr# :: LispName("prim.write-word8-array-as-addr#"), Strictness("S,S,S,S")
+indexWord8OffAddrAsAddr# :: LispName("prim.index-word8-off-addr-as-addr#"), Strictness("S,S")
+readWord8OffAddrAsAddr# :: LispName("prim.read-word8-off-addr-as-addr#"), Strictness("S,S,S")
+writeWord8OffAddrAsAddr# :: LispName("prim.write-word8-off-addr-as-addr#"), Strictness("S,S,S,S")
+indexWord8ArrayAsStablePtr# :: LispName("prim.index-word8-array-as-stable-ptr#"), Strictness("S,S")
+readWord8ArrayAsStablePtr# :: LispName("prim.read-word8-array-as-stable-ptr#"), Strictness("S,S,S")
+writeWord8ArrayAsStablePtr# :: LispName("prim.write-word8-array-as-stable-ptr#"), Strictness("S,S,S,S")
+indexWord8OffAddrAsStablePtr# :: LispName("prim.index-word8-off-addr-as-stable-ptr#"), Strictness("S,S")
+readWord8OffAddrAsStablePtr# :: LispName("prim.read-word8-off-addr-as-stable-ptr#"), Strictness("S,S,S")
+writeWord8OffAddrAsStablePtr# :: LispName("prim.write-word8-off-addr-as-stable-ptr#"), Strictness("S,S,S,S")
+casInt8Array# :: LispName("prim.cas-int8-array#"), Strictness("S,S,S,S,S")
+casInt16Array# :: LispName("prim.cas-int16-array#"), Strictness("S,S,S,S,S")
+casInt32Array# :: LispName("prim.cas-int32-array#"), Strictness("S,S,S,S,S")
+casInt64Array# :: LispName("prim.cas-int64-array#"), Strictness("S,S,S,S,S")
+atomicExchangeAddrAddr# :: LispName("prim.atomic-exchange-addr-addr#"), Strictness("S,S,S")
+atomicCasAddrAddr# :: LispName("prim.atomic-cas-addr-addr#"), Strictness("S,S,S,S")
+yale_atomicExchangeWordAddr# :: LispName("prim.atomic-exchange-word-addr#"), Strictness("S,S,S")
+yale_atomicCasWordAddr# :: LispName("prim.atomic-cas-word-addr#"), Strictness("S,S,S,S")
+yale_atomicCasWord8Addr# :: LispName("prim.atomic-cas-word8-addr#"), Strictness("S,S,S,S")
+yale_atomicCasWord16Addr# :: LispName("prim.atomic-cas-word16-addr#"), Strictness("S,S,S,S")
+yale_atomicCasWord32Addr# :: LispName("prim.atomic-cas-word32-addr#"), Strictness("S,S,S,S")
+yale_atomicCasWord64Addr# :: LispName("prim.atomic-cas-word-addr#"), Strictness("S,S,S,S")
+yale_fetchAddWordAddr# :: LispName("prim.fetch-add-word-addr#"), Strictness("S,S,S")
+yale_fetchSubWordAddr# :: LispName("prim.fetch-sub-word-addr#"), Strictness("S,S,S")
+yale_fetchAndWordAddr# :: LispName("prim.fetch-and-word-addr#"), Strictness("S,S,S")
+yale_fetchNandWordAddr# :: LispName("prim.fetch-nand-word-addr#"), Strictness("S,S,S")
+yale_fetchOrWordAddr# :: LispName("prim.fetch-or-word-addr#"), Strictness("S,S,S")
+yale_fetchXorWordAddr# :: LispName("prim.fetch-xor-word-addr#"), Strictness("S,S,S")
+copyAddrToAddr# :: LispName("prim.copy-addr-to-addr#"), Strictness("S,S,S,S")
+copyAddrToAddrNonOverlapping# :: LispName("prim.copy-addr-to-addr#"), Strictness("S,S,S,S")
+setAddrRange# :: LispName("prim.set-addr-range#"), Strictness("S,S,S,S")
+atomicSwapMutVar# :: LispName("prim.atomic-swap-mut-var#"), Strictness("S,N,S")
 #-}

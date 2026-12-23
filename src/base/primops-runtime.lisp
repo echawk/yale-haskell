@@ -188,6 +188,35 @@ operations are strict in it) and return the token."
 (define-typed-access "ADDR" sb-sys:sap-ref-sap 8 identity1 identity1)
 (define-typed-access "STABLE-PTR" sb-sys:sap-ref-64 8 identity1 identity1)
 
+;;; The same at an unaligned byte offset: indexWord8ArrayAsInt16# and so on.
+(cl:defmacro define-unaligned-access (family ref size)
+  (cl:flet ((name (fmt) (cl:intern (cl:format cl:nil fmt family) "MUMBLE-USER")))
+    `(cl:progn
+       (cl:defun ,(name "PRIM.INDEX-WORD8-ARRAY-AS-~a#") (b i) (,ref (bytes-sap b i ,size) i))
+       (cl:defun ,(name "PRIM.READ-WORD8-ARRAY-AS-~a#") (b i s)
+         (state-and s (,ref (bytes-sap b i ,size) i)))
+       (cl:defun ,(name "PRIM.WRITE-WORD8-ARRAY-AS-~a#") (b i x s)
+         (with-state (s) (cl:setf (,ref (bytes-sap b i ,size) i) x)))
+       (cl:defun ,(name "PRIM.INDEX-WORD8-OFF-ADDR-AS-~a#") (a i) (,ref a i))
+       (cl:defun ,(name "PRIM.READ-WORD8-OFF-ADDR-AS-~a#") (a i s) (state-and s (,ref a i)))
+       (cl:defun ,(name "PRIM.WRITE-WORD8-OFF-ADDR-AS-~a#") (a i x s)
+         (with-state (s) (cl:setf (,ref a i) x))))))
+
+(define-unaligned-access "CHAR" sb-sys:sap-ref-8 1)
+(define-unaligned-access "WIDE-CHAR" sb-sys:sap-ref-32 4)
+(define-unaligned-access "INT" sb-sys:signed-sap-ref-64 8)
+(define-unaligned-access "WORD" sb-sys:sap-ref-64 8)
+(define-unaligned-access "INT16" sb-sys:signed-sap-ref-16 2)
+(define-unaligned-access "INT32" sb-sys:signed-sap-ref-32 4)
+(define-unaligned-access "INT64" sb-sys:signed-sap-ref-64 8)
+(define-unaligned-access "WORD16" sb-sys:sap-ref-16 2)
+(define-unaligned-access "WORD32" sb-sys:sap-ref-32 4)
+(define-unaligned-access "WORD64" sb-sys:sap-ref-64 8)
+(define-unaligned-access "FLOAT" sb-sys:sap-ref-single 4)
+(define-unaligned-access "DOUBLE" sb-sys:sap-ref-double 8)
+(define-unaligned-access "ADDR" sb-sys:sap-ref-sap 8)
+(define-unaligned-access "STABLE-PTR" sb-sys:sap-ref-64 8)
+
 ;;; Atomic operations on Int arrays: under one lock (Control.Concurrent's
 ;;; threads, src/base/concurrent-runtime.lisp).
 (sb-ext:defglobal **int-array-lock** (sb-thread:make-mutex :name "atomic Int arrays"))
@@ -220,8 +249,58 @@ operations are strict in it) and return the token."
 (cl:defun prim.atomic-write-int-array# (b i x s)
   (with-state (s) (cl:setf (sb-sys:signed-sap-ref-64 (bytes-sap b (cl:* i 8) 8) (cl:* i 8)) x)))
 
+;;; casInt8Array# and so on
+(cl:defmacro define-cas-array (name ref size)
+  `(cl:defun ,name (b i old new s)
+     (cl:let* ((off (cl:* i ,size))
+               (cur (sb-thread:with-mutex (**int-array-lock**)
+                      (cl:let* ((sap (bytes-sap b off ,size)) (cur (,ref sap off)))
+                        (cl:when (cl:= cur old) (cl:setf (,ref sap off) new))
+                        cur))))
+       (state-and s cur))))
+(define-cas-array prim.cas-int8-array# sb-sys:signed-sap-ref-8 1)
+(define-cas-array prim.cas-int16-array# sb-sys:signed-sap-ref-16 2)
+(define-cas-array prim.cas-int32-array# sb-sys:signed-sap-ref-32 4)
+(define-cas-array prim.cas-int64-array# sb-sys:signed-sap-ref-64 8)
+
 ;;; ------------------------------------------------------------------
 ;;; Addresses
+
+;;; Atomic operations on memory, under the same lock: each answers the
+;;; value there before.  NEW is an expression of CUR and the arguments.
+(cl:defmacro define-atomic-addr-op (name ref args new)
+  `(cl:defun ,name (a ,@args s)
+     (cl:let ((old (sb-thread:with-mutex (**int-array-lock**)
+                     (cl:let ((cur (,ref a 0)))
+                       (cl:setf (,ref a 0) ,new)
+                       cur))))
+       (state-and s old))))
+(cl:defun word64 (n) (cl:ldb (cl:byte 64 0) n))
+(define-atomic-addr-op prim.atomic-exchange-addr-addr# sb-sys:sap-ref-sap (x) x)
+(define-atomic-addr-op prim.atomic-exchange-word-addr# sb-sys:sap-ref-64 (x) x)
+(define-atomic-addr-op prim.atomic-cas-addr-addr# sb-sys:sap-ref-sap (x new)
+  (cl:if (sb-sys:sap= cur x) new cur))
+(define-atomic-addr-op prim.atomic-cas-word-addr# sb-sys:sap-ref-64 (x new)
+  (cl:if (cl:= cur x) new cur))
+(define-atomic-addr-op prim.atomic-cas-word8-addr# sb-sys:sap-ref-8 (x new)
+  (cl:if (cl:= cur x) new cur))
+(define-atomic-addr-op prim.atomic-cas-word16-addr# sb-sys:sap-ref-16 (x new)
+  (cl:if (cl:= cur x) new cur))
+(define-atomic-addr-op prim.atomic-cas-word32-addr# sb-sys:sap-ref-32 (x new)
+  (cl:if (cl:= cur x) new cur))
+(define-atomic-addr-op prim.fetch-add-word-addr# sb-sys:sap-ref-64 (x) (word64 (cl:+ cur x)))
+(define-atomic-addr-op prim.fetch-sub-word-addr# sb-sys:sap-ref-64 (x) (word64 (cl:- cur x)))
+(define-atomic-addr-op prim.fetch-and-word-addr# sb-sys:sap-ref-64 (x) (cl:logand cur x))
+(define-atomic-addr-op prim.fetch-nand-word-addr# sb-sys:sap-ref-64 (x) (word64 (lognand2 cur x)))
+(define-atomic-addr-op prim.fetch-or-word-addr# sb-sys:sap-ref-64 (x) (cl:logior cur x))
+(define-atomic-addr-op prim.fetch-xor-word-addr# sb-sys:sap-ref-64 (x) (cl:logxor cur x))
+
+(cl:defun prim.copy-addr-to-addr# (src dst n s)
+  (with-state (s) (copy-memory src 0 dst 0 n)))
+(cl:defun prim.set-addr-range# (a n byte s)
+  (with-state (s)
+    (cl:loop for i from 0 below n
+             do (cl:setf (sb-sys:sap-ref-8 a i) (cl:logand byte 255)))))
 
 (cl:defparameter prim.null-addr# (sb-sys:int-sap 0))
 (cl:defun prim.plus-addr# (a n) (sb-sys:sap+ a n))
@@ -263,9 +342,7 @@ operations are strict in it) and return the token."
   (with-state (s) (cl:replace dst src :start1 do :end1 (cl:+ do n) :start2 so)))
 (cl:defun prim.same-array# (a b) (cl:if (cl:eq a b) 1 0))
 (cl:defun prim.shrink-array# (a n s)
-  ;; a simple vector cannot shrink: the caller keeps using the old one
-  (cl:declare (cl:ignore a n))
-  s)
+  (with-state (s) (sb-kernel:%shrink-vector a n)))
 (cl:defun prim.resize-array# (a n x s)
   (cl:let ((new (cl:make-array n :initial-element x)))
     (cl:replace new a)
@@ -282,6 +359,11 @@ operations are strict in it) and return the token."
 (cl:defun prim.new-mut-var# (x s) (state-and s (cl:vector x)))
 (cl:defun prim.read-mut-var# (v s) (state-and s (cl:svref v 0)))
 (cl:defun prim.write-mut-var# (v x s) (with-state (s) (cl:setf (cl:svref v 0) x)))
+(cl:defun prim.atomic-swap-mut-var# (v x s)
+  (cl:loop
+    (cl:let ((old (cl:svref v 0)))
+      (cl:when (cl:eq (sb-ext:compare-and-swap (cl:svref v 0) old x) old)
+        (cl:return (state-and s old))))))
 (cl:defun prim.same-mut-var# (a b) (cl:if (cl:eq a b) 1 0))
 (cl:defun prim.cas-mut-var# (v old new s)
   (cl:let ((cur (sb-ext:compare-and-swap (cl:svref v 0) old new)))
