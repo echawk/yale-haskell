@@ -71,14 +71,25 @@
 		       (:predicate claim?))
   owner code)
 
+;;; ECL's threads, in C: a fence for the compiler and the processor, once
+;;; there are threads.  (Its bytecodes have none, nor need one.)
+#+ecl
+(define-syntax (c-fence)
+  '(when *parallel-active*
+     (ext:with-backend
+       :c/c++ (ffi:c-inline () () ':void "__sync_synchronize()" ':one-liner lisp:t)
+       :bytecodes '#f)))
+
 (define-syntax (memory-barrier)
   #+sbcl '(sb-thread:barrier (:memory))
-  #-sbcl ''#f)
+  #+ecl '(c-fence)
+  #-(or sbcl ecl) ''#f)
 
 ;;; Write barriers order the stores of a thunk's value (publish-thunk).
 (define-syntax (write-barrier)
   #+sbcl '(sb-thread:barrier (:write))
-  #-sbcl ''#f)
+  #+ecl '(c-fence)
+  #-(or sbcl ecl) ''#f)
 
 ;;; Between reading an evaluated thunk's marker and its value: with
 ;;; parallel evaluation another thread may just have stored both, and on
@@ -87,7 +98,9 @@
 ;;; no other thread, and no barrier.
 (define-syntax (read-barrier)
   #+sbcl '(when *parallel-active* (sb-thread:barrier (:read)))
-  #-sbcl ''#f)
+  ;; (x86-64 loads in order)
+  #+(and ecl (not x86_64)) '(c-fence)
+  #-(or sbcl (and ecl (not x86_64))) ''#f)
 
 ;;; Blackhole bookkeeping for non-local exits (doc/EVAL-APPLY-GRIN.md
 ;;; section 4.2).  When *track-blackholes* is true (bound by prim.catch-io,

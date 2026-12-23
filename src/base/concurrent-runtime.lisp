@@ -23,7 +23,7 @@
 ;;; I/O, is not waiting, so a thread it could wake is not deadlocked.
 ;;;
 ;;; Asynchronous exceptions.  throwTo queues the exception on the target
-;;; and interrupts it (bt2:interrupt-thread); the interruption raises the
+;;; and interrupts it (host-interrupt-thread); the interruption raises the
 ;;; first queued exception unless the target masks them.  The runtime's
 ;;; own critical sections defer interruptions (without-interrupts), and a
 ;;; waiting thread is woken to find the exception itself: waiting is
@@ -31,19 +31,54 @@
 
 (cl:in-package "MUMBLE-USER")
 
+;;; ECL can still run an interruption that came just before the section
+;;; began inside it.  The variable says so, and the thread's exceptions
+;;; are looked at again after the section (raise-pending).
+(cl:defvar *in-runtime-section* cl:nil)
+
 (cl:defmacro without-host-interrupts (cl:&body body)
   #+sbcl `(sb-sys:without-interrupts ,@body)
-  #+ecl `(mp:without-interrupts ,@body)
+  #+ecl `(cl:multiple-value-prog1
+             (cl:let ((*in-runtime-section* cl:t))
+               (mp:without-interrupts ,@body))
+           (raise-missed))
   #-(or sbcl ecl) `(cl:progn ,@body))
+
+;;; Host threads.  ECL's own, since Bordeaux Threads runs a thread with
+;;; locks of its own, which an exception thrown to the thread could find
+;;; held.
+(cl:defmacro host-current-thread ()
+  #+ecl 'mp:*current-process*
+  #-ecl '(bt2:current-thread))
+(cl:defmacro host-make-thread (function name)
+  #+ecl `(mp:process-run-function ,name ,function)
+  #-ecl `(bt2:make-thread ,function :name ,name))
+(cl:defmacro host-interrupt-thread (thread function)
+  #+ecl `(mp:interrupt-process ,thread ,function)
+  #-ecl `(bt2:interrupt-thread ,thread ,function))
+(cl:defmacro host-yield ()
+  #+ecl '(mp:process-yield)
+  #-ecl '(bt2:thread-yield))
 
 ;;; Locks and waiting.  On ECL a thread waits by looking again, at once
 ;;; the first times and then every millisecond: its condition variables
-;;; (21.2.1) lost wakeups to interrupted threads.  An interruption is put
-;;; off there while the runtime holds a lock, which the interruption's own
-;;; function may want.
+;;; (21.2.1) lost wakeups to interrupted threads.  A lock is asked for in
+;;; the same way: a thread interrupted while it was in the lock's own queue
+;;; could find that it held the lock already ("Attempted to recursively
+;;; lock").  An interruption is put off there while the runtime holds a
+;;; lock, which the interruption's own function may want.
+
+(cl:defmacro acquire-host-lock (lock)
+  #+ecl `(cl:loop for turn from 0
+                  until (bt2:acquire-lock ,lock :wait cl:nil)
+                  do (cl:if (cl:< turn 100) (host-yield) (cl:sleep 1/1000)))
+  #-ecl `(bt2:acquire-lock ,lock))
 
 (cl:defmacro with-host-lock ((lock) cl:&body body)
-  #+ecl `(mp:without-interrupts (bt2:with-lock-held (,lock) ,@body))
+  #+ecl `(without-host-interrupts
+           (acquire-host-lock ,lock)
+           (cl:unwind-protect (cl:progn ,@body)
+             (bt2:release-lock ,lock)))
   #-ecl `(bt2:with-lock-held (,lock) ,@body))
 
 (cl:defmacro host-broadcast (cv)
@@ -61,9 +96,9 @@
 	  (cl:let ((seconds ,seconds)
 		   (ext:*interrupts-enabled* cl:t))
 	    (cl:cond (seconds (cl:sleep (cl:min seconds 1/1000)))
-		     ((cl:< ,turn 100) (bt2:thread-yield))
+		     ((cl:< ,turn 100) (host-yield))
 		     (cl:t (cl:sleep 1/1000))))
-       (bt2:acquire-lock ,lock)))
+       (acquire-host-lock ,lock)))
   #-ecl
   (cl:progn
     turn
@@ -81,7 +116,9 @@
   ;; what it is blocked on, for threadStatus (thread-status-number)
   (blocked 0)
   ;; forkOS's or the main one (isCurrentThreadBound)
-  (bound cl:nil))
+  (bound cl:nil)
+  ;; an interruption came inside a section that puts them off (ECL)
+  (missed cl:nil))
 
 (cl:defvar **conc-lock** (bt2:make-lock :name "Haskell threads"))
 (cl:defvar **conc-cv** (bt2:make-condition-variable :name "MVar"))
@@ -112,7 +149,7 @@
 (cl:defun current-hthread ()
   (cl:or *current-hthread*
          **main-hthread**
-         (cl:let ((h (make-hthread 1 (bt2:current-thread))))
+         (cl:let ((h (make-hthread 1 (host-current-thread))))
            (cl:setf (hthread-bound h) cl:t)
            (cl:setf (cl:gethash 1 **threads**) h
                     **main-hthread** h))))
@@ -146,10 +183,21 @@
 ;;; nothing.
 (cl:defvar *in-runtime-wait* cl:nil)
 
-;;; In the target thread, at the interruption.
-(cl:defun raise-pending ()
-  (cl:unless *in-runtime-wait*
-    (raise-pending-1)))
+;;; In the target thread, H, at the interruption (unless it is ending, and
+;;; no longer runs as H).
+(cl:defun raise-pending (h)
+  (cl:cond (*in-runtime-wait* cl:nil)
+           ((cl:not (cl:eq h (current-hthread))) cl:nil)
+           (*in-runtime-section* (cl:setf (hthread-missed h) cl:t))
+           (cl:t (raise-pending-1))))
+
+;;; At the end of a section that puts interruptions off.
+(cl:defun raise-missed ()
+  (cl:unless (cl:or *in-runtime-section* *in-runtime-wait*)
+    (cl:let ((h (cl:or *current-hthread* **main-hthread**)))
+      (cl:when (cl:and h (hthread-missed h))
+        (cl:setf (hthread-missed h) cl:nil)
+        (raise-pending-1)))))
 
 ;;; After a wait: an interruption during it did nothing.
 (cl:defun raise-pending-if-any ()
@@ -182,7 +230,8 @@
                (with-host-lock (**stm-lock**)
                  (host-broadcast **stm-cv**))
                (cl:ignore-errors
-                (bt2:interrupt-thread (hthread-thread target) #'raise-pending))
+                (host-interrupt-thread (hthread-thread target)
+                                       (cl:lambda () (raise-pending target))))
                (raise-wait-stop
                 (with-conc-lock
                   (wait-for **conc-lock** **conc-cv**
@@ -237,9 +286,9 @@
     ;; (no exception from another thread inside make-thread: bordeaux-threads
     ;; and the host catch errors there, so it would be lost)
     (cl:setf (hthread-thread h)
-             (without-host-interrupts (bt2:make-thread
+             (without-host-interrupts (host-make-thread
               (cl:lambda ()
-                (cl:setf (hthread-thread h) (bt2:current-thread))
+                (cl:setf (hthread-thread h) (host-current-thread))
                 (cl:let ((cl:*standard-output* out) (cl:*standard-input* in)
                          (cl:*error-output* err) (cl:*terminal-io* term)
                          (cl:*package* pkg) (cl:*readtable* rt)
@@ -256,7 +305,7 @@
                            (cl:setf (hthread-mask h) 2)
                            (restore-blackholes '())))
                     (thread-finished h))))
-              :name (cl:format cl:nil "Haskell thread ~D" (hthread-id h)))))
+              (cl:format cl:nil "Haskell thread ~D" (hthread-id h)))))
     (hthread-id h)))
 
 ;;; primMyThreadId :: IO Int
@@ -285,7 +334,7 @@
   0)
 
 ;;; primYield :: IO ()
-(cl:defun prim.yield () (bt2:thread-yield) 0)
+(cl:defun prim.yield () (host-yield) 0)
 
 ;;; primThreadFinished :: Int -> IO Bool
 (cl:defun prim.thread-finished (id)
@@ -459,7 +508,7 @@
 
 ;;; primSTMLock :: IO ()
 (cl:defun prim.stm-lock ()
-  (without-host-interrupts (bt2:acquire-lock **stm-lock**))
+  (without-host-interrupts (acquire-host-lock **stm-lock**))
   0)
 
 ;;; primSTMUnlock :: Bool -> IO ()  (whether the transaction wrote)
