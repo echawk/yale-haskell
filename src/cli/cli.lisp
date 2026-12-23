@@ -496,6 +496,7 @@
     (t
      (ignore-errors (finish-output *standard-output*))
      (ignore-errors (finish-output *error-output*))
+     (cl-user::flush-c-output)
      (sb-ext:exit :code code :abort t))))
 
 #+sbcl

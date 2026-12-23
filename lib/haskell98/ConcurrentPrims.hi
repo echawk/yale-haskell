@@ -16,6 +16,15 @@ primThrowTo        :: Int -> Exc -> IO ()
 primThreadDelay    :: Int -> IO ()
 primYield          :: IO ()
 primThreadFinished :: Int -> IO Bool
+-- 0 running, 1 finished, blocked on 2 an MVar, 3 STM, 4 throwTo
+primThreadStatus   :: Int -> IO Int
+-- the next thread not finished after this number, or -1
+primNextThread     :: Int -> IO Int
+primIsBound        :: IO Bool
+primSetBound       :: Bool -> IO ()
+-- forkOn's capability for a thread, or -1
+primSetCapability  :: Int -> Int -> IO ()
+primGetCapability  :: Int -> IO Int
 -- 0 unmasked, 1 masked (interruptibly), 2 uninterruptibly; unmasking
 -- raises an exception thrown to the thread meanwhile
 primGetMask        :: IO Int
@@ -48,6 +57,12 @@ primThrowTo        :: LispName("prim.throw-to"), Strictness("S,S,S")
 primThreadDelay    :: LispName("prim.thread-delay"), Strictness("S,S")
 primYield          :: LispName("prim.yield")
 primThreadFinished :: LispName("prim.thread-finished"), Strictness("S,S")
+primThreadStatus   :: LispName("prim.thread-status"), Strictness("S,S")
+primNextThread     :: LispName("prim.next-thread"), Strictness("S,S")
+primIsBound        :: LispName("prim.is-bound")
+primSetBound       :: LispName("prim.set-bound"), Strictness("S,S")
+primSetCapability  :: LispName("prim.set-capability"), Strictness("S,S,S")
+primGetCapability  :: LispName("prim.get-capability"), Strictness("S,S")
 primGetMask        :: LispName("prim.get-mask")
 primSetMask        :: LispName("prim.set-mask"), Strictness("S,S")
 primNewMVar        :: LispName("prim.new-mvar")

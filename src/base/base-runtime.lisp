@@ -89,7 +89,8 @@
 ;;; arithmetic-error from the host (division by zero).
 
 (cl:defun prim.catch-any (action handler)
-  (cl:let ((result
+  (cl:let ((mask (prim.get-mask))
+	   (result
 	    (cl:let ((mark *blackhole-trail*))
 	      (cl:handler-case
 		  (cl:let ((*track-blackholes* cl:t)
@@ -102,9 +103,19 @@
 		  ;; thunks left blackholed by the abandoned evaluation
 		  (restore-blackholes mark)
 		  (cl:cons cl:nil c))))))
-    (cl:if (cl:car result)
-	   (cl:cdr result)
-	   (apply-2 handler (box (cl:cdr result)) (box 'state)))))
+    (cl:cond ((cl:car result)
+	      (cl:cdr result))
+	     ;; as in GHC, the handler runs masked, unless the catch already
+	     ;; was (concurrent-runtime.lisp), so that an exception another
+	     ;; thread throws to this one waits until it is done
+	     ((cl:eql mask 0)
+	      (prim.set-mask 1)
+	      (cl:let ((r (apply-2 handler (box (cl:cdr result)) (box 'state))))
+		(prim.set-mask 0)
+		r))
+	     (cl:t
+	      (prim.set-mask mask)
+	      (apply-2 handler (box (cl:cdr result)) (box 'state))))))
 
 ;;; YALE_HASKELL_TRACE_THROW=TEXT: a backtrace on standard error at each
 ;;; throw of an exception whose message contains TEXT (to find where a

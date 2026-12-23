@@ -41,7 +41,11 @@
 (cl:defstruct (hthread (:constructor make-hthread (id thread)))
   id thread (pending '()) (mask 0) (done cl:nil)
   ;; while it waits: its test of whether it may go on
-  (waiting cl:nil))
+  (waiting cl:nil)
+  ;; what it is blocked on, for threadStatus (thread-status-number)
+  (blocked 0)
+  ;; forkOS's or the main one (isCurrentThreadBound)
+  (bound cl:nil))
 
 (cl:defvar **conc-lock** (bt2:make-lock :name "Haskell threads"))
 (cl:defvar **conc-cv** (bt2:make-condition-variable :name "MVar"))
@@ -73,6 +77,7 @@
   (cl:or *current-hthread*
          **main-hthread**
          (cl:let ((h (make-hthread 1 (bt2:current-thread))))
+           (cl:setf (hthread-bound h) cl:t)
            (cl:setf (cl:gethash 1 **threads**) h
                     **main-hthread** h))))
 
@@ -87,10 +92,16 @@
 
 ;;; With the lock held: the first exception queued on H, when it may be
 ;;; raised now (WAITING: in an interruptible wait, where mask 1 allows it).
+;;; The caller raises it, with the thread masked until a handler takes over
+;;; (prim.catch-any sets its own state), so that a second one does not
+;;; replace it on the way there: GHC raises one in a single step.
 (cl:defun take-pending (h waiting)
   (cl:when (cl:and (hthread-pending h)
                    (cl:or (cl:eql (hthread-mask h) 0)
                           (cl:and waiting (cl:eql (hthread-mask h) 1))))
+    ;; (the thread that threw it waits for this)
+    (bt2:condition-broadcast **conc-cv**)
+    (cl:setf (hthread-mask h) (cl:max 1 (hthread-mask h)))
     (cl:pop (hthread-pending h))))
 
 ;;; True in the runtime's own waits (wait-for, prim.thread-delay), which
@@ -104,13 +115,20 @@
   (cl:unless *in-runtime-wait*
     (raise-pending-1)))
 
+;;; After a wait: an interruption during it did nothing.
+(cl:defun raise-pending-if-any ()
+  (cl:when (hthread-pending (current-hthread))
+    (raise-pending-1)))
+
 (cl:defun raise-pending-1 ()
-  (cl:let ((c (without-host-interrupts
-                (bt2:with-lock-held (**conc-lock**)
-                  (take-pending (current-hthread) cl:nil)))))
-    (cl:when c (cl:error c))))
+  (without-host-interrupts
+    (cl:let ((c (bt2:with-lock-held (**conc-lock**)
+                  (take-pending (current-hthread) cl:nil))))
+      (cl:when c (cl:error c)))))
 
 ;;; primThrowTo :: Int -> Exc -> IO ()
+;;; Returns once the exception has been raised in the thread, or the thread
+;;; has finished, as GHC's; that wait is interruptible.
 (cl:defun prim.throw-to (id c)
   (cl:let ((self (current-hthread)))
     (cl:if (cl:eql id (hthread-id self))
@@ -128,7 +146,15 @@
                (bt2:with-lock-held (**stm-lock**)
                  (bt2:condition-broadcast **stm-cv**))
                (cl:ignore-errors
-                (bt2:interrupt-thread (hthread-thread target) #'raise-pending))))))
+                (bt2:interrupt-thread (hthread-thread target) #'raise-pending))
+               (raise-wait-stop
+                (with-conc-lock
+                  (wait-for **conc-lock** **conc-cv**
+                            (cl:lambda ()
+                              (cl:or (hthread-done target)
+                                     (cl:not (cl:member c (hthread-pending target)))))
+                            4))
+                cl:nil)))))
   0)
 
 ;;; primGetMask :: IO Int ; primSetMask :: Int -> IO ()
@@ -167,12 +193,17 @@
                    (cl:let ((h (make-hthread (cl:incf **next-thread-id**) cl:nil)))
                      (cl:setf (cl:gethash (hthread-id h) **threads**) h)
                      (cl:incf **live-threads**)
-                     h)))))
-    ;; the new thread starts with the parent's masking state, as in GHC
-    (cl:setf (hthread-mask h) (hthread-mask (current-hthread)))
+                     h))))
+            (mask (hthread-mask (current-hthread))))
+    ;; the new thread starts with the parent's masking state, as in GHC,
+    ;; once its handler is there: an exception thrown to it before waits
+    (cl:setf (hthread-mask h) 2)
+    ;; (no exception from another thread inside make-thread: bordeaux-threads
+    ;; and the host catch errors there, so it would be lost)
     (cl:setf (hthread-thread h)
-             (bt2:make-thread
+             (without-host-interrupts (bt2:make-thread
               (cl:lambda ()
+                (cl:setf (hthread-thread h) (bt2:current-thread))
                 (cl:let ((cl:*standard-output* out) (cl:*standard-input* in)
                          (cl:*error-output* err) (cl:*terminal-io* term)
                          (cl:*package* pkg) (cl:*readtable* rt)
@@ -181,11 +212,15 @@
                          (*blackhole-trail* '())
                          (*catch-runtime-errors* cl:t))
                   (cl:unwind-protect
-                       (cl:handler-case (run-io-action action)
+                       (cl:handler-case (cl:progn
+                                          (prim.set-mask mask)
+                                          (run-io-action action)
+                                          (cl:setf (hthread-mask h) 2))
                          (cl:serious-condition ()
+                           (cl:setf (hthread-mask h) 2)
                            (restore-blackholes '())))
                     (thread-finished h))))
-              :name (cl:format cl:nil "Haskell thread ~D" (hthread-id h))))
+              :name (cl:format cl:nil "Haskell thread ~D" (hthread-id h)))))
     (hthread-id h)))
 
 ;;; primMyThreadId :: IO Int
@@ -205,10 +240,12 @@
                                  (left (cl:- end (cl:get-internal-real-time))))
                           (cl:when c (cl:return c))
                           (cl:when (cl:<= left 0) (cl:return cl:nil))
+                          (cl:setf (hthread-blocked self) 2)
                           (cl:let ((*in-runtime-wait* cl:t))
                             (bt2:condition-wait **conc-cv** **conc-lock**
                                                 :timeout (cl:/ left cl:internal-time-units-per-second))))))))
-      (cl:when stop (cl:error stop))))
+      (cl:setf (hthread-blocked self) 0)
+      (cl:if stop (cl:error stop) (raise-pending-if-any))))
   0)
 
 ;;; primYield :: IO ()
@@ -220,6 +257,45 @@
     (cl:let ((h (cl:gethash id **threads**)))
       (cl:or (cl:null h) (hthread-done h)))))
 
+;;; primThreadStatus :: Int -> IO Int (GHC.Conc's threadStatus): 0
+;;; running, 1 finished, blocked on 2 an MVar (or in threadDelay, as GHC's
+;;; threaded runtime has it), 3 STM, 4 an exception it throws
+(cl:defun prim.thread-status (id)
+  (with-conc-lock
+    (cl:let ((h (cl:gethash id **threads**)))
+      (cl:if (cl:or (cl:null h) (hthread-done h))
+             1
+             (hthread-blocked h)))))
+
+;;; primNextThread :: Int -> IO Int (listThreads): the first number after
+;;; ID of a thread not finished, or -1
+(cl:defun prim.next-thread (id)
+  (current-hthread)
+  (with-conc-lock
+    (cl:let ((next (cl:loop for n being the hash-keys of **threads**
+                            when (cl:> n id) minimize n)))
+      (cl:if (cl:or (cl:null next) (cl:zerop next)) -1 next))))
+
+;;; primIsBound :: IO Bool ; primSetBound :: Bool -> IO ()
+(cl:defun prim.is-bound () (hthread-bound (current-hthread)))
+(cl:defun prim.set-bound (b)
+  (cl:setf (hthread-bound (current-hthread)) b)
+  0)
+
+;;; forkOn's thread numbers and the capabilities asked for, kept after the
+;;; threads finish (threadCapability).
+(cl:defvar **capabilities**
+  #+sbcl (cl:make-hash-table :synchronized cl:t)
+  #-sbcl (cl:make-hash-table))
+
+;;; primSetCapability :: Int -> Int -> IO ()
+;;; primGetCapability :: Int -> IO Int (-1: none asked for)
+(cl:defun prim.set-capability (id n)
+  (cl:setf (cl:gethash id **capabilities**) n)
+  0)
+(cl:defun prim.get-capability (id)
+  (cl:gethash id **capabilities** -1))
+
 ;;; ------------------------------------------------------------------
 ;;; Waiting
 
@@ -227,7 +303,8 @@
 ;;; Otherwise what stopped the wait, for the caller to raise once the lock
 ;;; is released: an exception thrown to the thread (waiting is
 ;;; interruptible), or :deadlock.
-(cl:defun wait-for (lock cv ready)
+;;; WHY: what it waits on (thread-status-number).
+(cl:defun wait-for (lock cv ready cl:&optional (why 2))
   (cl:let ((self (current-hthread))
            (conc? (cl:eq lock **conc-lock**)))
     (cl:macrolet ((under-conc (cl:&body body)
@@ -235,7 +312,8 @@
                             (cl:progn ,@body)
                             (bt2:with-lock-held (**conc-lock**) ,@body))))
       (under-conc (cl:incf **waiting-threads**)
-                  (cl:setf (hthread-waiting self) ready))
+                  (cl:setf (hthread-waiting self) ready
+                           (hthread-blocked self) why))
       (cl:unwind-protect
            (cl:loop
              (cl:when (cl:funcall ready) (cl:return cl:nil))
@@ -248,7 +326,8 @@
              (cl:let ((*in-runtime-wait* cl:t))
                (bt2:condition-wait cv lock)))
         (under-conc (cl:decf **waiting-threads**)
-                    (cl:setf (hthread-waiting self) cl:nil))))))
+                    (cl:setf (hthread-waiting self) cl:nil
+                             (hthread-blocked self) 0))))))
 
 ;;; With the lock held: whether a waiting thread may go on, woken and
 ;;; not yet run (an MVar it waits on was filled, a transaction committed,
@@ -262,7 +341,7 @@
 ;;; Raise what stopped a wait: BLOCKED (a thunk, the operation's deadlock
 ;;; exception; NIL for the runtime's own error) for a deadlock.
 (cl:defun raise-wait-stop (stop blocked)
-  (cl:cond ((cl:null stop) cl:nil)
+  (cl:cond ((cl:null stop) (raise-pending-if-any))
            ((cl:eq stop :deadlock)
             (cl:if blocked (cl:error (force blocked)) (mvar-blocked)))
            (cl:t (cl:error stop))))
@@ -364,6 +443,7 @@
      (without-host-interrupts
        (wait-for **stm-lock** **stm-cv**
                  ;; once another transaction has committed
-                 (cl:lambda () (cl:/= start **stm-commits**))))
+                 (cl:lambda () (cl:/= start **stm-commits**))
+                 3))
      blocked))
   0)

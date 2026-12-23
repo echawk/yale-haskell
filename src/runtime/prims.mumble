@@ -148,15 +148,26 @@
 (define-syntax (prim.lt-double f1 f2)
   `(< (the-double-float ,f1) (the-double-float ,f2)))
 
+;;; if a <= b then b else a: which of the two it is matters for a NaN and
+;;; for 0.0 and -0.0.
+(define-syntax (ordered-max the-type f1 f2)
+  (let ((a (gensym)) (b (gensym)))
+    `(let ((,a (,the-type ,f1)) (,b (,the-type ,f2)))
+       (,the-type (if (lisp:<= (,the-type ,a) (,the-type ,b)) ,b ,a)))))
+(define-syntax (ordered-min the-type f1 f2)
+  (let ((a (gensym)) (b (gensym)))
+    `(let ((,a (,the-type ,f1)) (,b (,the-type ,f2)))
+       (,the-type (if (lisp:<= (,the-type ,a) (,the-type ,b)) ,a ,b)))))
+
 (define-syntax (prim.float-max f1 f2)
-  `(the-single-float (max (the-single-float ,f1) (the-single-float ,f2))))
+  `(ordered-max the-single-float ,f1 ,f2))
 (define-syntax (prim.float-min f1 f2)
-  `(the-single-float (min (the-single-float ,f1) (the-single-float ,f2))))
+  `(ordered-min the-single-float ,f1 ,f2))
 
 (define-syntax (prim.double-max f1 f2)
-  `(the-double-float (max (the-double-float ,f1) (the-double-float ,f2))))
+  `(ordered-max the-double-float ,f1 ,f2))
 (define-syntax (prim.double-min f1 f2)
-  `(the-double-float (min (the-double-float ,f1) (the-double-float ,f2))))
+  `(ordered-min the-double-float ,f1 ,f2))
 
 (define-syntax (prim.plus-float f1 f2)
   `(the-single-float (+ (the-single-float ,f1) (the-single-float ,f2))))
@@ -367,13 +378,26 @@
   (declare (type integer n d))
   (rational->float (lisp:/ n d) 'lisp:double-float))
 
+;;; toRational of an infinity or a NaN is 2 ^ 1024 (Float: 2 ^ 128) times
+;;; 1, -1 or -1.5, as decodeFloat has them.
+(define (float->rational x)
+  (cond ((float-nan? x)
+	 (lisp:* -3/2 (float->rational (float-infinity-like x))))
+	((lisp:/= (lisp:abs x) (float-infinity-like x))
+	 (lisp:rational x))
+	(else
+	 (* (if (lisp:> x 0) 1 -1)
+	    (lisp:ash 1 (if (lisp:typep x 'lisp:double-float)
+			    prim.double-max-exp
+			    prim.float-max-exp))))))
+
 (define (prim.float-to-rational x)
-  (let ((r  (lisp:rational (the lisp:single-float x))))
+  (let ((r  (float->rational (the lisp:single-float x))))
     (declare (type rational r))
     (make-tuple (lisp:numerator r) (lisp:denominator r))))
 
 (define (prim.double-to-rational x)
-  (let ((r  (lisp:rational (the lisp:double-float x))))
+  (let ((r  (float->rational (the lisp:double-float x))))
     (declare (type rational r))
     (make-tuple (lisp:numerator r) (lisp:denominator r))))
 
@@ -453,12 +477,24 @@
 ;;; The significand is always normalised (floatDigits bits), also for
 ;;; denormal numbers, which integer-decode-float returns with fewer bits.
 
+;;; An infinity is 1 and a NaN -1.5 with the exponent after the largest, as
+;;; GHC's decodeFloat has them.
+
 (define (decode-float-normalised f digits)
-  (multiple-value-bind (m e s)
-      (lisp:integer-decode-float f)
-    (let ((shift (if (eqv? m 0) 0 (- digits (lisp:integer-length m)))))
-      (make-haskell-tuple2 (* (the-integer (lisp:ash m shift)) (the-fixnum s))
-			   (the-fixnum (if (eqv? m 0) 0 (- e shift)))))))
+  (if (or (float-nan? f) (lisp:= (lisp:abs f) (float-infinity-like f)))
+      (make-haskell-tuple2
+       (cond ((float-nan? f) (- (* 3 (lisp:ash 1 (- digits 2)))))
+	     ((lisp:> f 0) (lisp:ash 1 (- digits 1)))
+	     (else (- (lisp:ash 1 (- digits 1)))))
+       (the-fixnum (- (1+ (if (lisp:typep f 'lisp:double-float)
+			      prim.double-max-exp
+			      prim.float-max-exp))
+		      digits)))
+      (multiple-value-bind (m e s)
+	  (lisp:integer-decode-float f)
+	(let ((shift (if (eqv? m 0) 0 (- digits (lisp:integer-length m)))))
+	  (make-haskell-tuple2 (* (the-integer (lisp:ash m shift)) (the-fixnum s))
+			       (the-fixnum (if (eqv? m 0) 0 (- e shift))))))))
 
 (define (prim.decode-float f)
   (decode-float-normalised (the-single-float f) prim.float-digits))

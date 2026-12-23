@@ -208,7 +208,8 @@ class  (RealFrac a, Floating a) => RealFloat a  where
     significand x	=  encodeFloat m (- floatDigits x)
 			   where (m,_) = decodeFloat x
 
-    scaleFloat k x	=  encodeFloat m (n+k)
+    scaleFloat k x	=  if x == 0 || isNaN x || isInfinite x then x
+			   else encodeFloat m (n+k)
 			   where (m,n) = decodeFloat x
 
     -- The IEEE predicates are computed with comparisons only, since the
@@ -652,9 +653,10 @@ instance  Num Integer  where
     signum		=  signumReal
     fromInteger x	=  x
     
-signumReal x | x == 0	 =  0
-   	     | x > 0	 =  1
-	     | otherwise = -1
+-- (0.0, -0.0 and a NaN are themselves)
+signumReal x | x > 0	 =  1
+	     | x < 0	 = -1
+	     | otherwise =  x
 
 instance  Real Int  where
     toRational x	=  toInteger x % 1
