@@ -160,7 +160,7 @@
    (tycon (let* ((tycon (tycon->ast))
 		 (tycon-args (parse-atype-list)))
 	    (setf (tycon-args tycon) tycon-args)
-	    tycon))
+	    tycon))   ; (its place is its name's)
    (tyvar (let* ((var (tyvar->ast))
 		 (args (parse-atype-list)))
 	    (if (null? args)
@@ -282,7 +282,7 @@
        (advance-token)
        (type-literal-char c)))
     (else
-     (signal-invalid-syntax "an atype"))))
+     (signal-invalid-syntax "a type"))))
 
 ;;; A type-level literal is a type of PreludeCore's empty types, so equal
 ;;; literals are equal types without definitions of their own: a natural

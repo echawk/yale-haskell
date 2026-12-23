@@ -64,6 +64,7 @@
 (define *current-file* '())
 
 (define *printed-tyvars* '())
+(define *printed-tyvar-names* '())   ; (tyvar . string): names to print
 
 
 ;;; Used by the symbol table routines

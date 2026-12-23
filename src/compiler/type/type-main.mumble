@@ -30,16 +30,11 @@
 	     ((objs types) (do-type-check/list (cdr exps))))
 	(values (cons obj1 objs) (cons type1 types)))))
 
-;;; The instance variables each signature was checked with: the instance
-;;; generalize-overloaded-type makes is linked to it, those only its
-;;; context mentions included (ce of Agda's prettyAs, (ConOfAbs a ~
-;;; [ce], Pretty ce) => a -> m Doc, which the body's pretty is at).
-;;; The placeholders are resolved with them too (dictionary.mumble's
-;;; rigid-catch-all-instance).
-(define *checked-signature-vars* (lisp:make-hash-table :test (function lisp:eq)))
-
 (define (type-init modules)
+  (setf *type-checked-modules* (map (function module-name) modules))
   (lisp:clrhash *checked-signature-vars*)
+  (setf *type-error-seen?* '#f)
+  (setf *reported-ambiguities* '())
   ;; Built in types
   (setf *char-type* (**ntycon (core-symbol "Char") '()))
   (setf *string-type* (**ntycon (core-symbol "List")

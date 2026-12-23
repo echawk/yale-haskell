@@ -1,0 +1,7 @@
+tests/haskell98/errors/if-branches.hs:7:10: error: [TYPE-ERROR]
+    The two branches of an `if' must have one type.
+      then: String
+      else: Int
+  |
+7 |     else n
+  |          ^

@@ -29,6 +29,8 @@
 	(*save-col?*
 	 (push (list 'col *start-col*) *tokens*)))
   (push (cons type args) *tokens*)
+  (setf (lisp:gethash (car *tokens*) *token-places*)
+	(list *start-line* *start-col* *current-line* *current-col*))
   (setf *pragma-line-col* '#f)
   (setf *on-new-line?* '#f)
   (setf *save-col?* (or (memq type '(|where| |of| |let| |do| open-decs-quote
@@ -75,6 +77,8 @@
 (define (init-token-stream tokens)
   (setf *token-stream* tokens)
   (setf *layout-stack* '())
+  (setf *token-place* '#f)
+  (setf *last-token-place* '#f)
   (advance-token))
 
 (define (advance-token)
@@ -83,6 +87,11 @@
 	(else
 	 (let* ((token (car *token-stream*)))
 	   (setf *token-stream* (cdr *token-stream*))
+	   (when (not (memq (car token) '(file col line)))
+	     (when *token-place*
+	       (setf *last-token-place* *token-place*))
+	     (setf *token-place*
+		   (and *token-places* (lisp:gethash token *token-places*))))
 	   (advance-token-1 (car token) (cdr token))))))
 
 (define (advance-token-1 type args)
@@ -97,6 +106,7 @@
 	       (col (cadr args)))
 	   (setf *current-line* line)
 	   (setf *current-col* col)
+	   (setf *line-start-blocks* (map (function layout-col) *layout-stack*))
 	   (setf *token-stream*
 		 (resolve-layout *token-stream* *layout-stack*)))
 	 (advance-token))
@@ -150,6 +160,7 @@
       (start-layout-1 fn recovery-fn)))))
 
 (define (start-layout-1 fn recovery-fn)
+  (push *current-col* *line-start-blocks*)
   (push (cons *current-col*
 	      (lambda ()
 		(let ((res (funcall fn '#t)))
@@ -199,7 +210,7 @@
 
 (define (save-scanner-state)
   (vector *token* *token-args* *token-stream* *layout-stack* *current-line*
-	  *current-col*))
+	  *current-col* *token-place* *last-token-place*))
 
 (define (restore-excursion state)
   (setf *token* (vector-ref state 0))
@@ -207,7 +218,9 @@
   (setf *token-stream* (vector-ref state 2))
   (setf *layout-stack* (vector-ref state 3))
   (setf *current-line* (vector-ref state 4))
-  (setf *current-col* (vector-ref state 5)))
+  (setf *current-col* (vector-ref state 5))
+  (setf *token-place* (vector-ref state 6))
+  (setf *last-token-place* (vector-ref state 7)))
 
 (define (eq-token? type)
   (eq? type *token*))
@@ -312,8 +325,9 @@
    (varid? (token->symbol))))
 
 (define (var->ast)
+ (save-parser-context
   (let ((vname (var->symbol)))
-    (make var-ref (name vname) (infix? '#f) (var *undefined-def*))))
+    (make var-ref (name vname) (infix? '#f) (var *undefined-def*)))))
 
 (define (var->entity) 
   (let ((vname (var->symbol)))
@@ -342,8 +356,9 @@
    (varsym? (token->symbol))))
 
 (define (varop->ast)
+ (save-parser-context
   (let ((varop-name (varop->symbol)))
-    (make var-ref (name varop-name) (infix? '#t) (var *undefined-def*))))
+    (make var-ref (name varop-name) (infix? '#t) (var *undefined-def*)))))
 
 (define (conop->symbol)
   (token-case
@@ -357,8 +372,9 @@
    (consym? (token->symbol/con))))
 
 (define (conop->ast)
+ (save-parser-context
   (let ((conop-name (conop->symbol)))
-    (make con-ref (name conop-name) (infix? '#t) (con *undefined-def*))))
+    (make con-ref (name conop-name) (infix? '#t) (con *undefined-def*)))))
 
 (define (op->symbol)
   (token-case
@@ -378,32 +394,38 @@
    (varsym? (token->symbol))))
 
 (define (con->ast)  ; for conid, aconid
+ (save-parser-context
   (let ((name (con->symbol)))
-    (make con-ref (name name) (con *undefined-def*) (infix? '#f))))
+    (make con-ref (name name) (con *undefined-def*) (infix? '#f)))))
 
 (define (pcon->ast) ; for aconid, conid
+ (save-parser-context
   (let ((name (con->symbol)))
-    (make pcon (name name) (con *undefined-def*) (pats '()) (infix? '#f))))
+    (make pcon (name name) (con *undefined-def*) (pats '()) (infix? '#f)))))
 
 (define (pconop->ast) ; for aconop, conop
+ (save-parser-context
   (let ((name (conop->symbol)))
-    (make pcon (name name) (con *undefined-def*) (pats '()) (infix? '#t))))
+    (make pcon (name name) (con *undefined-def*) (pats '()) (infix? '#t)))))
 
 (define (tycon->ast) ; for aconid
+ (save-parser-context
   (let ((name (token->symbol)))
-    (make tycon (name name) (def *undefined-def*) (args '()))))
+    (make tycon (name name) (def *undefined-def*) (args '())))))
 
 (define (class->ast) ; for aconid
+ (save-parser-context
   (let ((name (token->symbol)))
-    (make class-ref (name name) (class *undefined-def*))))
+    (make class-ref (name name) (class *undefined-def*)))))
 
 (define (tyvar->ast) ; for avarid
+ (save-parser-context
   (let ((name (token->symbol)))
     ;; NamedWildCards (GHC): _a in a signature is a wildcard
     (when (and (language-extension? "NamedWildCards")
 	       (char=? (string-ref (symbol->string name) 0) #\_))
       (setf *signature-wildcard?* '#t))
-    (make tyvar (name name))))
+    (make tyvar (name name)))))
 
 ;;; PartialTypeSignatures (GHC): a signature with a wildcard (_) is
 ;;; dropped, and the type inferred (decl-parser.mumble).
@@ -432,8 +454,9 @@
   (make char-const (value (car *token-args*)))))
 
 (define (literal->ast)
+ (save-parser-context
   (token-case
     ((no-advance integer) (integer->ast))
     ((no-advance float) (float->ast))
     ((no-advance string) (string->ast))
-    ((no-advance char) (char->ast))))
+    ((no-advance char) (char->ast)))))

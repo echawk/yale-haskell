@@ -1,0 +1,6 @@
+tests/haskell98/errors/unknown-import.hs:3:19: error: [ENTITY-NOT-FOUND]
+    The module Data.List does not export `sortt'.
+    Perhaps you meant `sort', `sortBy' or `sortOn'.
+  |
+3 | import Data.List (sortt, nub)
+  |                   ^^^^^

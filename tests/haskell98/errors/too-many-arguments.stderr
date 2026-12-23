@@ -1,0 +1,5 @@
+tests/haskell98/errors/too-many-arguments.hs:4:14: error: [TYPE-ERROR]
+    `length' is given too many arguments: it takes one, but there are 2.
+  |
+4 | main = print (length [1,2] 3)
+  |              ^^^^^^^^^^^^^^^^

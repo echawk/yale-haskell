@@ -45,8 +45,8 @@ for p in "$@"; do
     echo "FAIL  $p"
     # the first error: warnings, configure's and the compiler's progress
     # lines left out
-    awk '/Warning in phase/ {skip = 1; next}
-         skip && /^\[|^mcabal: |^yale-haskell: |^Haskell runtime/ {skip = 0}
+    awk '/^([^ ]*: )?warning: \[/ {skip = 1; next}
+         skip && /^([^ ]*: )?error: \[|^mcabal: |^yale-haskell: |^Haskell runtime/ {skip = 0}
          skip {next}
          /^mcabal: |^checking |^config|^; |^$|^  [A-Z]/ {next}
          {print}' "$log" | head -3 | cut -c1-200 | sed 's/^/      /'

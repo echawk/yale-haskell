@@ -169,9 +169,7 @@ def run_program(d, timeout, verbose):
     want = open(expected, 'rb').read()
     if r.returncode != 0:
         first = next((l for l in err.splitlines() if l.strip() and 'STYLE-WARNING' not in l), '')
-        kind = 'RUNTIME' if 'runtime' in err.lower() or 'Exception' in err or 'error' in err.lower() and 'phase' not in err.lower() else 'COMPILE'
-        if re.search(r'\[[A-Z-]+\] .*(error|Error) in phase', err):
-            kind = 'COMPILE'
+        kind = 'COMPILE' if re.search(r'^(\S*: )?error: \[[A-Z0-9-]+\]', err, re.M) else 'RUNTIME'
         detail = ' / '.join(l for l in err.splitlines()[:3] if l.strip())
         return kind, detail[:300]
     if r.stdout == want or r.stdout.strip() == want.strip():

@@ -1,0 +1,229 @@
+;;; suggest.mumble -- "perhaps you meant ..." for names that are not in
+;;; scope
+
+;;; The local names where the scope phase last failed to find one
+;;; (prec/scope.mumble's lookup-name): a list of a-lists by name.
+(define *unresolved-name-env* '())
+
+;;; What NAME, not in scope, was meant to be: "constructor", "variable",
+;;; "operator", "type or class".
+
+(define (name-kind s)
+  (cond ((has-con-prefix? s) "constructor")
+	(else
+	 (let ((c (string-ref (unqualified-part s) 0)))
+	   (cond ((char-upper-case? c) "type or class")
+		 ((or (char-alphabetic? c) (char=? c #\_)) "variable")
+		 (else "operator"))))))
+
+;;; NAME as the program writes it: a constructor's ; and a type
+;;; operator's prefix are the compiler's.
+
+(define (written-name name)
+  (let ((s (symbol->string name)))
+    (cond ((and (> (string-length s) 1) (has-con-prefix? s))
+	   (remove-con-prefix s))
+	  ((string-starts? "type%" s)
+	   (substring s 5 (string-length s)))
+	  (else s))))
+
+(define (qualifier-end s)
+  (let ((start (if (has-con-prefix? s) 1 0)))
+    (if (and (< start (string-length s)) (char-upper-case? (string-ref s start)))
+	(let ((dot (lisp:position #\. s :from-end '#t :end (1- (string-length s)))))
+	  (if (and dot (> dot start) (name-char? (string-ref s (1- dot))))
+	      (1+ dot)
+	      start))
+	start)))
+
+(define (name-char? c)
+  (or (char-alphabetic? c) (char-numeric? c) (char=? c #\_) (char=? c #\')))
+
+(define (unqualified-part s)
+  (substring s (qualifier-end s) (string-length s)))
+
+(define (signal-undefined-symbol name)
+  (let ((s (symbol->string name)))
+    (haskell-error 'undefined-symbol 'phase
+      (cons (list "The ~A `~A' is not in scope." (name-kind s) (written-name name))
+	    (undefined-name-hints name)))))
+
+(define (undefined-name-hints name)
+  (let ((like (similar-names name (names-in-scope)))
+	(from (module-exporting name)))
+    (append (if (or from (null? like))
+		'()
+		(list (list "Perhaps you meant ~A." (quoted-alternatives like))))
+	    (if from
+		(list (list "`~A' is in ~A: import ~A (~A)."
+			    (written-name name) from from (import-form name)))
+		'()))))
+
+(define (import-form name)
+  (let* ((s (written-name name))
+	 (c (string-ref s 0)))
+    (cond ((has-con-prefix/symbol? name) (format '#f "..(~A)" s))
+	  ((or (char-alphabetic? c) (char=? c #\_)) s)
+	  (else (format '#f "(~A)" s)))))
+
+(define (quoted-alternatives names)
+  (let ((quoted (map (lambda (n) (format '#f "`~A'" n)) names)))
+    (cond ((null? (cdr quoted)) (car quoted))
+	  ((null? (cddr quoted)) (format '#f "~A or ~A" (car quoted) (cadr quoted)))
+	  (else (format '#f "~A, ~A or ~A" (car quoted) (cadr quoted) (caddr quoted))))))
+
+(define (join-words words)
+  (cond ((null? words) "")
+	((null? (cdr words)) (car words))
+	((null? (cddr words)) (string-append (car words) " and " (cadr words)))
+	(else (string-append (car words) ", " (join-words (cdr words))))))
+
+;;; Every name that a program may write here, as symbols.
+
+(define (names-in-scope)
+  (let ((names '()))
+    (dolist (frame *unresolved-name-env*)
+      (dolist (entry frame)
+	(push (car entry) names)))
+    (when (dynamic *symbol-table*)
+      (table-for-each (lambda (key val) (declare (ignore val)) (push key names))
+		      *symbol-table*))
+    (when (and (dynamic *module*) (module-uses-standard-prelude? *module*))
+      (table-for-each (lambda (key val)
+			(declare (ignore val))
+			(when (prelude-symbol-entry key)
+			  (push key names)))
+		      *prelude-symbol-table*))
+    names))
+
+;;; Up to three of NAMES that NAME may be a misspelling of, the nearest
+;;; first: of the same kind and qualifier, the letters' case apart or
+;;; with a letter in three wrong at most.
+
+(define (similar-names name names)
+  (let* ((s       (symbol->string name))
+	 (n       (qualifier-end s))
+	 (qual    (substring s 0 n))
+	 (base    (unqualified-part s))
+	 (kind    (name-kind s))
+	 (limit   (quotient (+ (string-length base) 1) 3))
+	 (found   '()))
+    (dolist (c names)
+      (let ((cs (symbol->string c)))
+	(when (and (not (eq? c name))
+		   (> (string-length cs) n)
+		   (string=? qual (substring cs 0 n))
+		   (eqv? (qualifier-end cs) n)
+		   (string=? kind (name-kind cs))
+		   (not (lisp:find #\% cs))
+		   (not (lisp:find #\- (if (string=? kind "operator") "" cs))))
+	  (let ((d (name-distance base (unqualified-part cs) limit)))
+	    (when d
+	      (lisp:pushnew (cons d (written-name c)) found
+			    :test (function lisp:equal)))))))
+    (map (function cdr)
+	 (let ((sorted (lisp:sort found (lambda (a b)
+					  (or (< (car a) (car b))
+					      (and (= (car a) (car b))
+						   (string<? (cdr a) (cdr b))))))))
+	   ;; (a near miss makes the farther ones noise)
+	   (let ((best (lisp:remove-if (lambda (e) (> (car e) (1+ (car (car sorted)))))
+				       sorted)))
+	     (lisp:subseq best 0 (min 3 (length best))))))))
+
+;;; The letters to add, drop, change or swap with a neighbour to make A
+;;; into B; 0 if only their case differs; #f above LIMIT.
+
+(define (name-distance a b limit)
+  (let ((la (string-length a))
+	(lb (string-length b)))
+    (cond ((lisp:string-equal a b) 0)
+	  ((or (< limit 1) (> (max (- la lb) (- lb la)) limit)) '#f)
+	  (else
+	   (let ((before '#f)
+		 (row    (lisp:make-array (1+ lb))))
+	     (dotimes (j (1+ lb)) (setf (vector-ref row j) j))
+	     (dotimes (i la)
+	       (let ((next (lisp:make-array (1+ lb))))
+		 (setf (vector-ref next 0) (1+ i))
+		 (dotimes (j lb)
+		   (let ((d (min (1+ (vector-ref row (1+ j)))
+				 (1+ (vector-ref next j))
+				 (+ (vector-ref row j)
+				    (if (char=? (string-ref a i) (string-ref b j)) 0 1)))))
+		     (when (and before (> j 0)
+				(char=? (string-ref a i) (string-ref b (1- j)))
+				(char=? (string-ref a (1- i)) (string-ref b j)))
+		       (setf d (min d (1+ (vector-ref before (1- j))))))
+		     (setf (vector-ref next (1+ j)) d)))
+		 (setf before row)
+		 (setf row next)))
+	     (let ((d (vector-ref row lb)))
+	       (if (> d limit) '#f d)))))))
+
+;;; ==================================================================
+;;; Names that a program often uses without the import they need
+;;; ==================================================================
+
+(define *common-exports*
+  '(("Data.List"
+     "sort" "sortBy" "sortOn" "nub" "nubBy" "group" "groupBy" "partition"
+     "intercalate" "intersperse" "transpose" "isPrefixOf" "isSuffixOf"
+     "isInfixOf" "foldl'" "insertBy" "tails" "inits" "subsequences"
+     "permutations" "genericLength" "unfoldr" "stripPrefix" "zipWith4"
+     "sortOn" "dropWhileEnd" "elemIndex" "findIndex" "insert" "union"
+     "intersect" "delete")
+    ("Data.Char"
+     "toUpper" "toLower" "isDigit" "isAlpha" "isSpace" "isUpper" "isLower"
+     "isAlphaNum" "isPunctuation" "ord" "chr" "digitToInt" "intToDigit")
+    ("Data.Maybe"
+     "fromMaybe" "fromJust" "catMaybes" "mapMaybe" "isJust" "isNothing"
+     "listToMaybe" "maybeToList")
+    ("Data.Either" "lefts" "rights" "partitionEithers" "isLeft" "isRight")
+    ("Data.Function" "on" "fix" "&")
+    ("Data.Ord" "comparing" "Down")
+    ("Data.Foldable" "for_" "traverse_" "toList" "foldrM" "foldlM" "asum")
+    ("Data.Traversable" "for" "mapAccumL" "mapAccumR")
+    ("Data.Bits" ".&." ".|." "shiftL" "shiftR" "xor" "popCount" "testBit"
+     "setBit" "clearBit" "complement")
+    ("Data.Ratio" "%" "numerator" "denominator" "Ratio")
+    ("Data.IORef" "IORef" "newIORef" "readIORef" "writeIORef" "modifyIORef"
+     "modifyIORef'")
+    ("Data.Word" "Word8" "Word16" "Word32" "Word64")
+    ("Data.Int" "Int8" "Int16" "Int32" "Int64")
+    ("Data.Void" "Void" "absurd")
+    ("Data.Bifunctor" "bimap" "first" "second")
+    ("Data.Functor" "<&>" "$>")
+    ("Data.Kind" "Type" "Constraint")
+    ("Data.Proxy" "Proxy")
+    ("Data.Array" "Array" "listArray" "accumArray" "bounds")
+    ("Control.Applicative" "Alternative" "liftA2" "liftA3" "optional" "<|>" "ZipList")
+    ("Control.Monad"
+     "when" "unless" "forM" "forM_" "forever" "replicateM" "replicateM_"
+     "foldM" "foldM_" "zipWithM" "zipWithM_" "filterM" "void" "liftM"
+     "liftM2" "ap" "join" "guard" "mplus" "mzero" "msum" ">=>" "<=<" "MonadPlus")
+    ("Control.Exception"
+     "catch" "handle" "try" "evaluate" "throwIO" "throw" "bracket"
+     "finally" "SomeException" "Exception" "IOException")
+    ("Control.Concurrent" "forkIO" "threadDelay" "MVar" "newMVar" "takeMVar"
+     "putMVar" "newEmptyMVar" "ThreadId" "myThreadId")
+    ("System.IO"
+     "hPutStrLn" "hPutStr" "stderr" "stdout" "stdin" "hFlush"
+     "hSetBuffering" "hGetLine" "hClose" "withFile" "openFile" "Handle"
+     "BufferMode" "IOMode" "hPrint" "hGetContents" "hIsEOF" "isEOF")
+    ("System.Exit" "exitWith" "exitFailure" "exitSuccess" "ExitCode")
+    ("System.Environment" "getArgs" "getProgName" "lookupEnv" "getEnv")
+    ("Text.Read" "readMaybe" "readEither")
+    ("Text.Printf" "printf")
+    ("Debug.Trace" "trace" "traceShow")
+    ("Numeric" "showHex" "showFFloat" "readHex" "showOct")
+    ("GHC.Generics" "Generic")
+    ("GHC.Stack" "HasCallStack" "callStack" "prettyCallStack")))
+
+(define (module-exporting name)
+  (let ((s (written-name name)))
+    (and (not (has-con-prefix/symbol? name))
+	 (let ((entry (lisp:find-if
+			(lambda (e) (lisp:member s (cdr e) :test (function lisp:equal)))
+			*common-exports*)))
+	   (and entry (car entry))))))

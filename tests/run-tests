@@ -79,6 +79,8 @@ run_one() {
     [ $status -eq 142 ] && why="timed out after ${RT_LIMIT}s"
   elif [ -f "$base.stdout" ] && ! cmp -s "$base.stdout" "$out"; then
     why="wrong output"
+  elif [ -f "$base.stderr" ] && ! cmp -s "$base.stderr" "$err"; then
+    why="wrong messages"
   fi
 
   if [ -f "$base.xfail" ]; then
@@ -94,6 +96,7 @@ run_one() {
       echo "FAIL  $hs  ($why)"
       if [ "$RT_VERBOSE" -eq 1 ]; then
         [ -f "$base.stdout" ] && diff -u "$base.stdout" "$out" | head -40
+        [ -f "$base.stderr" ] && diff -u "$base.stderr" "$err" | head -40
         head -20 "$err"
       fi
     } > "$res"

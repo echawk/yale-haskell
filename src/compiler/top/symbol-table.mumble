@@ -915,10 +915,7 @@
     "The name ~a is imported into module ~a multiple times."
     name modname))
 
-(define (signal-undefined-symbol name)
-  (phase-error 'undefined-symbol
-    "The name ~A is undefined."
-    name))
+;;; (signal-undefined-symbol is in suggest.mumble.)
 
 (define (signal-class-name-required name def)
   (phase-error 'class-name-required

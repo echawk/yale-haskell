@@ -1,0 +1,6 @@
+tests/haskell98/errors/missing-argument.hs:7:15: error: [TYPE-ERROR]
+    There is no instance Num (Int -> Int), which the first argument of `+' needs.
+    It is a function: an argument of type Int seems to be missing.
+  |
+7 | main = print (f 1 + 2)
+  |               ^^^

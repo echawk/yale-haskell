@@ -1,0 +1,6 @@
+tests/haskell98/errors/plus-on-strings.hs:4:14: error: [TYPE-ERROR]
+    There is no instance Num String, which the first argument of `+' needs.
+    `++' joins two strings.
+  |
+4 | greet name = "Hello " + name
+  |              ^^^^^^^^

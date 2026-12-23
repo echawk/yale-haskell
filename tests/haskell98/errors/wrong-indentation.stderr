@@ -1,0 +1,8 @@
+tests/haskell98/errors/wrong-indentation.hs:6:6: error: [INVALID-SYNTAX]
+    Invalid syntax where a declaration is expected.
+    Line 6 begins at column 4, where no block has its items (columns 1 and 3):
+    it is read as part of the line before it.
+    Found: `->'
+  |
+6 |    3 -> "three"
+  |      ^^

@@ -1,0 +1,6 @@
+tests/haskell98/errors/missing-deriving.hs:6:14: error: [TYPE-ERROR]
+    There is no instance Show Color, which the first argument of `print' needs.
+    Add `deriving Show' to the declaration of Color, or an instance.
+  |
+6 | main = print Red
+  |              ^^^

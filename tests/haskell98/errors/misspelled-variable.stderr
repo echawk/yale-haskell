@@ -1,0 +1,6 @@
+tests/haskell98/errors/misspelled-variable.hs:6:31: error: [UNDEFINED-SYMBOL]
+    The variable `totl' is not in scope.
+    Perhaps you meant `total'.
+  |
+6 |   putStrLn ("Total: " ++ show totl)
+  |                               ^^^^

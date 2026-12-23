@@ -19,18 +19,33 @@
 
 ;;; The global *error-output-port* controls where errors are printer.
 
-;;; The strategy here is to first write a banner message based on the id and
-;;; type, write out the messages, and then take action depending on the type.
+;;; An error is printed as
+;;;
+;;;   FILE.hs:7:30: error: [TYPE-ERROR]
+;;;       message
+;;;     |
+;;;   7 | main = putStrLn ("Area: " ++ area 2 3)
+;;;     |                              ^^^^^^^^
+;;;
+;;; its place that of *context*, the AST node being compiled, unless the
+;;; caller gives one.  Then action is taken depending on the type.
 
 (define *in-error-handler?* '#f)
 
-(define (haskell-error id type messages)
-  (format *error-output-port* "~&[~A] ~A in phase ~A:~%"
-	  id (err-type->banner type) (dynamic *phase*))
-  (dolist (m messages)
-    (apply (function format) *error-output-port* m)
-    (fresh-line *error-output-port*))
-  (maybe-show-context (dynamic *context*))
+(define (haskell-error id type messages . maybe-place)
+  (let ((place (if (null? maybe-place)
+		   (context-place (dynamic *context*))
+		   (car maybe-place)))
+	(port  *error-output-port*))
+    (fresh-line port)
+    (format port "~A~A: [~A]~A~%"
+	    (if place (place->string place) "")
+	    (err-type->banner type) id
+	    (if (eq? type 'internal) (format '#f " in phase ~A" (dynamic *phase*)) ""))
+    (dolist (m messages)
+      (write-indented-lines (apply (function format) '#f m) port))
+    (when place
+      (write-source-excerpt place port)))
   (if (dynamic *in-error-handler?*)
       (error "Recursive error in haskell-error.")
       (begin
@@ -52,23 +67,97 @@
 
 (define (err-type->banner err-type)
   (cond ((eq? err-type 'warning)
-	 "Warning")
-	((eq? err-type 'recoverable)
-	 "Recoverable error")
-	((eq? err-type 'phase)
-	 "Phase error")
-	((eq? err-type 'fatal)
-	 "Fatal error")	
+	 "warning")
+	((memq err-type '(recoverable phase fatal))
+	 "error")
 	((eq? err-type 'internal)
-	 "Internal-error")
+	 "internal error")
 	(else "???")))
 
-(define (maybe-show-context context)
-  (when context
-    (with-slots source-pointer (line file) (ast-node-line-number context)
-      (fresh-line *error-output-port*)
-      (format *error-output-port* "Error occurred at line ~A in file ~A.~%"
-         line (filename-name file)))))
+(define (context-place context)
+  (and context (ast-node-line-number context)))
+
+;;; "FILE:LINE:COLUMN: ", the column counting from 1, as editors do.
+
+(define (place->string place)
+  (with-slots source-pointer (line file col) place
+    (if col
+	(format '#f "~A:~A:~A: " file line (1+ col))
+	(format '#f "~A:~A: " file line))))
+
+(define (write-indented-lines string port)
+  (dolist (l (message-lines (lisp:string-right-trim '(#\newline #\space) string)))
+    (format port "    ~A~%" l)))
+
+(define (message-lines string)
+  (let ((end (lisp:position #\newline string)))
+    (if end
+	(cons (substring string 0 end)
+	      (message-lines (substring string (1+ end) (string-length string))))
+	(list string))))
+
+;;; The line of the source at PLACE, the text there underlined (to the
+;;; line's end if it goes on).  Nothing if the text is not at hand.
+
+(define (write-source-excerpt place port)
+  (let ((text (source-line (source-pointer-file place) (source-pointer-line place))))
+    (when text
+      (let* ((text    (expand-tabs text))
+	     (n       (format '#f "~A" (source-pointer-line place)))
+	     (gutter  (make-string (string-length n) #\space))
+	     (col     (source-pointer-col place))
+	     (len     (string-length text)))
+	(format port "~A |~%~A | ~A~%" gutter n text)
+	(when (and col (<= col len))
+	  (let* ((end-col  (source-pointer-end-col place))
+		 (end      (cond ((not end-col) (1+ col))
+				 ((eqv? (source-pointer-end-line place)
+					(source-pointer-line place))
+				  end-col)
+				 (else len))))
+	    (format port "~A | ~A~A~%" gutter
+		    (make-string col #\space)
+		    (make-string (max 1 (- (min end len) col)) #\^))))))))
+
+;;; Columns as the lexer counts them: a tab goes to the next multiple
+;;; of 8.
+
+(define (expand-tabs line)
+  (if (not (lisp:find #\tab line))
+      line
+      (let ((col 0))
+	(call-with-output-string
+	  (lambda (out)
+	    (lisp:map '#f
+	      (lambda (c)
+		(if (char=? c #\tab)
+		    (let ((n (- 8 (modulo col 8))))
+		      (write-string (make-string n #\space) out)
+		      (incf col n))
+		    (begin (write-char c out) (incf col))))
+	      line))))))
+
+;;; Line N of FILE, or #f.  Texts that are not in a file (the prompt's)
+;;; are in *source-texts*, a list of (name . text).
+
+(define *source-texts* '())
+
+(define (source-line file n)
+  (let ((entry (lisp:assoc file (dynamic *source-texts*) :test (function lisp:equal))))
+    (cond (entry
+	   (let ((lines (message-lines (cdr entry))))
+	     (and (<= 1 n (length lines)) (list-ref lines (1- n)))))
+	  ((not (lisp:ignore-errors (file-exists? file))) '#f)
+	  (else
+	   (lisp:ignore-errors
+	     (call-with-input-file file
+	       (lambda (port)
+		 (let ((line '#f))
+		   (dotimes (i n)
+		     (setf line (read-line port)))
+		   (if (eof-object? line)
+		       '#f
+		       (lisp:string-right-trim '(#\return) line))))))))))
 
 ;;; A few entry points into the error system.
 ;;; As a matter of convention, there should be a signaling function defined

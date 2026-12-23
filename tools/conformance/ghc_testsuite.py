@@ -250,7 +250,7 @@ def normalise(s):
     return '\n'.join(' '.join(l.split()) for l in s.replace('\r', '').split('\n')).strip()
 
 
-COMPILE_ERR = re.compile(r'^\[([A-Z0-9-]+)\] (?:Phase|Fatal) error in phase (\w[\w-]*):\n(.*)$', re.M)
+COMPILE_ERR = re.compile(r'^(?:\S*: )?error: \[([A-Z0-9-]+)\]\n +(.*)$', re.M)
 
 
 def run_test(dirname, t, seconds, verbose):
@@ -291,7 +291,7 @@ def run_test(dirname, t, seconds, verbose):
     if p.returncode == 124:
         res, why = 'TIMEOUT', '%.0f s' % dt
     elif m and normalise(out) == '' and p.returncode != 0:
-        res, why = 'COMPILE', '[%s] %s: %s' % (m.group(1), m.group(2), m.group(3).strip()[:160])
+        res, why = 'COMPILE', '[%s] %s' % (m.group(1), m.group(2).strip()[:160])
     elif not ignore_out and normalise(out) != normalise(expected):
         res = 'RUNTIME' if p.returncode != code and p.returncode != 0 else 'WRONG'
         why = (err.strip().split('\n')[-1] if res == 'RUNTIME' else 'stdout differs')[:160]

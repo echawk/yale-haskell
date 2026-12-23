@@ -1,0 +1,21 @@
+tests/haskell98/errors/last-statement.hs:8:13: error: [TYPE-ERROR]
+    The first argument of `g' has the wrong type.
+      Expected: Int
+      Actual:   String
+  |
+8 |   let s = g "3"
+  |             ^^^
+tests/haskell98/errors/last-statement.hs:9:11: error: [TYPE-ERROR]
+    `g' is given too many arguments: it takes one, but there are 2.
+  |
+9 |       t = g 3 4
+  |           ^^^^^
+tests/haskell98/errors/last-statement.hs:10:3: error: [TYPE-ERROR]
+    This does not have the type that the signature of `main' gives it.
+      Expected: IO ()
+      Actual:   IO t1
+    (t1 is a number.)
+    The last statement gives the block's result: `return ()' gives none.
+   |
+10 |   return 5
+   |   ^^^^^^^^

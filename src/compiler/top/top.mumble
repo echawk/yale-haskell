@@ -38,6 +38,8 @@
     (source-filename "errors.mumble"))
   (unit tuple
     (source-filename "tuple.mumble"))
+  (unit suggest
+    (source-filename "suggest.mumble"))
   (unit symbol-table
     (source-filename "symbol-table.mumble"))
   )

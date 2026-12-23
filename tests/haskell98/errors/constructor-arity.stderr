@@ -1,0 +1,5 @@
+tests/haskell98/errors/constructor-arity.hs:4:3: error: [CONSTRUCTOR-ARITY]
+    The constructor Just takes one argument, but this pattern gives it 2.
+  |
+4 | f (Just x y) = x
+  |   ^^^^^^^^^^

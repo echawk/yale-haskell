@@ -18,6 +18,7 @@ only builds and runs `haskell98/smoke`.
 tests/<dialect>/<area>/<name>.hs        the program (module Main, defines main)
 tests/<dialect>/<area>/<name>.stdout    expected stdout, byte for byte
 tests/<dialect>/<area>/<name>.exit      expected exit status (optional; default 0)
+tests/<dialect>/<area>/<name>.stderr    expected compiler messages (optional; errors/)
 tests/<dialect>/<area>/<name>.stdin     stdin for the program (optional)
 tests/<dialect>/<area>/<name>.xfail     marks an expected failure; first line = reason
 tests/<dialect>/<area>/<name>.repl      an interactive session instead of a program:
@@ -39,6 +40,11 @@ tests/<dialect>/<area>/<name>.repl      an interactive session instead of a prog
   stderr, so for a compile error it is empty.  A
   runtime-error test can keep a `.stdout` with the output produced
   before the error.
+- **Messages.**  `haskell98/errors` has programs with one common mistake
+  each.  A `.stderr` file holds the compiler's whole message, byte for
+  byte.  The wording is ours, not GHC's, so these files are written from
+  what the compiler prints, once a person has checked that the message
+  names the mistake and that the text underlined is where it is.
 - **Compiler options.**  A `.flags` file holds options for
   `bin/yale-haskell` on its first line, e.g. `--haskell2010`.
 - `.hs` files with neither `.stdout` nor `.exit` are not tests (e.g.

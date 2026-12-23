@@ -26,4 +26,15 @@
 (define *token-stream* '())  ;  remaining tokens to be parsed
 (define *token* '())         ;  current token type
 (define *token-args* '())    ;  current token arguments
+
+;;; Each token's place in the file, (line col end-line end-col), by the
+;;; token itself; those that layout inserts have none.  The current
+;;; token's, or #f, and that of the last one read before it.
+(define *token-places* '#f)
+(define *token-place* '#f)
+(define *last-token-place* '#f)
+
+;;; The columns of the blocks open where the current line began, the
+;;; innermost first (for an error's hint).
+(define *line-start-blocks* '())
 (define *layout-stack* '())  ;  columns at which layout is being done

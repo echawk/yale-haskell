@@ -109,6 +109,7 @@
   (setf *save-col?* '#f)
   (setf *port* port)
   (setf *tokens* '())
+  (setf *token-places* (lisp:make-hash-table :test (function lisp:eq)))
   (setf *char* (lex-read-char *port*))
   (setf *peek-char* (lex-read-char *port*))
   (when (eof-object? *char*)

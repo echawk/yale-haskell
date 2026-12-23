@@ -48,9 +48,10 @@
 		   (import-decl-module-name import-decl))))
 	      (else
 	       (dolist (entity specs)
-		 (signal-entity-not-found
-		   (entity-name entity)
-		   (import-decl-module-name import-decl)))))
+		 (remember-context entity
+		   (signal-entity-not-found
+		     (entity-name entity)
+		     (import-decl-module-name import-decl))))))
 	(find-unused-renamings renamings import-decl)))))
 
 (define (find-unused-renamings renamings import-decl)
@@ -91,6 +92,37 @@
 
 
 (define (signal-undefined-module-import name)
+  (let ((like (similar-module-names (symbol->string name))))
+    (if (null? like)
+	(signal-undefined-module-import-1 name)
+	(haskell-error 'undefined-module-import 'fatal
+	  (list (list "Cannot find module ~A, imported by module ~A." name *module-name*)
+		(list "Perhaps you meant ~A." (quoted-alternatives like)))))))
+
+;;; Of the modules that programs import most.
+
+(define (similar-module-names s)
+  (let ((found '()))
+    (dolist (m *common-modules*)
+      (let ((d (name-distance s m 2)))
+	(when d (push (cons d m) found))))
+    (map (function cdr)
+	 (let ((sorted (lisp:sort found (lambda (a b) (< (car a) (car b))))))
+	   (lisp:subseq sorted 0 (min 3 (length sorted)))))))
+
+(define *common-modules*
+  (append (map (function car) *common-exports*)
+	  '("Data.Map" "Data.Map.Strict" "Data.Set" "Data.IntMap" "Data.Sequence"
+	    "Data.Text" "Data.ByteString" "Data.Complex" "Data.Monoid"
+	    "Data.Semigroup" "Data.Typeable" "Data.Dynamic" "Data.String"
+	    "Data.Tuple" "Data.Version" "Data.Time" "Data.Vector"
+	    "Control.Monad.State" "Control.Monad.Reader" "Control.Monad.Writer"
+	    "Control.Monad.ST" "Control.Monad.Trans" "Control.Arrow"
+	    "Control.Category" "Control.Concurrent.MVar" "Control.Concurrent.STM"
+	    "Data.STRef" "Data.Array.ST" "Data.Array.Unboxed" "System.Process"
+	    "System.Directory" "System.FilePath" "System.Random" "System.CPUTime")))
+
+(define (signal-undefined-module-import-1 name)
   (fatal-error 'undefined-module-import
 	       "Cannot find module ~A, imported by module ~A.~%No unit this one imports defines it, and none of ~A.hu, ~A.hs or~%~A.lhs next to the importing file, nor $HASKELL_LIBRARY/~A.hu, exists."
 	       name *module-name* name name name name))
@@ -120,8 +152,20 @@
     name *module-name*))
 
 (define (signal-entity-not-found name module-name)
-  (fatal-error 'entity-not-found
-    "The entity ~a is not exported from module ~a." name module-name))
+  (let ((like (exported-names-like name module-name)))
+    (haskell-error 'entity-not-found 'fatal
+      (cons (list "The module ~A does not export `~A'." module-name (written-name name))
+	    (if (null? like)
+		'()
+		(list (list "Perhaps you meant ~A." (quoted-alternatives like))))))))
+
+(define (exported-names-like name module-name)
+  (let ((mod   (locate-module module-name))
+	(names '()))
+    (when mod
+      (table-for-each (lambda (key group) (declare (ignore group)) (push key names))
+		      (module-export-table mod)))
+    (similar-names name names)))
 
 (define (signal-synonym-needs-dots name module-name)
   (declare (ignore module-name))

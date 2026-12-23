@@ -330,8 +330,8 @@
 	  ;; (with the argument's givens: its equalities hold here too)
 	  (type-unify arg-type type
 	    (type-mismatch arg
-	      "The argument is not as polymorphic as its type requires"
-	      arg-type type))
+	      "The argument is not as polymorphic as its type requires."
+	      "Expected" type "Actual" arg-type))
 	  (**lambda/pat (reverse dict-pats) arg1))))))
 
 ;;; In the application OBJECT, a function of type FN-TYPE: when it is a

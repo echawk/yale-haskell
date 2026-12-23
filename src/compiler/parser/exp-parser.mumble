@@ -11,18 +11,21 @@
 	   (let ((signature (parse-signature)))
 	     (if *signature-wildcard?*
 		 (begin (setf *signature-wildcard?* '#f) exp)
-		 (make exp-sign (exp exp) (signature signature)))))
+		 (save-parser-context/from exp
+		   (make exp-sign (exp exp) (signature signature))))))
    (else exp))))
 
 (define (parse-exp-i)  ;; This collects a list of exps for later prec parsing
   (let ((exps (parse-infix-exps)))
     (if (null? (cdr exps))
 	(car exps)
-	(make pp-exp-list (exps exps)))))
+	(save-parser-context/from (car exps)
+	  (make pp-exp-list (exps exps))))))
 
 (define (parse-infix-exps)
   (token-case
-     (- (cons (make negate) (parse-infix-exps)))
+     (- (let ((neg (save-parser-context/keyword (make negate))))
+	  (cons neg (parse-infix-exps))))
      (\\ (parse-lambda-infix))
      (|let| (list (parse-let)))
      (|if| (list (parse-if)))
@@ -76,12 +79,14 @@
     ((no-advance satisfies at-type-application?)
      (advance-token)
      (let ((type (parse-atype)))
-       (parse-possible-app (make type-app (exp exp) (type type)))))
+       (parse-possible-app
+	(save-parser-context/from exp (make type-app (exp exp) (type type))))))
     ((no-advance satisfies then-keyword-here?)
      (list exp))
     (aexp-start
      (let ((exp2 (parse-aexp)))
-      (parse-possible-app (make app (fn exp) (arg exp2)))))
+      (parse-possible-app
+       (save-parser-context/from exp (make app (fn exp) (arg exp2))))))
     ;; BlockArguments (GHC): f do ..., f \x -> ..., when c case ...
     ((no-advance satisfies block-argument-start?)
      (parse-block-argument exp))
@@ -101,15 +106,18 @@
   (and (memq *token* '(|do| \\ |case| |let| |if|))
        (language-extension? "BlockArguments")))
 
+(define (block-argument-app fn arg)
+  (save-parser-context/from fn (make app (fn fn) (arg arg))))
+
 (define (parse-block-argument exp)
   (token-case
-    (|do| (parse-possible-app (make app (fn exp) (arg (parse-do)))))
-    (|case| (parse-possible-app (make app (fn exp) (arg (parse-case)))))
+    (|do| (parse-possible-app (block-argument-app exp (parse-do))))
+    (|case| (parse-possible-app (block-argument-app exp (parse-case))))
     (\\ (if (eq-token? '|case|)
-	     (parse-operator-after (make app (fn exp) (arg (parse-lambda))))
-	     (list (make app (fn exp) (arg (parse-lambda))))))
-    (|let| (list (make app (fn exp) (arg (parse-let)))))
-    (|if| (list (make app (fn exp) (arg (parse-if)))))))
+	     (parse-operator-after (block-argument-app exp (parse-lambda)))
+	     (list (block-argument-app exp (parse-lambda)))))
+    (|let| (list (block-argument-app exp (parse-let))))
+    (|if| (list (block-argument-app exp (parse-if))))))
 
 ;;; A lambda as an operand: it extends as far as it can, but \case's
 ;;; alternatives are a block, which layout may close before an operator
@@ -140,7 +148,7 @@
 
 (define (parse-lambda)
   (trace-parser lambda
-   (save-parser-context
+   (save-parser-context/keyword
     (cond ((and (haskell98?) (eq-token? '|case|))
 	   (parse-lambda-case))
 	  ((and (at-varid-named? "cases") (language-extension? "LambdaCase"))
@@ -214,7 +222,7 @@
 
 (define (parse-lambda-1)
   (trace-parser lambda
-   (save-parser-context
+   (save-parser-context/keyword
     (let* ((pats (parse-apat-list))
 	   (views (take-view-patterns)))
       (require-token -> (signal-missing-token "`->'" "lambda expression"))
@@ -234,7 +242,7 @@
 
 (define (parse-let)
   (trace-parser let
-   (save-parser-context
+   (save-parser-context/keyword
     (let ((decls (parse-decl-list)))
       (require-token |in| (signal-missing-token "`in'" "let expression"))
       (let ((exp (parse-exp)))
@@ -282,7 +290,7 @@
 
 (define (parse-multiway-if)
   (trace-parser if
-   (save-parser-context
+   (save-parser-context/keyword
     (begin
       (advance-token)
       ;; the alternatives are a layout block: a | left of the first one's
@@ -299,7 +307,7 @@
 
 (define (parse-if-1)
   (trace-parser if
-   (save-parser-context
+   (save-parser-context/keyword
     (let ((test-exp (parse-exp)))
       (skip-semicolon-before '|then|)
       (require-token |then| (signal-missing-token "`then'" "if expression"))
@@ -317,7 +325,7 @@
 
 (define (parse-case)
   (trace-parser case
-   (save-parser-context
+   (save-parser-context/keyword
     (let ((exp (parse-exp)))
       (require-token |of| (signal-missing-token "`of'" "case expression"))
       (let ((alts (start-layout (function parse-alts))))
@@ -402,8 +410,11 @@
 ;;; Record construction and update bind tighter than application
 ;;; (report 3.15): f r {x = 1} is f (r {x = 1}).
 
+;;; Its place includes its parentheses.
+
 (define (parse-aexp)
-  (parse-record-suffixes (parse-aexp-1)))
+  (save-parser-context
+    (parse-record-suffixes (parse-aexp-1))))
 
 (define (parse-record-suffixes exp)
   (if (and (eq? *token* '\{) (feature? 'records))
@@ -490,7 +501,7 @@
 (define (parse-aexp-1)
  (trace-parser aexp
   (token-case
-    (var (save-parser-context (var->ast)))
+    (var (var->ast))
     ;; UnboxedSums: (# | x | #) is Right (Left x) etc., nested Eithers
     (open-usum
      (let ((slots (parse-usum-slots (function parse-exp))))
@@ -500,7 +511,7 @@
     ;; LexicalNegation: -x, tight, is negate x (lexer.mumble)
     (tight-minus
      (make app (fn (**var/def (core-symbol "negate"))) (arg (parse-aexp))))
-    (con (save-parser-context (magic-hash-con (con->ast))))
+    (con (magic-hash-con (con->ast)))
     (literal (overloaded-string (literal->ast)))
     ((no-advance ipvar)
      (let ((name (car *token-args*)))
@@ -609,7 +620,7 @@
 	  (signal-invalid-syntax
 	    "a list, sequence, or list comprehension")))))))
     (else
-     (signal-invalid-syntax "an aexp")))))
+     (signal-invalid-syntax "an expression")))))
 
 (define (lexical-minus-section?)
   (and (at-varsym/-?) (language-extension? "LexicalNegation")))
@@ -687,7 +698,7 @@
 
 (define (parse-do . qualifier)
   (trace-parser do
-   (save-parser-context
+   (save-parser-context/keyword
     (let ((stmts (start-layout (function parse-stmts))))
       (make do-exp (stmts stmts)
 	    (qualifier (if (pair? qualifier) (car qualifier) '#f)))))))
@@ -789,7 +800,7 @@
 ;;; Assume | has been consumed
 
 (define (parse-list-comp exp)
- (save-parser-context 
+ (save-parser-context/from exp
   (let ((branches (map (function expand-transform-quals) (parse-qual-branches))))
     (cond ((not (null? (cdr branches)))
 	   (build-parallel-list-comp exp branches))

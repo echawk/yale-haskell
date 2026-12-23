@@ -1,0 +1,36 @@
+tests/haskell98/errors/misspelled-names.hs:8:6: error: [UNDEFINED-SYMBOL]
+    The constructor `Circel' is not in scope.
+    Perhaps you meant `Circle'.
+  |
+8 | area (Circel r) = 3 * r
+  |      ^^^^^^^^^^
+tests/haskell98/errors/misspelled-names.hs:12:9: error: [UNDEFINED-SYMBOL]
+    The variable `sort' is not in scope.
+    `sort' is in Data.List: import Data.List (sort).
+   |
+12 | names = sort ["b", "a"]
+   |         ^^^^
+tests/haskell98/errors/misspelled-names.hs:16:3: error: [UNDEFINED-SYMBOL]
+    The variable `forM_' is not in scope.
+    `forM_' is in Control.Monad: import Control.Monad (forM_).
+   |
+16 |   forM_ names putStrLn
+   |   ^^^^^
+tests/haskell98/errors/misspelled-names.hs:17:10: error: [UNDEFINED-SYMBOL]
+    The variable `M.lokup' is not in scope.
+    Perhaps you meant `M.lookup'.
+   |
+17 |   print (M.lokup 1 M.empty)
+   |          ^^^^^^^
+tests/haskell98/errors/misspelled-names.hs:18:10: error: [UNDEFINED-SYMBOL]
+    The variable `maximun' is not in scope.
+    Perhaps you meant `maximum'.
+   |
+18 |   print (maximun [1, 2])
+   |          ^^^^^^^
+tests/haskell98/errors/misspelled-names.hs:19:16: error: [UNDEFINED-SYMBOL]
+    The operator `<&>' is not in scope.
+    `<&>' is in Data.Functor: import Data.Functor ((<&>)).
+   |
+19 |   print (names <&> length)
+   |                ^^^

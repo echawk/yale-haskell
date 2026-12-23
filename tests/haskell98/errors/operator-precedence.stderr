@@ -1,0 +1,8 @@
+tests/haskell98/errors/operator-precedence.hs:7:3: error: [TYPE-ERROR]
+    The first argument of `++' has the wrong type.
+      Expected: [t1]
+      Actual:   IO ()
+    A function's arguments bind tighter than `++': parentheses may be missing.
+  |
+7 |   putStrLn "Hello " ++ name
+  |   ^^^^^^^^^^^^^^^^^

@@ -844,7 +844,11 @@
 		 (eq? (var-ref-var var) *undefined-def*)
 		 (eq? (resolve-toplevel-name (var-ref-name var)) '#f))
 	    (setf (var-ref-var var) (tuple-2-1 by-name))
-	    (resolve-var var)))
+	    (if (and (eq? (var-ref-var var) *undefined-def*)
+		     (eq? (resolve-toplevel-name (var-ref-name var)) '#f))
+		(remember-context var
+		  (signal-not-in-class (var-ref-name var) new-instance-vars))
+		(resolve-var var))))
       (let* ((by-name (lisp:find (var-ref-name var) new-instance-vars
 				 :key (lambda (m-v) (def-name (tuple-2-1 m-v)))))
 	     (method (if (and by-name
@@ -856,7 +860,8 @@
           (cond ((memq method methods-used)
 		 (signal-multiple-instance-def method))
 		((eq? m-v '#f)
-		 (signal-not-in-class method))
+		 (remember-context var
+		   (signal-not-in-class (def-name method) new-instance-vars)))
 		(else
 		 (setf (var-ref-name var) (def-name (tuple-2-2 m-v)))
 		 (setf (var-ref-var var) (tuple-2-2 m-v))
@@ -869,11 +874,23 @@
     "The instance declaration has multiple definitions of the method ~a."
      method))
 
-(define (signal-not-in-class method)
-  (phase-error 'not-in-class
-    "The instance declaration includes a definition for ~a,~%~
-     which is not one of the methods for this class."
-    method))
+;;; NAME is defined in an instance of a class whose methods are those of
+;;; INSTANCE-VARS, (method variable) pairs.
+
+(define (signal-not-in-class name instance-vars)
+  (let* ((methods (map (lambda (m-v) (def-name (tuple-2-1 m-v))) instance-vars))
+	 (class   (and (pair? instance-vars)
+		       (method-var-class (tuple-2-1 (car instance-vars)))))
+	 (like    (similar-names name methods)))
+    (haskell-error 'not-in-class 'phase
+      (cons (list "`~A' is not a method of the class~A." (written-name name)
+		  (if class (format '#f " ~A" (def-name class)) ""))
+	    (cond ((not (null? like))
+		   (list (list "Perhaps you meant ~A." (quoted-alternatives like))))
+		  ((null? methods) '())
+		  (else
+		   (list (list "Its methods are ~A."
+			       (join-words (map (function written-name) methods))))))))))
 
 
 (define (method-def-var method-var inst)

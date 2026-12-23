@@ -30,6 +30,17 @@
 
 (define *type-error-handlers* '())
 (define *type-error-recovery* '())
+(define *type-checked-modules* '())   ; the names of those being checked
+(define *type-error-seen?* '#f)       ; in them
+(define *reported-ambiguities* '())   ; type variables (default.mumble)
+
+;;; The instance variables each signature was checked with: the instance
+;;; generalize-overloaded-type makes is linked to it, those only its
+;;; context mentions included (ce of Agda's prettyAs, (ConOfAbs a ~
+;;; [ce], Pretty ce) => a -> m Doc, which the body's pretty is at).
+;;; The placeholders are resolved with them too (dictionary.mumble's
+;;; rigid-catch-all-instance).
+(define *checked-signature-vars* (lisp:make-hash-table :test (function lisp:eq)))
 
 
 ;;; This associates a type checker function with an ast type.  The variable

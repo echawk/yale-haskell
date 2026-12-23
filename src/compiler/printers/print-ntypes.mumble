@@ -5,9 +5,12 @@
 (define-ast-printer ntyvar (object xp)
   (let ((object (prune object)))
     (if (ntyvar? object)
-	(begin
-	  (write-char #\t xp)
-	  (write (tyvar->number object) xp))
+	(let ((named (assq object (dynamic *printed-tyvar-names*))))
+	  (if named
+	      (write-string (cdr named) xp)
+	      (begin
+		(write-char #\t xp)
+		(write (tyvar->number object) xp))))
 	(write object xp))))
 
 ;;; Various type special cases have a magic cookie in the def field.

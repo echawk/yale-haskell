@@ -10,6 +10,37 @@
 			(and nd (cdr nd))))
 		    classes))))
 
+;;; The variable of a signature: not ambiguous, but without a constraint
+;;; that the definition needs (same :: a -> a -> Bool; same x y = x == y).
+
+(define (signal-missing-constraint type def sig)
+  (remember-context def
+    (haskell-error 'missing-constraint 'phase
+      (map (lambda (l) (list "~A" l))
+	   (missing-constraint-lines (car sig) (cdr sig) (ntyvar-context type))))))
+
+;;; One report for each type variable, however many uses it has; and none
+;;; once a type error has been reported: what it left unknown is not the
+;;; program's ambiguity.
+
+(define (ambiguity-reported? type)
+  (or (dynamic *type-error-seen?*)
+      (memq type *reported-ambiguities*)
+      (begin (push type *reported-ambiguities*) '#f)))
+
+(define (signal-ambiguous-type type classes def)
+  (when (not (ambiguity-reported? type))
+    (let ((sig (signature-of-tyvar type)))
+      (if sig
+	  (signal-missing-constraint type def sig)
+	  (remember-context def
+	    (haskell-error 'ambiguous-type 'phase
+	      (list (list "The type used here is ambiguous: it must be in ~A,~%but nothing says which type it is."
+			  (join-words (map (lambda (c) (symbol->string (def-name c)))
+					   classes)))
+		    (list "A type signature decides it, as in (read s :: Int).")))))))
+  '#f)
+
 (define (maybe-default-ambiguous-tyvar type def module)
   (let ((classes (ntyvar-context type)))
    (if (and (not (null? classes)) (named-default-types classes module))
@@ -30,10 +61,7 @@
 	      ((not (eq? (class-kind class) 'standard))
 	       (setf non-standard? '#t))))
       (cond ((or non-standard? (not numeric?))
-	     (remember-context def
- 	       (phase-error 'Non-defaultable-ambiguous-context
-"An ambiguous context, ~A, cannot be defaulted.~%Ambiguity in call to ~A~%"
-                  classes def))
+	     (signal-ambiguous-type type classes def)
 	     '#f)
 	    (else
 	     (find-default-type type classes classes
@@ -45,10 +73,7 @@
 
 (define (find-default-type tyvar classes all-classes defaults)
   (cond ((null? defaults)
-	 (phase-error 'no-default-applies
-	    "Ambiguous context: ~A~%No default applies.~%"
-	    all-classes)
-	 '#f)
+	 (signal-ambiguous-type tyvar all-classes (dynamic *context*)))
 	((null? classes)
 	 (instantiate-tyvar tyvar (car defaults))
 	 '#t)

@@ -1,0 +1,11 @@
+tests/haskell98/errors/not-a-method.hs:8:10: error: [UNDEFINED-SYMBOL]
+    The type or class `Eqq' is not in scope.
+  |
+8 | instance Eqq T where
+  |          ^^^
+tests/haskell98/errors/not-a-method.hs:6:3: error: [NOT-IN-CLASS]
+    `shw' is not a method of the class Show.
+    Perhaps you meant `show'.
+  |
+6 |   shw _ = "T"
+  |   ^^^
