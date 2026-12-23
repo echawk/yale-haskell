@@ -183,11 +183,17 @@ readChan name fail succ =
 
 appendChan name contents fail succ =
  if name == stdout then
-    putStr contents `thenIO_` succ
+    appendChars primStdout contents `thenIO_` succ
  else if name == stderr then
-    primHPutStr primStderr contents `thenIO_` succ
+    appendChars primStderr contents `thenIO_` succ
  else
     badChan fail name
+
+-- Each character is written once it is evaluated: what precedes an error
+-- in the string is output (putStr, as GHC's, writes it in larger pieces).
+appendChars :: HandleObj -> String -> IO ()
+appendChars h []     =  returnIO ()
+appendChars h (c:cs) =  primHPutChar h c `thenIO_` appendChars h cs
 
 badChan f name = f (userError ("Improper IO Channel: " ++ name))
 

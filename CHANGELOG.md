@@ -29,6 +29,24 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
 - **Safe mode:** `YALE_HASKELL_SAFETY=1` or `3` compiles programs and
   library modules with type checks, and `make SAFE=1` builds a compiler
   whose Prelude and runtime have them too (README.md).
+- **GHC's testsuite:** 704 of the 1,054 programs that
+  tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
+  listed by cause in doc/plans/CONFORMANCE.md.
+- **Wrong results fixed:**
+  - A constructor matched where it is built evaluates its strict fields
+    (`case U undefined 1 of U _ y -> y`, U's first field strict).
+  - A method whose own context constrains a multi-parameter class's
+    variable (`m :: (Show r, Monad m) => ..` in `class L r e`) got its
+    dictionaries in the wrong order when called through a dictionary.
+  - `(fst p, snd p)` is a pair also when p is undefined or defined by it.
+  - An array of characters (`writeCharArray#`) held the wrong bytes.
+- **Instances that refer to themselves** (`Show (f (Fix f)) => Show (Fix
+  f)`) compile.
+- **Exceptions:** `throwTo` and `killThread` return once the exception is
+  raised, none is lost, and a handler runs masked, as in GHC.
+  PatternMatchFail, RecSelError, RecConError, NoMethodError and
+  NonTermination catch the runtime's own errors, which ErrorCall no longer
+  does.  An exception inside a string being written is caught as itself.
 - **Type system:**
   - ImplicitParams: `?x :: t` is PreludeModern's `IP "x" t`, `?x` is
     `ip @"x"`, and `let ?x = e` gives the constraint to its body.
@@ -48,7 +66,8 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   - MonoLocalBinds (with TypeFamilies or GADTs); ConstrainedClassMethods;
     a constraint at a concrete type without an instance is kept as a
     given; instances at a variable application, `C (t a)`.
-- **Syntax:** ApplicativeDo; RebindableSyntax's `if`; UnicodeSyntax;
+- **Syntax:** `\cases`; or-patterns; n+k patterns with NPlusKPatterns;
+  infix type variables; `rec` with Arrows; ApplicativeDo; RebindableSyntax's `if`; UnicodeSyntax;
   MultiWayIf layout; record pattern synonyms (`pattern P{f} = ..`) and
   `P {}`; `x :: t | g = e`; `forall {k}`; naked top-level splices
   starting with a bracket.
@@ -62,6 +81,11 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   through shared dictionaries and with inferred contexts; standalone
   deriving keeps its context; Functor, Foldable and Traversable through
   tuple fields.
+- **Low-level:** some 400 more of GHC's primitive operations (sized
+  integers, unaligned access, compare-and-swap, exceptions, STM and
+  threads by State#), GHC.Num.Integer, GHC.Num.Natural, GHC.Classes,
+  GHC.Enum, GHC.Magic, GHC.OldList, Data.STRef.Lazy, threadStatus,
+  listThreads, showHFloat, showBin, bitReverse8 to 64.
 - **Libraries:** GHC.Float, GHC.Ix, GHC.Fingerprint.Type,
   GHC.IO.Exception, GHC.Compact, Data.Array.Unsafe, Data.String.UTF8,
   STM's TVar, TMVar, TChan, TQueue and TBQueue modules, mtl's

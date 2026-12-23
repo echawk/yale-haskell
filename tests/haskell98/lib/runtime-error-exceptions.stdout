@@ -1,0 +1,12 @@
+fun: PatternMatchFail
+case: PatternMatchFail
+let: PatternMatchFail
+lam: PatternMatchFail
+sel: RecSelError
+con: RecConError
+upd: PatternMatchFail
+meth: NoMethodError
+guard: PatternMatchFail
+multi: PatternMatchFail
+err: ErrorCall
+loop: NonTermination

@@ -426,47 +426,63 @@
   0)
 
 ;;; primHPutStr :: Handle -> String -> IO ()    (NoConversion)
-;;; Writes the Haskell string as it is evaluated, so that infinite or
-;;; partially failing strings behave as in H98.
+;;; The string is evaluated a piece at a time into a buffer, and each piece
+;;; then written, as GHC's hPutStr does: a line when line-buffered, a
+;;; character when unbuffered, 2048 characters otherwise.  So an infinite
+;;; string is written as it is produced, and what an exception in the string
+;;; leaves behind is GHC's output.  The evaluation is outside
+;;; with-handle-errors: its exceptions are not the handle's.
+;;; With threads each piece ends at a newline and is written under the
+;;; lock, so that lines written by different threads do not mix.
 (define (prim.h-put-str h s state)
   (declare (ignore state))
   (check-writable h "hPutStr")
-  (if *parallel-active*
-      (h-put-str-chunks h s)
-      (let ((stream    (handle-stream h))
-	    (newline?  '#f))
-	(with-handle-errors "hPutStr" h
-	  (do ((s1 s (force (cdr s1))))
-	      ((null? s1))
-	    (let ((ch  (integer->char (force (car s1)))))
-	      (lisp:write-char ch stream)
-	      (when (char=? ch #\newline)
-		(setf newline? '#t)
-		(when (eqv? (haskell-handle-buffering h) 0)
-		  (lisp:force-output stream))))))
-	(after-output h newline?)))
+  (let ((mode  (haskell-handle-buffering h)))
+    (if (and (eqv? mode 0) (not *parallel-active*))
+	(h-put-str-unbuffered h s)
+	(let ((buf  (take-output-buffer)))
+	  (h-put-str-pieces h s buf (or (eqv? mode 1) *parallel-active*))
+	  (setf *output-buffer* buf))))
   (box 0))
 
-;;; With threads: the string evaluated a line (or 512 characters) at a
-;;; time outside the lock, each piece written under it, so that lines
-;;; written by different threads do not mix.
-(define (h-put-str-chunks h s)
-  (let ((buf  (lisp:make-array 512 :element-type 'lisp:character
-			       :fill-pointer 0)))
-    (do ((s1 s))
-	((null? s1))
-      (setf (lisp:fill-pointer buf) 0)
-      (let ((newline?  '#f))
-	(do ()
-	    ((or (null? s1) newline? (eqv? (lisp:fill-pointer buf) 512)))
-	  (let ((ch  (integer->char (force (car s1)))))
-	    (lisp:vector-push ch buf)
-	    (when (char=? ch #\newline) (setf newline? '#t))
-	    (setf s1 (force (cdr s1)))))
-	(with-handle-errors "hPutStr" h
-	  (with-io-lock
-	    (lisp:write-string buf (handle-stream h))
-	    (after-output h newline?)))))))
+(define (h-put-str-unbuffered h s)
+  (do ((s1 s (force (cdr s1))))
+      ((null? s1))
+    (let ((ch  (integer->char (force (car s1)))))
+      (with-handle-errors "hPutStr" h
+	(lisp:write-char ch (handle-stream h)))))
+  (with-handle-errors "hPutStr" h
+    (after-output h '#f)))
+
+(define-integrable output-buffer-size 2048)
+
+;;; A buffer kept for the next hPutStr (another one while it is in use:
+;;; the string's evaluation may write too).
+(define *output-buffer* '#f)
+
+(define (take-output-buffer)
+  (let ((buf  (if *parallel-active* '#f *output-buffer*)))
+    (setf *output-buffer* '#f)
+    (or buf (lisp:make-string output-buffer-size))))
+
+(define (h-put-str-pieces h s buf at-newline?)
+  (declare (type (lisp:simple-array lisp:character (lisp:*)) buf))
+  (do ((s1 s))
+      ((null? s1))
+    (let ((n  0)
+	  (newline?  '#f))
+      (declare (type fixnum n))
+      (do ()
+	  ((or (null? s1) newline? (eqv? n output-buffer-size)))
+	(let ((ch  (integer->char (force (car s1)))))
+	  (setf (lisp:schar buf n) ch)
+	  (incf n)
+	  (when (and at-newline? (char=? ch #\newline)) (setf newline? '#t))
+	  (setf s1 (force (cdr s1)))))
+      (with-handle-errors "hPutStr" h
+	(with-io-lock
+	  (lisp:write-string buf (handle-stream h) :end n)
+	  (after-output h newline?))))))
 
 ;;; Queries
 

@@ -176,7 +176,8 @@
 ;;; the system state; the result is unboxed and reboxed by the wrapper.
 
 (define (prim.catch-io action handler)
-  (let ((result
+  (let ((mask (prim.get-mask))
+	(result
 	 (let ((mark  (dynamic *blackhole-trail*)))
 	   ;; Thunks left blackholed by an evaluation abandoned inside the
 	   ;; protected action are restored before the handler runs.
@@ -191,7 +192,11 @@
 	       (cons '#f c))))))
     (if (car result)
 	(cdr result)
-	(apply-2 handler (box (cdr result)) (box 'state)))))
+	(begin
+	  ;; an IOError another thread threw leaves this one masked
+	  (when (not (eqv? (prim.get-mask) mask))
+	    (prim.set-mask mask))
+	  (apply-2 handler (box (cdr result)) (box 'state))))))
 
 ;;; primIOError :: IOErr -> IO a
 (define (prim.throw-io err)

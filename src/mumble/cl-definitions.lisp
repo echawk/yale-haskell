@@ -1371,8 +1371,17 @@
 #+wcl
 (define-mumble-synonym mumble::exit lisp:quit)
 
+;;; What C code called through the FFI wrote with stdio (fflush (NULL)):
+;;; :abort skips C's own exit.
+#+sbcl
+(cl:defun cl-user::flush-c-output ()
+  (sb-alien:alien-funcall
+    (sb-alien:extern-alien "fflush" (function sb-alien:int sb-sys:system-area-pointer))
+    (sb-sys:int-sap 0)))
+
 #+sbcl
 (define-mumble-function mumble::exit (&optional (code 0))
+  (cl-user::flush-c-output)
   (sb-ext:exit :code code :abort t))
 
 #+ccl
@@ -1678,7 +1687,9 @@
 ;;; subnormal and overflowing results are left to the host.
 
 (define-mumble-function mumble::rational->float (r type)
-  #+sbcl (coerce r type)
+  ;; (1e400 is infinity, also while the compiler folds constants)
+  #+sbcl (sb-int:with-float-traps-masked (:overflow :underflow :inexact)
+           (coerce r type))
   #-sbcl
   (if (zerop r)
       (coerce 0 type)

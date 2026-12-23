@@ -19,7 +19,8 @@ module Control.Exception (
     SomeAsyncException(SomeAsyncException), asyncExceptionToException,
     asyncExceptionFromException, BlockedIndefinitelyOnMVar(..),
     BlockedIndefinitelyOnSTM(..), Deadlock(..), NonTermination(..),
-    NestedAtomically(..), interruptible,
+    NestedAtomically(..), ArrayException(..), AllocationLimitExceeded(..),
+    interruptible,
     Exception(toException, fromException, displayException),
     Handler(Handler), catches, catchJust, handleJust, tryJust,
     catch, handle, try, evaluate, throw, throwIO,
@@ -104,8 +105,9 @@ instance Exception IOError where
 instance Exception ErrorCall where
   toException (ErrorCall m) = SomeException (primMakeErrorCall m)
   fromException (SomeException e)
-    | primExcKind e == 1 = Just (ErrorCall (primExcMessage e))
+    | primExcKind e == 1, NotRuntimes <- runtimeError m = Just (ErrorCall m)
     | otherwise          = Nothing
+    where m = primExcMessage e
 
 instance Exception ArithException where
   toException a = SomeException (primMakeArithError (arithCode a))
@@ -203,9 +205,35 @@ errorCallParts :: ErrorCall -> (String, String)
 errorCallParts (ErrorCall m) = (m, "")
 
 -- The exceptions base's runtime raises for a failed match, a missing
--- record field or method, a deferred type error: here they are raised
--- only by throw (the runtime's own are ErrorCalls), and are for
--- handlers and instances that name them (cmdargs').
+-- record field or method, a deferred type error, an infinite loop.  Yale
+-- Haskell's runtime raises an error call for each, told by its message.
+data RuntimeError = NotRuntimes | MatchFail | SelError | ConError | NoMethod
+                  | Loop
+  deriving Eq
+
+runtimeError :: String -> RuntimeError
+runtimeError m = case m of
+  'P':_ | starts "Pattern match failed"                  -> MatchFail
+  'N':_ | starts "No match in record update"             -> MatchFail
+        | starts "No match in record selector "          -> SelError
+        | starts "No method declared for method "        -> NoMethod
+  'M':_ | starts "Missing field " &&
+          take 3 (drop 3 (words m)) == ["in", "record", "construction"]
+                                                         -> ConError
+  '<':_ | m == "<<loop>>"                                -> Loop
+  'V':_ | starts "Variable " &&
+          drop 2 (words m) == ["has", "an", "infinite", "loop."] -> Loop
+  _                                                      -> NotRuntimes
+  where starts p = take (length p) m == p
+
+-- The runtime's error of this kind, or one thrown as the type's own value.
+fromRuntime :: Typeable e => RuntimeError -> (String -> e) -> SomeException -> Maybe e
+fromRuntime k con (SomeException x) = case primExcKind x of
+  3 -> fromDynamic (primExcValue x)
+  1 | runtimeError m == k -> Just (con m)
+  _ -> Nothing
+  where m = primExcMessage x
+
 newtype PatternMatchFail = PatternMatchFail String
 newtype RecSelError = RecSelError String
 newtype RecConError = RecConError String
@@ -220,11 +248,15 @@ instance Show RecUpdError where showsPrec _ (RecUpdError m) = showString m
 instance Show NoMethodError where showsPrec _ (NoMethodError m) = showString m
 instance Show TypeError where showsPrec _ (TypeError m) = showString m
 
-instance Exception PatternMatchFail
-instance Exception RecSelError
-instance Exception RecConError
+instance Exception PatternMatchFail where
+  fromException = fromRuntime MatchFail PatternMatchFail
+instance Exception RecSelError where
+  fromException = fromRuntime SelError RecSelError
+instance Exception RecConError where
+  fromException = fromRuntime ConError RecConError
 instance Exception RecUpdError
-instance Exception NoMethodError
+instance Exception NoMethodError where
+  fromException = fromRuntime NoMethod NoMethodError
 instance Exception TypeError
 
 data NonTermination = NonTermination
@@ -232,7 +264,31 @@ data NonTermination = NonTermination
 instance Show NonTermination where
   showsPrec _ _ = showString "<<loop>>"
 
-instance Exception NonTermination
+instance Exception NonTermination where
+  fromException = fromRuntime Loop (const NonTermination)
+
+-- (thrown only by programs: an array index out of bounds is an error call,
+-- and no allocation limit is kept)
+data ArrayException = IndexOutOfBounds String | UndefinedElement String
+  deriving (Eq, Ord)
+
+instance Show ArrayException where
+  showsPrec _ (IndexOutOfBounds s) = showString "array index out of range" . explain s
+  showsPrec _ (UndefinedElement s) = showString "undefined array element" . explain s
+
+explain :: String -> ShowS
+explain s = if null s then id else showString ": " . showString s
+
+instance Exception ArrayException
+
+data AllocationLimitExceeded = AllocationLimitExceeded
+
+instance Show AllocationLimitExceeded where
+  showsPrec _ _ = showString "allocation limit exceeded"
+
+instance Exception AllocationLimitExceeded where
+  toException = asyncExceptionToException
+  fromException = asyncExceptionFromException
 
 data NestedAtomically = NestedAtomically
 

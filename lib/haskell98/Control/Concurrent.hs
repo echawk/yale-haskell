@@ -17,10 +17,12 @@ module Control.Concurrent (
 import Control.Concurrent.MVar
 import Control.Concurrent.Chan
 import Control.Exception (SomeException, AsyncException(ThreadKilled), try,
-                          throwTo, fromException, mask, mask_)
+                          throwTo, fromException, mask, mask_, bracket_)
 import System.IO (hPutStrLn, stderr)
 import ParallelPrims (primNumCapabilities)
-import ConcurrentPrims (primForkThread, primThreadDelay, primYield)
+import ConcurrentPrims (primForkThread, primThreadDelay, primYield,
+                        primIsBound, primSetBound, primSetCapability,
+                        primGetCapability)
 import System.Posix.Types (Fd(..))
 import BasePrims (primWaitFd)
 import ConcurrentBase (ThreadId(..), myThreadId, withMaskState)
@@ -43,16 +45,19 @@ forkIOWithUnmask :: ((forall a . IO a -> IO a) -> IO ()) -> IO ThreadId
 forkIOWithUnmask f = mask_ (forkIO (f (withMaskState 0)))
 
 forkOSWithUnmask :: ((forall a . IO a -> IO a) -> IO ()) -> IO ThreadId
-forkOSWithUnmask = forkIOWithUnmask
+forkOSWithUnmask f = mask_ (forkOS (f (withMaskState 0)))
 
 forkOnWithUnmask :: Int -> ((forall a . IO a -> IO a) -> IO ()) -> IO ThreadId
-forkOnWithUnmask _ = forkIOWithUnmask
+forkOnWithUnmask n f = mask_ (forkOn n (f (withMaskState 0)))
 
 forkOS :: IO () -> IO ThreadId
-forkOS = forkIO
+forkOS act = forkIO (primSetBound True >> act)
 
 forkOn :: Int -> IO () -> IO ThreadId
-forkOn _ = forkIO
+forkOn n act = do
+  t@(ThreadId i) <- forkIO act
+  primSetCapability i n
+  return t
 
 killThread :: ThreadId -> IO ()
 killThread t = throwTo t ThreadKilled
@@ -76,15 +81,24 @@ rtsSupportsBoundThreads :: Bool
 rtsSupportsBoundThreads = True
 
 isCurrentThreadBound :: IO Bool
-isCurrentThreadBound = return True
+isCurrentThreadBound = primIsBound
 
 -- (every thread is a host thread here: the action runs where it is)
 runInBoundThread, runInUnboundThread :: IO a -> IO a
-runInBoundThread act = act
-runInUnboundThread act = act
+runInBoundThread = withBound True
+runInUnboundThread = withBound False
 
+withBound :: Bool -> IO a -> IO a
+withBound b act = do
+  old <- primIsBound
+  if old == b then act else bracket_ (primSetBound b) (primSetBound old) act
+
+-- the capability forkOn asked for, among those there are
 threadCapability :: ThreadId -> IO (Int, Bool)
-threadCapability _ = return (0, False)
+threadCapability (ThreadId i) = do
+  n <- primGetCapability i
+  caps <- getNumCapabilities
+  return (if n < 0 then (0, False) else (n `mod` max 1 caps, True))
 
 mkWeakThreadId :: ThreadId -> IO (Weak ThreadId)
 mkWeakThreadId t = mkWeakPtr t Nothing

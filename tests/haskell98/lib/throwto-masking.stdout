@@ -1,0 +1,26 @@
+done wibble
+outer: foo MaskedInterruptible
+done wibble
+outer: foo MaskedInterruptible
+done wibble
+outer: foo MaskedInterruptible
+done wibble
+outer: foo MaskedInterruptible
+done wibble
+outer: foo MaskedInterruptible
+caught1: one MaskedInterruptible
+caught2: two MaskedInterruptible
+caught1: one MaskedInterruptible
+caught2: two MaskedInterruptible
+caught1: one MaskedInterruptible
+caught2: two MaskedInterruptible
+caught1: one MaskedInterruptible
+caught2: two MaskedInterruptible
+caught1: one MaskedInterruptible
+caught2: two MaskedInterruptible
+Unmasked
+ThreadBlocked BlockedOnMVar
+ThreadFinished
+True
+False
+True
