@@ -668,11 +668,11 @@
 	   (context-implies? ctxt1 (cdr ctxt2)))))
 
 (define (single-class-implies? ctxt class)
-  (and (not (null? ctxt))
-       (or (memq class ctxt)
-	   (super-class-implies? ctxt class)
-	   (and (monad-implied-class? class) (context-implies-monad-class? ctxt class))
-	   (catch-all-implies? ctxt class))))
+  (or (and (not (null? ctxt))
+	   (or (memq class ctxt)
+	       (super-class-implies? ctxt class)
+	       (and (monad-implied-class? class) (context-implies-monad-class? ctxt class))))
+      (catch-all-implies? ctxt class)))
 
 ;;; A catch-all instance ctx => C a gives C at a type variable whose
 ;;; context implies ctx (dictionary.mumble's catch-all-dict).
