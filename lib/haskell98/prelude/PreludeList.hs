@@ -6,7 +6,7 @@
 
 module PreludeList (PreludeList.., foldr, build) where
 
-import PreludePrims(build, foldr)
+import PreludePrims(build, foldr, primErrorAt)
 import PreludeChar(isSpace)
 
 {-#Prelude#-}  -- Indicates definitions of compiler prelude symbols
@@ -42,21 +42,58 @@ inlineBuild g           = g (:) []
 
 head			:: [a] -> a
 head (x:_)		=  x
-head []			=  error "head{PreludeList}: head []"
+head []			=  error "Prelude.head: empty list"
 
 last			:: [a] -> a
 last [x]		=  x
 last (_:xs)		=  last xs
-last []			=  error "last{PreludeList}: last []"
+last []			=  error "Prelude.last: empty list"
 
 tail			:: [a] -> [a]
 tail (_:xs)		=  xs
-tail []			=  error "tail{PreludeList}: tail []"
+tail []			=  error "Prelude.tail: empty list"
 
 init			:: [a] -> [a]
 init [x]		=  []
 init (x:xs)		=  x : init xs
-init []			=  error "init{PreludeList}: init []"
+init []			=  error "Prelude.init: empty list"
+
+-- A program's uses of these partial functions become the ones below, whose
+-- first argument is the call stack to print after the message
+-- (src/compiler/type/call-stacks.mumble).
+
+headAt			:: String -> [a] -> a
+headAt _ (x:_)		=  x
+headAt at []		=  primErrorAt at "Prelude.head: empty list"
+
+lastAt			:: String -> [a] -> a
+lastAt at []		=  primErrorAt at "Prelude.last: empty list"
+lastAt _ (x:xs)		=  last (x:xs)
+
+tailAt			:: String -> [a] -> [a]
+tailAt _ (_:xs)		=  xs
+tailAt at []		=  primErrorAt at "Prelude.tail: empty list"
+
+initAt			:: String -> [a] -> [a]
+initAt at []		=  primErrorAt at "Prelude.init: empty list"
+initAt _ xs		=  init xs
+
+fromJustAt		:: String -> Maybe a -> a
+fromJustAt _ (Just x)	=  x
+fromJustAt at Nothing	=  primErrorAt at "Maybe.fromJust: Nothing"
+
+indexAt			:: String -> [b] -> Int -> b
+indexAt at l i | i < 0		=  primErrorAt at "Prelude.!!: negative index"
+	       | otherwise	=  nthAt at l i
+{-# indexAt  :: Inline #-}
+
+nthAt			:: String -> [b] -> Int -> b
+nthAt at l m
+	= let f x g 0 = x
+	      f x g i = g (i - 1)
+	      fail _ = primErrorAt at "Prelude.!!: index too large"
+	  in foldr f fail l m
+{-# nthAt  :: Inline #-}
 
 -- null determines if a list is empty.
 null			:: [a] -> Bool
@@ -112,8 +149,8 @@ nth l m	= let f x g 0 = x
 	      fail _ = error "Prelude.!!: index too large"
 	  in foldr f fail l m
 {-# nth  :: Inline #-}
---nth _ n  | n < 0	= error "(!!){PreludeList}: negative index"
---nth [] n		= error "(!!){PreludeList}: index too large"
+--nth _ n  | n < 0	= error "Prelude.!!: negative index"
+--nth [] n		= error "Prelude.!!: index too large"
 --nth (x:xs) n 
 --	| n == 0	= x
 --	| otherwise     = nth xs (n - 1)
@@ -169,7 +206,7 @@ foldl f z xs            = foldr (\ b g a -> g (f a b)) id xs z
 
 foldl1			:: (a -> a -> a) -> [a] -> a
 foldl1 f (x:xs)		=  foldl f x xs
-foldl1 _ []		=  error "foldl1{PreludeList}: empty list"
+foldl1 _ []		=  error "Prelude.foldl1: empty list"
 {-# foldl1  :: Inline #-}
 
 scanl			:: (a -> b -> a) -> a -> [b] -> [a]
@@ -180,7 +217,7 @@ scanl f q xs		=  q : (case xs of
 
 scanl1			:: (a -> a -> a) -> [a] -> [a]
 scanl1 f (x:xs)		=  scanl f x xs
-scanl1 _ []		=  error "scanl1{PreludeList}: empty list"
+scanl1 _ []		=  error "Prelude.scanl1: empty list"
 {-# scanl1 :: Inline #-}
 
 
@@ -195,7 +232,7 @@ scanl1 _ []		=  error "scanl1{PreludeList}: empty list"
 foldr1			:: (a -> a -> a) -> [a] -> a
 foldr1 f [x]		=  x
 foldr1 f (x:xs)		=  f x (foldr1 f xs)
-foldr1 _ []		=  error "foldr1{PreludeList}: empty list"
+foldr1 _ []		=  error "Prelude.foldr1: empty list"
 {-# foldr1  :: Inline #-}
 
 
@@ -214,7 +251,7 @@ scanr1			:: (a -> a -> a) -> [a] -> [a]
 scanr1 f  [x]		=  [x]
 scanr1 f  (x:xs)	=  f x q : qs
 			   where qs@(q:_) = scanr1 f xs 
-scanr1 _ []		=  error "scanr1{PreludeList}: empty list"
+scanr1 _ []		=  error "Prelude.scanr1: empty list"
 {-# scanr1  :: Inline #-}
 
 
@@ -425,8 +462,10 @@ products		=  scanl (*) 1
 -- maximum and minimum return the maximum or minimum value from a list,
 -- which must be non-empty, finite, and of an ordered type.
 maximum, minimum	:: (Ord a) => [a] -> a
-maximum			=  foldl1 max
-minimum			=  foldl1 min
+maximum []		=  error "Prelude.maximum: empty list"
+maximum (x:xs)		=  foldl max x xs
+minimum []		=  error "Prelude.minimum: empty list"
+minimum (x:xs)		=  foldl min x xs
 {-# maximum :: Inline #-}
 {-# minimum :: Inline #-}
 

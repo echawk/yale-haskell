@@ -1,0 +1,13 @@
+1 + True
+let f x = foo x
+length (
+:t foo + 1
+:{
+let g 1 = 2
+    g 2 = bar
+:}
+let h 1 = 2
+h 3
+error "stop"
+undefined
+1 `div` 0

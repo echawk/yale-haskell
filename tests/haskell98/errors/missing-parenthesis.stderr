@@ -1,0 +1,6 @@
+tests/haskell98/errors/missing-parenthesis.hs:4:45: error: [MISSING-TOKEN]
+    Missing `)' or `,' in tuple or parenthesized expression.
+    Found: the end of the line (the next one begins a new item)
+  |
+4 | main = print (length (filter even [1, 2, 3])
+  |                                             ^

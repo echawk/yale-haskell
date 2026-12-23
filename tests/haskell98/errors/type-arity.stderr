@@ -1,0 +1,5 @@
+tests/haskell98/errors/type-arity.hs:6:6: error: [TYCON-ARITY]
+    The type constructor Either takes 2 arguments, but Either Int gives it 1.
+  |
+6 | g :: Either Int
+  |      ^^^^^^

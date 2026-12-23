@@ -14,6 +14,6 @@
 65
 from Haskell's IO
 hello Lisp
-(:HASKELL-ERROR "head{PreludeList}: head []")
+(:HASKELL-ERROR "Prelude.head: empty list")
 :COMPILE-ERROR
 2

@@ -1,0 +1,8 @@
+tests/haskell98/errors/wrong-argument.hs:7:30: error: [TYPE-ERROR]
+    The second argument of `++' has the wrong type.
+      Expected: String
+      Actual:   Double
+    `show' turns a number into a string.
+  |
+7 | main = putStrLn ("Area: " ++ area 2 3)
+  |                              ^^^^^^^^

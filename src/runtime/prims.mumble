@@ -42,6 +42,9 @@
 (define (prim.abort s)
   (haskell-runtime-error s))
 
+(define (prim.abort-at location s)
+  (haskell-runtime-error s location))
+
 (define (haskell-string->list s)
   (if (null? s)
       '()
@@ -763,6 +766,13 @@
   
 ;;; List primitives
 
+
+;;; A string constant evaluated often: made once, when the code is loaded.
+
+(define-syntax (prim.shared-string s)
+  (if (and (pair? s) (eq? (car s) 'make-haskell-string))
+      `(lisp:load-time-value ,s)
+      s))
 
 ;;; The first argument is strict and the second is a delay.
 

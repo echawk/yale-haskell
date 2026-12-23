@@ -18,10 +18,16 @@
   (slots
    (line-number (type (maybe source-pointer)) (default '#f))))
 
+;;; Where an AST node's text is.  Columns count from 0; END-COL is the
+;;; column after its last character.  All but LINE and FILE may be #f.
+
 (define-struct source-pointer
   (slots
    (line (type int))
-   (file (type string))))
+   (file (type string))
+   (col (type (maybe int)) (default '#f))
+   (end-line (type (maybe int)) (default '#f))
+   (end-col (type (maybe int)) (default '#f))))
 
 ;;; <module> -> module <modid> [<exports>] where <body>
 ;;;          -> <body>

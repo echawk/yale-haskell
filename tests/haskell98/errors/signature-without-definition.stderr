@@ -1,0 +1,6 @@
+tests/haskell98/errors/signature-without-definition.hs:3:1: error: [SIGNATURE-WITHOUT-BINDING]
+    The signature of `fcat' has no definition.
+    Perhaps it is for `fact'.
+  |
+3 | fcat :: Int -> Int
+  | ^^^^

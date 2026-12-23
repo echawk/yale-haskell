@@ -141,7 +141,7 @@ signals `yale-haskell:haskell-error`, whose
 ```lisp
 (handler-case #@hs{ head ([] :: [Int]) }#
   (yale-haskell:haskell-error (e) (yale-haskell:haskell-error-message e)))
-;; => "head{PreludeList}: head []"
+;; => "Prelude.head: empty list"
 ```
 
 ## Packages, extensions and languages

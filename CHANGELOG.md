@@ -29,7 +29,20 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
 - **Safe mode:** `YALE_HASKELL_SAFETY=1` or `3` compiles programs and
   library modules with type checks, and `make SAFE=1` builds a compiler
   whose Prelude and runtime have them too (README.md).
-- **GHC's testsuite:** 712 of the 1,054 programs that
+- **Error messages:** a compile error shows its line of the source, the
+  part that is wrong underlined, and what is wrong with it; where a name is
+  misspelled or an import or `deriving` is missing it says so.  Messages
+  begin `FILE:LINE:COLUMN: error: [ID]`.  At the prompt they show what was
+  typed.
+- **Run-time errors** say where they came from.  `HasCallStack`
+  (GHC.Stack) gives real call stacks; `error`, `undefined`, `head`,
+  `tail`, `last`, `init`, `!!`, `read` and `fromJust` report where the program
+  used them, and a failed match its place (`f.hs:5:1: Non-exhaustive patterns
+  in function f`), as GHC does.  An uncaught error begins with the
+  program's name, and shows the line of the source when the file can be
+  read.  **Changed text:** `head{PreludeList}: head []` is now
+  `Prelude.head: empty list`, and the like.
+- **GHC's testsuite:** 716 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**

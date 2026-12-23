@@ -109,6 +109,7 @@
   (setf *save-col?* '#f)
   (setf *port* port)
   (setf *tokens* '())
+  (setf *token-places* (lisp:make-hash-table :test (function lisp:eq)))
   (setf *char* (lex-read-char *port*))
   (setf *peek-char* (lex-read-char *port*))
   (when (eof-object? *char*)
@@ -1249,8 +1250,12 @@
 	   (char-whitespace? *char-before-token*)
 	   (memv *char-before-token* '(#\( #\[ #\, #\;)))))
 
+;;; (With TypeFamilies too: GHC reads the ' and only warns that DataKinds
+;;; is off.)
+
 (define (promotion-tick?)
-  (and (language-extension? "DataKinds")
+  (and (or (language-extension? "DataKinds")
+	   (language-extension? "TypeFamilies"))
        (or (char-upper-case? *peek-char*)
 	   (memv *peek-char* '(#\[ #\( #\:)))
        (not (char=? (peek-char-2) #\'))))

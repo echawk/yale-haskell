@@ -155,7 +155,7 @@
     "++" "take" "drop" "." "showChar" "shows" "showString"
     "showParen" "lex" "readParen" "reads"
     "primShowBinInt" "primReadBinSmallInt"
-    "error"
+    "error" "primErrorAt" "primSharedString"
     "primIntegerToInt" "primIntToInteger"
     "primRationalToFloat" "primRationalToDouble"
     "primNegInt" "primNegInteger" "primNegFloat" "primNegDouble" 

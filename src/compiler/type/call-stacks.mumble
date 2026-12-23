@@ -1,0 +1,188 @@
+;;; call-stacks.mumble -- HasCallStack, and where error was called
+;;;
+;;; GHC.Stack's HasCallStack is the implicit parameter ?callStack, the
+;;; constraint IP "callStack" CallStack.  Wanted by the use of a function,
+;;; it is that use's site pushed on the enclosing binding's own stack, or
+;;; on the empty one when its signature gives none.  No binding is
+;;; generalized over it, as in GHC.
+;;;
+;;; error and undefined have no such constraint in their types here (the
+;;; Haskell 98 Prelude's).  A program's uses of them become
+;;;   primErrorAt TEXT
+;;; TEXT the stack to print after the message; those of head and the like,
+;;; headAt TEXT (PreludeList).
+
+;;; (NAME, its module, the function that takes TEXT, its module).
+
+(define *located-functions*
+  '((|head|     |PreludeList| |headAt|     |PreludeList|)
+    (|tail|     |PreludeList| |tailAt|     |PreludeList|)
+    (|last|     |PreludeList| |lastAt|     |PreludeList|)
+    (|init|     |PreludeList| |initAt|     |PreludeList|)
+    (|!!|       |PreludeList| |indexAt|    |PreludeList|)
+    (|read|     |PreludeText| |readAt|     |PreludeText|)
+    (|fromJust| |Maybe|       |fromJustAt| |PreludeList|)))
+
+(define (call-stack-placeholder? p)
+  (let ((class (mp-placeholder-class p)))
+    (and (class? class)
+	 (eq? (def-name class) '|IP|)
+	 (eq? (def-module class) '|PreludeModern|)
+	 (or (equal? (ntype-symbol-string (car (mp-placeholder-types p))) "callStack")
+	     ;; an implicit parameter of any name, ?loc :: CallStack
+	     (let ((type (prune (cadr (mp-placeholder-types p)))))
+	       (and (ntycon? type)
+		    (eq? (ntycon-tycon type) (prelude-modern-def '|CallStack|))))))))
+
+;;; The text of a type-level string (TypeSymbol of its characters), or #f.
+
+(define (ntype-symbol-string type)
+  (let ((type (prune type)))
+    (and (ntycon? type)
+	 (eq? (ntycon-tycon type) (core-symbol "TypeSymbol"))
+	 (eqv? (length (ntycon-args type)) 1)
+	 (ntype-promoted-string (car (ntycon-args type))))))
+
+(define (process-call-stack-placeholder p deferred decls)
+  (let ((param (find-mp-param p (mp-placeholder-class p) (mp-placeholder-types p) decls)))
+    (cond (param
+	   (let ((stack (call-stack-use p (**var/def (mp-param-var param)))))
+	     (setf (placeholder-exp p)
+		   (if (mp-placeholder-text? p)
+		       (**app (**var/def (prelude-modern-def '|callStackText|)) stack)
+		       stack)))
+	   deferred)
+	  ((inside-enclosing-decl? p decls)
+	   (cons p deferred))
+	  (else
+	   (unify (cadr (mp-placeholder-types p))
+		  (**ntycon (prelude-modern-def '|CallStack|) '()))
+	   (setf (placeholder-exp p)
+		 (if (mp-placeholder-text? p)
+		     (constant-location (placeholder-overloaded-var p)
+					(decls-module (placeholder-enclosing-decls p)))
+		     (call-stack-use p (**con/def (prelude-modern-def '|;EmptyCallStack|)))))
+	   deferred))))
+
+;;; The constraint's dictionary given the enclosing STACK: STACK itself
+;;; where the program names ?callStack, else with the site pushed.
+
+(define (call-stack-use p stack)
+  (if (mp-placeholder-method p)
+      (mp-dict-use p stack)
+      (let* ((use  (placeholder-overloaded-var p))
+	     (site (call-site use (decls-module (placeholder-enclosing-decls p)))))
+	(if site
+	    (**app (**var/def (prelude-modern-def '|pushCallSite|)) (**string site) stack)
+	    stack))))
+
+;;; USE's site, as PreludeModern's pushCallSite reads it, or #f.
+
+(define (call-site use module)
+  (let ((place (and (is-type? 'ast-node use) (shown-place (node-place use)))))
+    (and place
+	 (source-pointer-col place)
+	 (format '#f "~A~%~A~%~A~%~A~%~A~%~A~%~A"
+		 (cond ((is-type? 'var-ref use) (written-name (def-name (var-ref-var use))))
+		       ((is-type? 'con-ref use) (written-name (def-name (con-ref-con use))))
+		       (else "?"))
+		 (source-pointer-file place)
+		 (source-pointer-line place)
+		 (1+ (source-pointer-col place))
+		 (or (source-pointer-end-line place) (source-pointer-line place))
+		 (1+ (or (source-pointer-end-col place) (source-pointer-col place)))
+		 (shown-module module)))))
+
+;;; The module of a use inside the declarations DECLS.
+
+(define (decls-module decls)
+  (if (null? decls)
+      *module-name*
+      (valdef-module (car decls))))
+
+(define (use-module)
+  (decls-module (dynamic *enclosing-decls*)))
+
+;;; As it is shown: the prompt's extensions (<interactive-3>) are Main's.
+
+(define (shown-module name)
+  (if (string-starts? "<" (symbol->string name)) '|Main| name))
+
+;;; ==================================================================
+;;; error and undefined
+;;; ==================================================================
+
+;;; OBJECT, a use of VAR, with TYVARS for its type's variables: if VAR is
+;;; error, undefined or one of *located-functions* and the use is in a
+;;; program's module, the expression that says where it is; or #f.
+
+(define (located-error object var tyvars)
+  (let ((fn (and (memq (def-module var) '(|*Core| |PreludeList| |PreludeText| |Prelude| |Maybe|))
+		 (haskell98?)
+		 (error-locations-here?)
+		 (error-function var))))
+    (and fn
+	 (ast-node-line-number object)
+	 (source-pointer-col (ast-node-line-number object))
+	 (let ((exp (**app (insert-dict-placeholders (**var/def fn) tyvars object)
+			   (error-location object))))
+	   (if (eq? (def-name var) '|undefined|)
+	       (**app exp (**string "Prelude.undefined"))
+	       exp)))))
+
+;;; The function that does as VAR, given a call stack to report; or #f.
+
+(define (error-function var)
+  (cond ((or (eq? var (core-symbol "error"))
+	     (and (eq? (def-name var) '|undefined|) (eq? (def-module var) '|Prelude|)))
+	 (core-symbol "primErrorAt"))
+	((located-function var)
+	 (let* ((entry (located-function var))
+		(m     (table-entry *modules* (cadddr entry))))
+	   (and m (table-entry (module-symbol-table m) (caddr entry)))))
+	(else '#f)))
+
+(define (located-function var)
+  (let ((entry (assq (def-name var) *located-functions*)))
+    (and entry (eq? (def-module var) (cadr entry)) entry)))
+
+;;; Not in the libraries that come with the compiler: a program's errors
+;;; are what its author looks for.  Nor for the refinement checker, which
+;;; knows error and head by their names.
+
+(define (error-locations-here?)
+  (let ((m (table-entry *modules* (use-module))))
+    (and m (not (dynamic *liquid?*)) (not (module-library? m)) (not (module-prelude? m)))))
+
+(define (error-location object)
+  (let ((ip (prelude-modern-def '|IP|)))
+    (if ip
+	(let ((p (**mp-placeholder ip
+				   (list (symbol->ntype-string "callStack")
+					 (**ntycon (prelude-modern-def '|CallStack|) '()))
+				   '#f (dynamic *enclosing-decls*) object)))
+	  (setf (mp-placeholder-text? p) '#t)
+	  (remember-placeholder p)
+	  p)
+	(constant-location object (use-module)))))
+
+;;; The location of USE when nothing called it.  A call of head may be in
+;;; a loop, where making the string each time costs more than head does;
+;;; one of error evaluates it once.
+
+(define (constant-location use module)
+  (let ((text (**string (call-text use module))))
+    (if (located-function (var-ref-var use))
+	(**app (**var/def (core-symbol "primSharedString")) text)
+	text)))
+
+;;; PreludeModern's callStackText for the single call USE, a var-ref.
+
+(define (call-text use module)
+  (with-slots source-pointer (line col file) (shown-place (node-place use))
+    (format '#f "CallStack (from HasCallStack):~%  ~A, called at ~A:~A:~A in main:~A"
+	    (def-name (var-ref-var use)) file line (1+ col) (shown-module module))))
+
+(define (symbol->ntype-string s)
+  (mlet (((type _) (ast->ntype/bindings (symbol-literal-type s) '())))
+    type))

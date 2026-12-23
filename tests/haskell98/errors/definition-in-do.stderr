@@ -1,0 +1,7 @@
+tests/haskell98/errors/definition-in-do.hs:5:5: error: [INVALID-SYNTAX]
+    Invalid syntax where a declaration is expected.
+    In a do block a definition is written with `let': let x = ...
+    Found: `='
+  |
+5 |   x = 5
+  |     ^

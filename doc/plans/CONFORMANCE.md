@@ -66,8 +66,8 @@ before CPP and the base libraries).  real + gc + shootout: 40 pass.
 ## GHC's testsuite: what still fails (2026-12-23)
 
 YHS-3.2.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
-`compile_and_run` tests: 712 of 1,054 pass (599 before YHS-3.3 to
-YHS-3.4d; doc/harness/baselines.md).  Of the other 342:
+`compile_and_run` tests: 716 of 1,054 pass (599 before YHS-3.3 to
+YHS-3.4d; doc/harness/baselines.md).  Of the other 338:
 
 | Tests | Cause | Example | Where |
 |---|---|---|---|
@@ -78,7 +78,7 @@ YHS-3.4d; doc/harness/baselines.md).  Of the other 342:
 | 17 | OverloadedLists; a rebindable `fail` or `>>=` in `do`; QualifiedDo's types | rebindable2, qdorun001 | `src/compiler/cfn/`, `type/` |
 | 16 | GHC's rewrite rules and other simplifier effects that a program can see.  **Allowed:** a program may not rely on them | simplrun008 | none |
 | 15 | NamedDefaults (GHC 9.12): `default C (T)`, exported and imported | default/DefaultImport01 | `parser/module-parser.mumble` |
-| 14 | Call stacks: `HasCallStack` and `?callStack` give no locations; implicit parameters behind a constraint synonym | T19289, IPLocation | `type/`, `lib/haskell98/GHC/Stack.hs` |
+| 10 | Call stacks: a pattern synonym's own `HasCallStack` on its builder; `show` of an error with its stack; implicit parameters behind a constraint synonym | T19289, T10846 | `type/call-stacks.mumble`, `lib/haskell98/GHC/Stack.hs` |
 | 14 | 64-bit `Int`: ours has 63 bits (62 of magnitude and a sign).  **Allowed** by the Report | arith003 | none |
 | 13 | Evaluation order: `Strict` in `do`, field patterns' order, a one-constructor type with one field (YHS-3.8) | T11193, T246, DsStrictData | `cfn/`, `backend/codegen.mumble` |
 | 12 | Threads: a deadlocked thread is found only when no other can run (GHC's collector finds it at once); stack overflow in a thread; allocation limits; `<<loop>>` between threads | conc019, conc012 | `src/base/concurrent-runtime.lisp` |

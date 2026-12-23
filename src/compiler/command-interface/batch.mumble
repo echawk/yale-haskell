@@ -18,9 +18,15 @@
   (setf *runtime-error-hook*
 	(lambda (msg)
 	  (lisp:force-output)
-	  (lisp:format lisp:*error-output* "~&Haskell runtime abort.~%~a~%" msg)
+	  (report-uncaught-error msg)
 	  (lisp:finish-output lisp:*error-output*)
 	  (exit 1))))
+
+;;; An uncaught error of the program, as GHC's run-time system reports it.
+
+(define (report-uncaught-error msg)
+  (lisp:format lisp:*error-output* "~&~a: ~a~%" *haskell-program-name* msg)
+  (write-error-source msg lisp:*error-output*))
 
 ;;; Runs THUNK, which returns true on success, and exits with its status.
 ;;; The host compiler's warnings about generated code are muffled.
@@ -97,7 +103,9 @@
 		   1)))
 	   (lisp:error (c)
 	     (flush-standard-output)
-	     (lisp:format lisp:*error-output* "~&yale-haskell: ~a~%" (describe-condition c))
+	     (if *program-running?*
+		 (report-uncaught-error (describe-condition c))
+		 (lisp:format lisp:*error-output* "~&yale-haskell: ~a~%" (describe-condition c)))
 	     1))))
     (setf status (finish-batch-output status))
     (exit status)))
@@ -164,7 +172,10 @@
     (init-standard-handle-buffering)
     (init-gc-parameters)
     (exit-with-batch-status
-     (lambda () (apply-exec main-var) '#t))))
+     (lambda ()
+       (setf *program-running?* '#t)
+       (apply-exec main-var)
+       '#t))))
 
 ;;; Emitting the compiler's intermediate forms.  STAGES are names (strings):
 ;;;
@@ -253,7 +264,8 @@
 ;;; error whose datum is a compiler structure that cannot be printed),
 ;;; its kind and the types involved.
 (define (describe-condition c)
-  (or (lisp:ignore-errors (lisp:format lisp:nil "~A" c))
+  (or (and (lisp:typep c 'lisp:division-by-zero) "divide by zero")
+      (lisp:ignore-errors (lisp:format lisp:nil "~A" c))
       (lisp:ignore-errors
        (if (lisp:typep c 'lisp:type-error)
 	   (lisp:format lisp:nil "internal type error: a ~S where a ~S was expected"

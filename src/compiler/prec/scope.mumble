@@ -133,16 +133,22 @@
 ;;; *** better to use a table instead of an alist to represent each contour.
 
 (define (lookup-name name env)
+  (lookup-name-1 name env env))
+
+(define (lookup-name-1 name env whole-env)
   (if (null? env)
       (begin
 	(let ((clash  (name-clash name)))
 	  (when clash
 	    (signal-ambiguous-name name clash)))
-	(lookup-toplevel-name name))
+	(setf *unresolved-name-env* whole-env)
+	(let ((def (lookup-toplevel-name name)))
+	  (setf *unresolved-name-env* '())
+	  def))
       (let ((info  (assq name (car env))))
 	(if info
 	    (cdr info)
-	    (lookup-name name (cdr env))))))
+	    (lookup-name-1 name (cdr env) whole-env)))))
 
 
 ;;; H98 5.5.2: a name that is both defined in the module and imported, or
@@ -242,6 +248,26 @@
 ;;; require that the name be defined in the current scope and not
 ;;; an outer one.  Use this function.
 
+;;; The variable that a signature is for.
+
+(define (lookup-signature-name name env)
+  (if (and (null? env) (not (resolve-toplevel-name name)))
+      (begin
+	(signal-signature-without-binding name)
+	*undefined-def*)
+      (lookup-local-name name env)))
+
+(define (signal-signature-without-binding name . env)
+  (let ((like (similar-names name
+			     (if (null? env)
+				 (map (function def-name) (module-vars *module*))
+				 (map (function car) (car env))))))
+    (haskell-error 'signature-without-binding 'phase
+      (cons (list "The signature of `~A' has no definition." (written-name name))
+	    (if (null? like)
+		'()
+		(list (list "Perhaps it is for ~A." (quoted-alternatives like))))))))
+
 (define (lookup-local-name name env)
   (if (null? env)
       (lookup-toplevel-name name)
@@ -249,7 +275,7 @@
 	(if info
 	    (cdr info)
 	    (begin
-	      (signal-undefined-local-symbol name)
+	      (signal-signature-without-binding name (car env))
 	      *undefined-def*)))))
 
 
@@ -353,11 +379,6 @@
 
 ;;; Error signalling utilities.
 
-(define (signal-undefined-local-symbol name)
-  (phase-error 'undefined-local-symbol
-    "The name ~a has no definition in the current scope."
-    name))
-
 (define (signal-multiple-signatures name)
   (phase-error 'multiple-signatures
     "There are multiple signatures for the name ~a."
@@ -430,7 +451,8 @@
       (dolist (v (signdecl-vars object))
 	(when (eq? (var-ref-var v) *undefined-def*)
 	      (setf (var-ref-var v)
-		    (lookup-local-name (var-ref-name v) env)))
+		    (remember-context v
+		      (lookup-signature-name (var-ref-name v) env))))
 	;; a top-level signature is for the module's own definition, also of
 	;; a Prelude name it clashes with (JHC's Doc.Chars.pi :: TextLike a => a)
 	(when (and (null? env) (def-prelude? (var-ref-var v)))
@@ -960,7 +982,11 @@
 	 (if (is-type? 'qual-filter (car stmts))
 	     (qual-filter-exp (car stmts))
 	     (begin
-	       (signal-bad-do "The last statement of a do expression must be an expression.")
+	       (remember-context (stmt-context (car stmts))
+		 (signal-bad-do
+		   (if (is-type? 'qual-let (car stmts))
+		       "A do block cannot end with a `let': its last statement must be an expression."
+		       "A do block cannot end with `<-': its last statement must be an expression.")))
 	       (**con/def (core-symbol "UnitConstructor")))))
 	(else
 	 (let ((stmt (car stmts))
@@ -975,7 +1001,8 @@
 				   rest q)))))))
 
 (define (desugar-do-bind pat exp rest . qs)
-  (let ((pat (massage-pattern pat))
+  (let ((place (ast-node-line-number pat))
+	(pat (massage-pattern pat))
 	(q (if (pair? qs) (car qs) '#f))
 	(bind (do-operator (if (pair? qs) (car qs) '#f) ">>=" ">>=")))
     (if (failure-free-pattern? pat)
@@ -991,16 +1018,19 @@
 				     (list (**alt/simple pat rest)
 					   (**alt/simple
 					    (**wildcard-pat)
-					    (do-failure-exp q)))))))))))
+					    (do-failure-exp q place)))))))))))
 
-(define (do-failure-exp . qs)
-  (if (and (pair? qs) (car qs))
-      (**app (do-operator (car qs) "fail" "fail")
-	     (**string "Pattern match failure in do expression"))
-  (if (feature? 'monad-fail)
-      (**app (**var/def (core-symbol "fail"))
-	     (**string "Pattern match failure in do expression"))
-      (**var/def (core-symbol "zero")))))
+(define (do-failure-exp q place)
+  (let ((message (**string (format '#f "Pattern match failure in 'do' block~A"
+				   (if place
+				       (string-append " at " (place->span-string (shown-place place)))
+				       "")))))
+    (cond (q
+	   (**app (do-operator q "fail" "fail") message))
+	  ((feature? 'monad-fail)
+	   (**app (**var/def (core-symbol "fail")) message))
+	  (else
+	   (**var/def (core-symbol "zero"))))))
 
 ;;; A failure-free pattern can be refuted only by bottom: irrefutable
 ;;; patterns, and constructors of single-constructor types applied to
@@ -1023,6 +1053,14 @@
 		    (eqv? (algdata-n-constr (con-alg con)) 1)
 		    (every (function failure-free-pattern?) (pcon-pats pat))))))
 	(else '#f)))
+
+;;; A node with the place of a statement.
+(define (stmt-context stmt)
+  (cond ((ast-node-line-number stmt) stmt)
+	((is-type? 'qual-generator stmt) (qual-generator-pat stmt))
+	((and (is-type? 'qual-let stmt) (pair? (qual-let-decls stmt)))
+	 (car (qual-let-decls stmt)))
+	(else stmt)))
 
 (define (signal-bad-do message)
   (phase-error 'bad-do "~A" message))
@@ -1095,7 +1133,7 @@
 			(let ((b (synonym-field-binding f (record-con-fields object))))
 			  (if b
 			      (tuple-2-2 b)
-			      (**abort (format '#f "Missing field ~A in record construction" f)))))
+			      (**abort (missing-field-message f)))))
 		      fields))
 	(desugar-record-con-1 object env))))
 
@@ -1136,11 +1174,12 @@
 			 (remove-con-prefix (symbol->string (def-name con)))))
 		     (signal-missing-field field i con)
 		     (**abort
-		      (format '#f "Missing field ~A in record construction ~A"
-			      (if field (def-name field) "")
-			      (remove-con-prefix (symbol->string (def-name con)))))))
+		      (missing-field-message (if field (def-name field) "")))))
 	      args)))
     (reverse args)))
+
+(define (missing-field-message name)
+  (message-here (format '#f "Missing field in record construction ~A" name)))
 
 ;;; GHC's -Wmissing-fields: the field is an error when used.
 (define (signal-missing-field field i con)
@@ -1171,7 +1210,7 @@
 					       (infix? '#f))
 					 args))
 		  (**alt/simple (**wildcard-pat)
-				(**abort "No match in record update"))))))
+				(**abort (message-here "Non-exhaustive patterns in record update")))))))
 
 ;;; The fields of record pattern synonym NAME (this module's or an
 ;;; imported one), when NAME is not a data constructor; else #f.
@@ -1242,7 +1281,7 @@
 	      (def-name alg)))
 	  (when (not complete?)
 	    (push (**alt/simple (**wildcard-pat)
-				(**abort "No match in record update"))
+				(**abort (message-here "Non-exhaustive patterns in record update")))
 		  alts))
 	  (**case (record-update-exp object) (reverse alts))))))
 
@@ -1361,7 +1400,10 @@
 		      (and (module-extension? "NoFieldSelectors")
 			   (memq name (module-duplicate-fields *module*))
 			   (module-field-named name))
-		      (lookup-toplevel-name name))))
+		      (resolve-toplevel-name name)
+		      (remember-context (tuple-2-1 b)
+			(signal-undefined-field name (and (pair? con) (car con)))
+			*undefined-def*))))
 	(cond ((eq? def *undefined-def*))
 	      ((not (and (var? def) (var-field-alg def)))
 	       (phase-error 'not-a-field "~A is not a record field." name))
@@ -1371,6 +1413,26 @@
 	      (else
 	       (push (tuple def (tuple-2-2 b)) result)))))
     (reverse result)))
+
+(define (signal-undefined-field name con)
+  (let* ((fields (if (con? con)
+		     (map (function field-original-name)
+			  (lisp:remove '#f (con-field-labels con)))
+		     '()))
+	 (like   (similar-names name fields)))
+    (haskell-error 'undefined-field 'phase
+      (if (con? con)
+	  (append
+	    (list (list "The constructor ~A has no field `~A'."
+			(written-name (def-name con)) name))
+	    (cond ((not (null? like))
+		   (list (list "Perhaps you meant ~A." (quoted-alternatives like))))
+		  ((null? fields) '())
+		  (else
+		   (list (list "Its fields are ~A."
+			       (join-words (map (function symbol->string) fields)))))))
+	  (cons (list "There is no record field `~A' in scope." name)
+		(undefined-name-hints name))))))
 
 (define (check-fields-of-con binds con)
   (dolist (b binds)

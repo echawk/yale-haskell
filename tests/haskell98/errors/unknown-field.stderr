@@ -1,0 +1,11 @@
+tests/haskell98/errors/unknown-field.hs:7:23: error: [UNDEFINED-FIELD]
+    The constructor P has no field `pz'.
+    Perhaps you meant `px' or `py'.
+  |
+7 |   let p = P { px = 1, pz = 2 }
+  |                       ^^
+tests/haskell98/errors/unknown-field.hs:7:11: warning: [MISSING-FIELD]
+    The field py of P is missing in a record construction: using it is a run-time error.
+  |
+7 |   let p = P { px = 1, pz = 2 }
+  |           ^^^^^^^^^^^^^^^^^^^^

@@ -19,18 +19,33 @@
 
 ;;; The global *error-output-port* controls where errors are printer.
 
-;;; The strategy here is to first write a banner message based on the id and
-;;; type, write out the messages, and then take action depending on the type.
+;;; An error is printed as
+;;;
+;;;   FILE.hs:7:30: error: [TYPE-ERROR]
+;;;       message
+;;;     |
+;;;   7 | main = putStrLn ("Area: " ++ area 2 3)
+;;;     |                              ^^^^^^^^
+;;;
+;;; its place that of *context*, the AST node being compiled, unless the
+;;; caller gives one.  Then action is taken depending on the type.
 
 (define *in-error-handler?* '#f)
 
-(define (haskell-error id type messages)
-  (format *error-output-port* "~&[~A] ~A in phase ~A:~%"
-	  id (err-type->banner type) (dynamic *phase*))
-  (dolist (m messages)
-    (apply (function format) *error-output-port* m)
-    (fresh-line *error-output-port*))
-  (maybe-show-context (dynamic *context*))
+(define (haskell-error id type messages . maybe-place)
+  (let ((place (shown-place (if (null? maybe-place)
+				(context-place (dynamic *context*))
+				(car maybe-place))))
+	(port  *error-output-port*))
+    (fresh-line port)
+    (format port "~A~A: [~A]~A~%"
+	    (if place (place->string place) "")
+	    (err-type->banner type) id
+	    (if (eq? type 'internal) (format '#f " in phase ~A" (dynamic *phase*)) ""))
+    (dolist (m messages)
+      (write-indented-lines (apply (function format) '#f m) port))
+    (when place
+      (write-source-excerpt place port)))
   (if (dynamic *in-error-handler?*)
       (error "Recursive error in haskell-error.")
       (begin
@@ -52,23 +67,153 @@
 
 (define (err-type->banner err-type)
   (cond ((eq? err-type 'warning)
-	 "Warning")
-	((eq? err-type 'recoverable)
-	 "Recoverable error")
-	((eq? err-type 'phase)
-	 "Phase error")
-	((eq? err-type 'fatal)
-	 "Fatal error")	
+	 "warning")
+	((memq err-type '(recoverable phase fatal))
+	 "error")
 	((eq? err-type 'internal)
-	 "Internal-error")
+	 "internal error")
 	(else "???")))
 
-(define (maybe-show-context context)
-  (when context
-    (with-slots source-pointer (line file) (ast-node-line-number context)
-      (fresh-line *error-output-port*)
-      (format *error-output-port* "Error occurred at line ~A in file ~A.~%"
-         line (filename-name file)))))
+(define (context-place context)
+  (and context (ast-node-line-number context)))
+
+;;; "FILE:LINE:COLUMN: ", the column counting from 1, as editors do.
+
+(define (place->string place)
+  (with-slots source-pointer (line file col) place
+    (if col
+	(format '#f "~A:~A:~A: " file line (1+ col))
+	(format '#f "~A:~A: " file line))))
+
+(define (write-indented-lines string port)
+  (dolist (l (message-lines (lisp:string-right-trim '(#\newline #\space) string)))
+    (format port "    ~A~%" l)))
+
+(define (message-lines string)
+  (let ((end (lisp:position #\newline string)))
+    (if end
+	(cons (substring string 0 end)
+	      (message-lines (substring string (1+ end) (string-length string))))
+	(list string))))
+
+;;; "FILE:LINE:COLUMN-END", as GHC writes a place in a run-time message.
+
+(define (place->span-string place)
+  (with-slots source-pointer (line file col end-line end-col) place
+    (cond ((not col)
+	   (format '#f "~A:~A" file line))
+	  ((or (not end-col) (and (eqv? line end-line) (<= end-col (1+ col))))
+	   (format '#f "~A:~A:~A" file line (1+ col)))
+	  ((eqv? line end-line)
+	   (format '#f "~A:~A:~A-~A" file line (1+ col) end-col))
+	  (else
+	   (format '#f "~A:(~A,~A)-(~A,~A)" file line (1+ col) end-line end-col)))))
+
+;;; A run-time error's message for the program text being compiled:
+;;; "PLACE: TEXT", or TEXT if there is no place.
+
+(define (placed-message place text)
+  (if place
+      (string-append (place->span-string (shown-place place)) ": " text)
+      text))
+
+(define (message-here text)
+  (placed-message (context-place (dynamic *context*)) text))
+
+;;; The line of the source at PLACE, the text there underlined (to the
+;;; line's end if it goes on).  Nothing if the text is not at hand.
+
+(define (write-source-excerpt place port)
+  (let ((text (source-line (source-pointer-file place) (source-pointer-line place))))
+    (when text
+      (let* ((text    (expand-tabs text))
+	     (n       (format '#f "~A" (source-pointer-line place)))
+	     (gutter  (make-string (string-length n) #\space))
+	     (col     (source-pointer-col place))
+	     (len     (string-length text)))
+	(format port "~A |~%~A | ~A~%" gutter n text)
+	(when (and col (<= col len))
+	  (let* ((end-col  (source-pointer-end-col place))
+		 (end      (cond ((not end-col) (1+ col))
+				 ((eqv? (source-pointer-end-line place)
+					(source-pointer-line place))
+				  end-col)
+				 (else len))))
+	    (format port "~A | ~A~A~%" gutter
+		    (make-string col #\space)
+		    (make-string (max 1 (- (min end len) col)) #\^))))))))
+
+;;; Columns as the lexer counts them: a tab goes to the next multiple
+;;; of 8.
+
+(define (expand-tabs line)
+  (if (not (lisp:find #\tab line))
+      line
+      (let ((col 0))
+	(call-with-output-string
+	  (lambda (out)
+	    (lisp:map '#f
+	      (lambda (c)
+		(if (char=? c #\tab)
+		    (let ((n (- 8 (modulo col 8))))
+		      (write-string (make-string n #\space) out)
+		      (incf col n))
+		    (begin (write-char c out) (incf col))))
+	      line))))))
+
+;;; What is typed at the prompt, or given as a string by a Lisp program, is
+;;; compiled as part of a longer text.  *prompt-text* is then
+;;; (list FILE TEXT TYPED SHOWN-FILE): in FILE, whose whole text is TEXT,
+;;; only TYPED is the user's.  Messages show the places in TYPED, and
+;;; SHOWN-FILE as the file's name.
+
+(define *prompt-text* '#f)
+
+(define (shown-place place)
+  (let ((prompt (dynamic *prompt-text*)))
+    (if (and place prompt (source-pointer-col place)
+	     (equal? (source-pointer-file place) (car prompt)))
+	(or (typed-place place
+			 (list-ref (message-lines (cadr prompt))
+				   (1- (source-pointer-line place)))
+			 (message-lines (caddr prompt)) 1 (cadddr prompt))
+	    place)
+	place)))
+
+;;; PLACE, on the line WHOLE, in the first of the lines TYPED that WHOLE
+;;; has there; N is that line's number, FILE the name to show.
+
+(define (typed-place place whole typed n file)
+  (if (null? typed)
+      '#f
+      (let* ((len (string-length (car typed)))
+	     (i   (and (not (eqv? len 0)) (lisp:search (car typed) whole))))
+	(if i
+	    (with-slots source-pointer (line col end-line end-col) place
+	      (make source-pointer
+		    (file file) (line n) (col (max 0 (min len (- col i))))
+		    (end-line (and end-line (+ n (- end-line line))))
+		    (end-col (and end-col (max 0 (- end-col i))))))
+	    (typed-place place whole (cdr typed) (1+ n) file)))))
+
+;;; Line N of FILE, or #f.
+
+(define (source-line file n)
+  (let ((prompt (dynamic *prompt-text*)))
+    (cond ((and prompt (equal? file (cadddr prompt)))
+	   (let ((lines (message-lines (caddr prompt))))
+	     (and (<= 1 n (length lines)) (list-ref lines (1- n)))))
+	  ((not (lisp:ignore-errors (file-exists? file))) '#f)
+	  (else
+	   (lisp:ignore-errors
+	     (call-with-input-file file
+	       (lambda (port)
+		 (let ((line '#f))
+		   (dotimes (i n)
+		     (setf line (read-line port)))
+		   (if (eof-object? line)
+		       '#f
+		       (lisp:string-right-trim '(#\return) line))))))))))
 
 ;;; A few entry points into the error system.
 ;;; As a matter of convention, there should be a signaling function defined
@@ -109,22 +254,108 @@
 (define *catch-runtime-errors* '#f)
 
 (lisp:define-condition haskell-error-call (lisp:error)
-  ((message :initarg :message :reader haskell-error-call-message))
+  ((message :initarg :message :reader haskell-error-call-message)
+   ;; the call stack, lines to print after the message, or #f
+   (location :initarg :location :initform '#f
+	     :reader haskell-error-call-location))
   (:report (lisp:lambda (c stream)
-	     (lisp:write-string (haskell-error-call-message c) stream))))
+	     (lisp:write-string
+	       (message-with-location (haskell-error-call-message c)
+				      (haskell-error-call-location c))
+	       stream))))
+
+(define (message-with-location msg location)
+  (if (and location (not (string=? location "")))
+      (format '#f "~A~%~A" msg location)
+      msg))
 
 ;;; *runtime-error-hook*, if set, handles an uncaught runtime error
 ;;; instead (batch mode: report it and exit, tools/build/image.lisp).
 
 (define *runtime-error-hook* '#f)
 
-(define (haskell-runtime-error msg)
-  (when (dynamic *catch-runtime-errors*)
-    (lisp:error 'haskell-error-call :message msg))
-  (when (dynamic *runtime-error-hook*)
-    (funcall (dynamic *runtime-error-hook*) msg))
-  (format '#t "~&Haskell runtime abort.~%~A~%" msg)
-  (funcall (dynamic *runtime-abort*)))
+;;; The source line of an uncaught error, as a compile error has it, for
+;;; the first place MESSAGE names: "f.hs:3:1-9: Non-exhaustive ...",
+;;; "... 'do' block at f.hs:3:5-9" or "  error, called at f.hs:3:5 in
+;;; main:Main".  Nothing if the file cannot
+;;; be read.
+
+(define (write-error-source message port)
+  (let ((place (message-place message)))
+    (when place
+      (write-source-excerpt place port))))
+
+(define (message-place message)
+  (let* ((called ", called at ")
+	 (i      (lisp:search called message))
+	 (in-do  "'do' block at ")
+	 (j      (lisp:search in-do message)))
+    (cond
+      (i
+	(let* ((start (+ i (string-length called)))
+	       (end   (lisp:search " in " message :start2 start))
+	       (name  (lisp:position #\space message :end i :from-end '#t)))
+	  (and end name
+	       (parse-place (substring message start end) (- i (1+ name))))))
+      (j
+	(parse-place (lisp:string-right-trim ")" (substring message (+ j (string-length in-do))
+							    (string-length message)))
+		     1))
+      (else
+	(let ((end (lisp:search ": " message)))
+	  (and end (parse-place (substring message 0 end) 1)))))))
+
+;;; The place written "FILE:LINE:COLUMN", with "-END" or WIDTH columns
+;;; wide, or "FILE:(LINE,COLUMN)-(LINE,COLUMN)"; or #f.
+
+(define (parse-place text width)
+  (let* ((c2   (lisp:position #\: text :from-end '#t))
+	 (c1   (and c2 (lisp:position #\: text :from-end '#t :end c2)))
+	 (last (and c2 (place-numbers text (1+ c2)))))
+    (cond ((null? last) '#f)
+	  ((eqv? (length last) 4)
+	   (make source-pointer (file (substring text 0 c2))
+		 (line (car last)) (col (1- (cadr last)))
+		 (end-line (caddr last)) (end-col (cadddr last))))
+	  ((and c1 (memv (length last) '(1 2)))
+	   (let ((line (place-numbers (substring text 0 c2) (1+ c1))))
+	     (and line
+		  (eqv? (length line) 1)
+		  (make source-pointer (file (substring text 0 c1))
+			(line (car line)) (col (1- (car last)))
+			(end-line (car line))
+			(end-col (if (null? (cdr last))
+				     (+ (1- (car last)) width)
+				     (cadr last)))))))
+	  (else '#f))))
+
+;;; The numbers in TEXT from START, between "(", ")", "," and "-"; #f if
+;;; there is anything else, or none.
+
+(define (place-numbers text start)
+  (and (lisp:every (lambda (c) (or (char-numeric? c) (memv c '(#\( #\) #\, #\-))))
+		   (lisp:subseq text start))
+       (place-numbers-1 text start)))
+
+(define (place-numbers-1 text start)
+  (let ((i (lisp:position-if (function char-numeric?) text :start start)))
+    (if (not i)
+	'()
+	(let ((end (or (lisp:position-if-not (function char-numeric?) text :start i)
+		       (string-length text))))
+	  (cons (lisp:parse-integer text :start i :end end)
+		(place-numbers-1 text end))))))
+
+(define (haskell-runtime-error msg . maybe-location)
+  (let ((location (if (null? maybe-location) '#f (car maybe-location))))
+    (when (dynamic *catch-runtime-errors*)
+      (lisp:error 'haskell-error-call :message msg :location location))
+    (let ((text (message-with-location msg location)))
+      (when (dynamic *runtime-error-hook*)
+	(funcall (dynamic *runtime-error-hook*) text))
+      (format '#t "~&*** Exception: ~A~%" text)
+      (write-error-source text (current-output-port))
+      (funcall (dynamic *runtime-abort*)))))
 
 ;; Some common error handlers
 

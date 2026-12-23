@@ -1,0 +1,4 @@
+uncaught-case: tests/haskell98/runtime-errors/uncaught-case.hs:(3,10)-(5,12): Non-exhaustive patterns in case
+  |
+3 | name n = case n of
+  |          ^^^^^^^^^

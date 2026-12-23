@@ -1,0 +1,7 @@
+tests/haskell98/errors/section-operand.hs:8:20: error: [TYPE-ERROR]
+    The operand of a section has the wrong type.
+      Expected: a number
+      Actual:   String
+  |
+8 |   modifyIORef r (+ "1")
+  |                    ^^^

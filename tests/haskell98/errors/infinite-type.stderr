@@ -1,0 +1,8 @@
+tests/haskell98/errors/infinite-type.hs:3:9: error: [TYPE-ERROR]
+    The first argument of `x' has the wrong type.
+      Expected: t1
+      Actual:   t1 -> t2
+    t1 would have to be the same type as t1 -> t2, which contains it.
+  |
+3 | f x = x x
+  |         ^

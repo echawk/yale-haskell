@@ -46,7 +46,7 @@
 		 (lhs (app-arg (app-fn parsed-exp))))
 	     (if (eq? type 'section-l)
 		 (if (void? lhs)
-		     (make section-l (op op) (exp rhs))
+		     (set-node-place (make section-l (op op) (exp rhs)) op rhs)
 		     (begin
 		       (signal-section-precedence-conflict first-term)
 		       (make void)))
@@ -54,7 +54,7 @@
 		     (if (module-extension? "PostfixOperators")
 			 ;; PostfixOperators (GHC): (e !) is (!) e
 			 (make app (fn op) (arg lhs))
-			 (make section-r (op op) (exp lhs)))
+			 (set-node-place (make section-r (op op) (exp lhs)) lhs op))
 		     (begin
 		       (signal-section-precedence-conflict last-term)
 		       (make void)))))))))
@@ -92,6 +92,10 @@
 ;;;  ** This is a crock - the scope walker needs fixing.
 
 (define (massage-pattern pat)
+  (remember-context pat
+    (massage-pattern-1 pat)))
+
+(define (massage-pattern-1 pat)
   (cond ((is-type? 'splice-pat pat)
 	 ;; TemplateHaskell: the pattern the splice gave (th/splices.mumble)
 	 (massage-pattern (splice-expansion (splice-pat-splice pat))))
@@ -221,10 +225,30 @@
 	       (setf (pcon-pats op) (list (caddr stack) term))
 	       (cons op (cdddr stack))))
 	(cond ((negate? op)
-	       (cons (**app (**var/def (core-symbol "negate")) term)
+	       (cons (set-node-place (**app (**var/def (core-symbol "negate")) term)
+				     op term)
 		     (cddr stack)))
 	      (else
-	       (cons (**app op (caddr stack) term) (cdddr stack)))))))
+	       (cons (set-node-place (**app op (caddr stack) term)
+				     (caddr stack) term)
+		     (cdddr stack)))))))
+
+;;; NODE, its place that of the text from FIRST to LAST.
+
+(define (set-node-place node first last)
+  (let ((start (ast-node-line-number first))
+	(end   (ast-node-line-number last)))
+    (cond ((and start end (source-pointer-end-col end))
+	   (setf (ast-node-line-number node)
+		 (make source-pointer
+		       (line (source-pointer-line start))
+		       (col (source-pointer-col start))
+		       (end-line (source-pointer-end-line end))
+		       (end-col (source-pointer-end-col end))
+		       (file (source-pointer-file start)))))
+	  (start
+	   (setf (ast-node-line-number node) start)))
+    node))
 
 (define (pp-stack-op-empty? stack)
   (null? (cdr stack)))

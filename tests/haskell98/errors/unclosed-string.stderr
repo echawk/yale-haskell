@@ -1,0 +1,5 @@
+tests/haskell98/errors/unclosed-string.hs:4:23: error: [MISSING-STRING-QUOTE]
+    String continued over end of line.
+  |
+4 | main = putStrLn "hello
+  |                       ^

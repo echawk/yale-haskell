@@ -19,13 +19,18 @@ Main>
 Main> 610
 Main> 
 Main> [1,2,3]
-Main> [UNDEFINED-MODULE-IMPORT] Fatal error in phase IMPORT:
-Cannot find module NoSuchModule, imported by module Main.
-No unit this one imports defines it, and none of NoSuchModule.hu, NoSuchModule.hs or
-NoSuchModule.lhs next to the importing file, nor $HASKELL_LIBRARY/NoSuchModule.hu, exists.
+Main> 
+<interactive>:1:8: error: [UNDEFINED-MODULE-IMPORT]
+    Cannot find module NoSuchModule, imported by module Main.
+    No unit this one imports defines it, and none of NoSuchModule.hu, NoSuchModule.hs or
+    NoSuchModule.lhs next to the importing file, nor $HASKELL_LIBRARY/NoSuchModule.hu, exists.
+  |
+1 | import NoSuchModule
+  |        ^^^^^^^^^^^^
 Main> [1,2]
-Main> Haskell runtime abort.
-head{PreludeList}: head []
+Main> *** Exception: Prelude.head: empty list
+CallStack (from HasCallStack):
+  head, called at <interactive>:1:1 in main:Main
 Main> "still here"
 Main> 
 Ok, modules loaded: Main.

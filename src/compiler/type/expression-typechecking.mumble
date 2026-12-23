@@ -14,7 +14,7 @@
 	(type-check guarded-rhs guard guard-type
 	  (type-unify guard-type *bool-type*
 	      (type-mismatch/fixed (guarded-rhs-guard object)
-	       "Guards must be of type Bool" guard-type))
+	       "A guard must be a Bool" guard-type))
 	  (return-type object rhs-type)))))
 
 ;;; The quals of a pattern guard, in order (each one's bindings are seen
@@ -40,14 +40,14 @@
 		   (type-check qual-generator exp qual-exp-type
 		     (type-unify pat-type qual-exp-type
 		       (type-mismatch/fixed object
-			"The pattern and expression of a pattern guard have different types"
+			"The pattern and the expression of a pattern guard have different types"
 			qual-exp-type)))))
 	       (type-check-guard-quals (cdr quals) rhs-object))
 	      ((is-type? 'qual-filter object)
 	       (type-check qual-filter exp filter-type
 		 (type-unify filter-type *bool-type*
 		   (type-mismatch/fixed object
-		    "Guards must be of type Bool" filter-type)))
+		    "A guard must be a Bool" filter-type)))
 	       (type-check-guard-quals (cdr quals) rhs-object))
 	      (else
 	       (type-check/decls qual-let decls
@@ -141,6 +141,7 @@
 	    (return-type object res-type)))))))
 
 (define-type-checker pcon
+ (check-pcon-arity object)
  (type-check/list pcon pats arg-types
    (fresh-type res-type
      (cond
@@ -164,13 +165,29 @@
 	   (setf (pcon-pats object) (append hidden (pcon-pats object)))
 	   (return-type object res-type)))))))
 
+(define (check-pcon-arity object)
+  (let ((want (con-arity (pcon-con object)))
+	(have (length (pcon-pats object))))
+    (when (and (not (eqv? want have))
+	       ;; (whose arity counts the dictionaries they hold)
+	       (not (con-gadt? (pcon-con object)))
+	       (null? (con-existential (pcon-con object))))
+      (remember-context object
+	(phase-error 'constructor-arity
+	  "The constructor ~A takes ~A, but this pattern gives it ~A."
+	  (source-name (def-name (pcon-con object)))
+	  (if (eqv? want 1) "one argument" (format '#f "~A arguments" want))
+	  have))
+      (setf *type-error-seen?* '#t)
+      (continue-from-type-error))))
+
 (define-type-checker list-pat
   (if (null? (list-pat-pats object))
       (return-type object (instantiate-gtype
 			     (algdata-signature (core-symbol "List"))))
       (type-check/unify-list list-pat pats element-type
 	   (type-mismatch/list object
-	     "List elements have different types")
+	     "The elements of a list must have one type." (list-pat-pats object))
 	(return-type object (**list-of element-type)))))
 
 ;;; These are in the order defined in exp-structs.mumble
@@ -191,15 +208,15 @@
 (define-type-checker if
   (type-check if test-exp test-type
     (type-unify test-type *bool-type*
-        (type-mismatch/fixed object
-	 "The test in an if statement must be of type Bool"
+        (type-mismatch/fixed (if-test-exp object)
+	 "The test of an `if' must be a Bool"
 	 test-type))
     (type-check if then-exp then-type
       (type-check if else-exp else-type
         (type-unify then-type else-type
-              (type-mismatch object
-		   "then and else clauses have different types"
-		   then-type else-type))
+              (type-mismatch (if-else-exp object)
+		   "The two branches of an `if' must have one type."
+		   "then" then-type "else" else-type))
 	(return-type object then-type)))))
 
 (define-type-checker case
@@ -216,9 +233,9 @@
 			 (*gadt-index-refinements* (dynamic *gadt-index-refinements*)))
 	   (type-check alt pat pat-type
 	     (type-unify pat-type arg-type
-                 (type-mismatch case-exp
-		  "Case patterns type conflict."
-		  pat-type arg-type))
+                 (type-mismatch (alt-pat object)
+		  "A pattern does not have the type of the expression that `case' examines."
+		  "Pattern" pat-type "Expression" arg-type))
 	     ;; a GADT constructor matched (existentials.mumble)
 	     (when (dynamic *gadt-match*)
 	       (gadt-coerce-rhs-list (alt-rhs-list object)))
@@ -235,11 +252,12 @@
 	     (type-check/decls alt where-decls
 	       (type-check/unify-list alt rhs-list rhs-type
                  (type-mismatch/list case-exp
-		     "Guarded expressions must have the same type")
+		     "The guarded results must have one type."
+		     (map (function guarded-rhs-rhs) (alt-rhs-list object)))
 		 (type-unify rhs-type res-type
-			      (type-mismatch case-exp
-		   "Case expression alternatives must have the same type"
-		                 rhs-type res-type)))))))))
+			      (type-mismatch (guarded-rhs-rhs (car (alt-rhs-list object)))
+		   "The alternatives of a `case' must have one type."
+		   "The others" res-type "This one" rhs-type)))))))))
 	(return-type case-exp res-type)))))))
 
 ;;; Expressions with signatures are transformed into let expressions
@@ -342,12 +360,9 @@
       (fresh-type res-type
         (fresh-type arg-type-1
           (type-unify fn-type (**arrow arg-type-1 res-type)
-              (type-mismatch/fixed object
-		       "Attempt to call a non-function"
-		       fn-type))
+              (not-a-function object fn-type))
 	  (type-unify arg-type-1 arg-type
-              (type-mismatch object
-		 "Argument type mismatch" arg-type-1 arg-type))
+              (argument-mismatch object arg-type-1 arg-type))
 	  (return-type object res-type)))))))))))
 
 ;;; This is a special hack for typing dictionary selection as used in
@@ -459,7 +474,7 @@
 			     (algdata-signature (core-symbol "List"))))
       (type-check/unify-list list-exp exps element-type
 	      (type-mismatch/list object
-		 "List elements do not share a common type")
+		 "The elements of a list must have one type." (list-exp-exps object))
 	(return-type object (**list-of element-type)))))
 
 (define-type-checker sequence
@@ -488,12 +503,12 @@
 	   (type-unify pat-type pat-type-1 #f)
 	   (type-check qual-generator exp qual-exp-type
 	     (type-unify (**list-of pat-type) qual-exp-type
-                            (type-mismatch/fixed object
-		 "Generator expression is not a list" qual-exp-type)))))
+                            (type-mismatch/fixed (qual-generator-exp object)
+		 "A generator needs a list" qual-exp-type)))))
 	 (type-check qual-filter exp filter-type
 	   (type-unify filter-type *bool-type*
               (type-mismatch/fixed object
-		"Filter must have type Bool" filter-type)))))
+		"A condition must be a Bool" filter-type)))))
   (type-check list-comp exp exp-type
      (return-type object (**list-of exp-type)))))
 
@@ -559,10 +574,11 @@
           (fresh-type c-type
             (type-unify op-type (**arrow a-type b-type c-type)
                 (type-mismatch/fixed object
-		     "Binary function required in section" op-type))
+		     "A section needs a function of two arguments" op-type))
 	    (type-unify b-type exp-type
-                  (type-mismatch object
-		      "Argument type mismatch" b-type exp-type))
+                  (type-mismatch (section-l-exp object)
+		      "The operand of a section has the wrong type."
+		      "Expected" b-type "Actual" exp-type))
 	    (return-type object (**arrow a-type c-type)))))))))))
 
 (define-type-checker section-r
@@ -578,10 +594,11 @@
           (fresh-type c-type
             (type-unify op-type (**arrow a-type b-type c-type)
                   (type-mismatch/fixed object
-			 "Binary function required" op-type))
+			 "A section needs a function of two arguments" op-type))
 	    (type-unify exp-type a-type
-                    (type-mismatch object
-			 "Argument type mismatch" a-type exp-type))
+                    (type-mismatch (section-r-exp object)
+			 "The operand of a section has the wrong type."
+			 "Expected" a-type "Actual" exp-type))
 	    (return-type object (**arrow b-type c-type)))))))))))
 
 (define-type-checker omitted-guard

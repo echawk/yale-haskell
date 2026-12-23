@@ -3,6 +3,9 @@
   (require ast haskell-utils)
   (unit type-macros
         (source-filename "type-macros.mumble"))
+  (unit type-error-handlers
+	(require type-macros)
+	(source-filename "type-error-handlers.mumble"))
   (unit unify
 	(require type-macros)
 	(source-filename "unify.mumble"))
@@ -36,9 +39,9 @@
   (unit existentials
 	(require type-macros)
 	(source-filename "existentials.mumble"))
+  (unit call-stacks
+	(require type-macros)
+	(source-filename "call-stacks.mumble"))
   (unit scoped-tyvars
 	(require type-macros)
-	(source-filename "scoped-tyvars.mumble"))
-  (unit type-error-handlers
-	(require type-macros)
-	(source-filename "type-error-handlers.mumble")))
+	(source-filename "scoped-tyvars.mumble")))

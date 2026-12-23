@@ -141,7 +141,8 @@
 		 (lhs-type (tuple-2-2 d)))
 	     (type-unify lhs-type rhs-type
 		   (type-mismatch (tuple-2-1 d)
-			    "Decl type mismatch" lhs-type rhs-type))))))
+			    "The two sides of this definition have different types."
+			    "Left" lhs-type "Right" rhs-type))))))
        (setf (dynamic *non-generic-tyvars*) old-ng)
        (setf (dynamic *given-mp-constraints*) '())
        (let ((sig-contexts (check-user-signatures all-vars)))
@@ -284,13 +285,15 @@
 			    (type-decl-rhs decl))))
 	  (type-unify lhs-type rhs-type
 	     (type-mismatch decl
-		 "Decl type mismatch" lhs-type rhs-type)))))
+		 "The two sides of this definition have different types."
+		 "Left" lhs-type "Right" rhs-type)))))
       ;; Main.main has type IO t (H98 5): known before the monomorphism
       ;; restriction and defaulting, so main = return () is IO ()
       (when (and (haskell98?) (main-var? all-vars))
 	(let ((io (**ntycon (core-symbol "IO") (list (**ntyvar)))))
 	  (type-unify lhs-type io
-	    (type-mismatch decl "main must have an IO type" lhs-type io))))
+	    (type-mismatch decl "`main' must be an IO action."
+			   "Expected" io "Actual" lhs-type))))
       (setf (dynamic *given-mp-constraints*) '())
       (check-user-signatures all-vars)
       (retry-family-equalities/given)
@@ -423,7 +426,8 @@
   (remember-context object
    (type-check/unify-list valdef definitions res-type
        (type-mismatch/list object
-	   "Right hand sides have different types")
+	   "The clauses of this definition have different types."
+	   (valdef-definitions object))
        res-type))))
 
 
@@ -469,7 +473,8 @@
       (type-check/decls single-fun-def where-decls
         (type-check/unify-list single-fun-def rhs-list rhs-type
            (type-mismatch/list object
-			"Bodies have incompatible types")
+			"The guarded results have different types."
+			(map (function guarded-rhs-rhs) (single-fun-def-rhs-list object)))
 	  (when (not (null? (car (dynamic *deferred-polytype-args*))))
 	    (when (and sig-result (could-unify? rhs-type sig-result 32))
 	      (type-unify rhs-type sig-result '#f))
@@ -704,11 +709,11 @@
     (dolist (tyvar sig-vars)
       (setf (ntyvar-read-only? tyvar) '#t))
     (type-unify (remove-recursive-type (var-type var)) sig-type
-	     (signature-mismatch var))
+	     (signature-mismatch var sig-type sig-vars))
     ;; ScopedTypeVariables: the body's scoped variables are the
     ;; signature's, those its type does not mention too
     (link-scoped-instance-tyvars var sig-vars
-				 (lambda () (signature-mismatch var)))
+				 (lambda () (signature-mismatch var sig-type sig-vars)))
     ;; a coerce's types after the signature's functional dependencies
     ;; decide them: put (coerce f) under MonadState g m, f :: StateGen g,
     ;; is put's state type g, not StateGen g (random's overwriteGen)
@@ -777,7 +782,8 @@
     (dolist (d decls)
       (dolist (var-ref (collect-pattern-vars (valdef-lhs d)))
         (let ((var (var-ref-var var-ref)))
-	  (setf (var-type var) dummy-type))))))
+	  ;; (its signature, if it has one, for its uses)
+	  (setf (var-type var) (or (var-signature var) dummy-type)))))))
 
 
 ;;; This is used to generalize the variable signatures.  If there is

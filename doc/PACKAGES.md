@@ -120,8 +120,8 @@ $ bin/yale-haskell --ghc2021 --package-db $CABALDIR/yale-3.0.15.0/packages t.hs
 A module that cannot be found gives, for example:
 
 ```
-[UNDEFINED-MODULE-IMPORT] Fatal error in phase IMPORT:
-Cannot find module Data.Foo, imported by module Main.
+t.hs:1:8: error: [UNDEFINED-MODULE-IMPORT]
+    Cannot find module Data.Foo, imported by module Main.
 ```
 
 ## A standalone executable
@@ -440,9 +440,9 @@ dated: a package listed there as failing may build now.
 
 | Message | Meaning |
 |---|---|
-| `Invalid syntax appears where a topdecl is expected` on a program that is valid Haskell 98 | no language flag was given, so the file was read as Haskell 1.2.  Add `--haskell98` or `--ghc2021` |
+| `Invalid syntax where a declaration is expected` on a program that is valid Haskell 98 | no language flag was given, so the file was read as Haskell 1.2.  Add `--haskell98` or `--ghc2021` |
 | `Cannot find module M, imported by module Main` | the module is not next to the file, not in `-i` or `$YALE_HASKELL_PATH`, and not in a `--package-db`.  Install the package, and pass `--package-db $CABALDIR/yale-VERSION/packages` (or set `YALE_HASKELL_PACKAGE_DB`) when running a single file |
-| `dependency not installed: PKG` (after `Haskell runtime abort.`) | `build`/`install` without `-r`; install the dependency, or add `-r` |
+| `dependency not installed: PKG` | `build`/`install` without `-r`; install the dependency, or add `-r` |
 | `fatal: not a git repository` from `mcabal` | the checkout is not a git clone, so the submodule cannot be fetched: clone https://github.com/echawk/MicroCabal (branch `yale-backend`) into `tools/microcabal/MicroCabal` |
 | a failure inside a package's module, e.g. a parse error or missing name | a limitation in the list above, or a Yale Haskell bug.  Run `hackage-survey.sh PKG` to see the first error; check doc/plans/MICROCABAL.md; a package-specific GHC-ism may need a patch or `YALE_CPP_OPTIONS` |
 | `#error This code isn't being built with GHC` | set `YALE_CPP_OPTIONS=-D__GLASGOW_HASKELL__=906` for that install |

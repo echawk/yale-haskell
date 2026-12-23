@@ -147,20 +147,29 @@
     (when (eq? term '#t)
       (signal-infinite-loop-function var)
       (setf (flic-lambda-body val)
-	    (make-infinite-loop-error
-	      (format '#f "Function ~s has an infinite loop." var))))
+	    (make-infinite-loop-error)))
     (setf (var-strictness var) (munge-strictness-terms term vars))))
 
 
 (define (signal-infinite-loop-function var)
-  (recoverable-error 'infinite-loop-function
-    "Function ~s has an infinite loop."
-    var))
+  (haskell-warning 'infinite-loop-function
+    "The function `~A' calls itself whatever its arguments are: a call of it never ends."
+    (program-name var)))
 
-(define (make-infinite-loop-error msg)
+;;; VAR's name in the program: a copy's (x12) is that of x.
+
+(define (program-name var)
+  (let ((name (symbol->string (def-name var))))
+    (if (gensym? (def-name var))
+	(find-string-prefix name 0 (string-length name))
+	name)))
+
+;;; GHC's text (Control.Exception's NonTermination).
+
+(define (make-infinite-loop-error)
   (make-flic-app
     (make-flic-ref (core-symbol "error"))
-    (list (make-flic-const msg))
+    (list (make-flic-const "<<loop>>"))
     '#t))
 
   
@@ -242,7 +251,8 @@
   (let* ((strictness          (var-strictness var))
 	 (info                '#f)
 	 (arg-strictness-list '#f))
-    (cond ((eq? var (core-symbol "error"))
+    (cond ((or (eq? var (core-symbol "error"))
+	       (eq? var (core-symbol "primErrorAt")))
 	   ;; This expression will return bottom no matter what.
 	   'error)
 	  (strictness
@@ -732,17 +742,16 @@
 	   ;; Circular variable definition detected.
 	   (signal-infinite-loop-variable var)
 	   (setf (var-value var)
-		 (make-infinite-loop-error
-		   (format '#f "Variable ~s has an infinite loop." var))))
+		 (make-infinite-loop-error)))
 	  ((memq var varlist)
 	   (setf (var-strict? var) '#t))
 	  (else
 	   '#f))))
 
 (define (signal-infinite-loop-variable var)
-  (recoverable-error 'infinite-loop-variable
-    "Variable ~s has an infinite loop."
-    var))
+  (haskell-warning 'infinite-loop-variable
+    "The value of `~A' depends on itself: evaluating it never ends."
+    (program-name var)))
 
 (define-var-strictness-walk flic-const (object varlist stack)
   (declare (ignore object varlist stack))

@@ -91,13 +91,11 @@
 	   (unify-1 type1 (prune (expand-ntype-synonym type2))))
 	  ((ntyvar? type1)
 	   (cond ((occurs-in-type type1 type2)
-		  (type-error "Circular type: cannot unify ~A with ~A"
+		  (type-error "~A would have to be the same type as ~A, which contains it."
 			      type1 type2))
 		 ((ntyvar-read-only? type1)
 		  (cond ((or (not (ntyvar? type2)) (ntyvar-read-only? type2))
-			 (type-error
-			  "Signature too general: cannot unify ~A with ~A"
-			  type1 type2))
+			 (type-error/conflict type1 type2))
 			(else
 			 (unify-1 type2 type1))))
 		 ((and (ntyvar? type2)
@@ -178,7 +176,7 @@
 (define (unify-args type1 type2)
   (if (eqv? (length (ntycon-args type1)) (length (ntycon-args type2)))
       (unify-list (ntycon-args type1) (ntycon-args type2))
-      (type-error "Type conflict: type ~A does not match ~A (kind mismatch)"
+      (type-error "~A does not match ~A: they take different numbers of types."
 		  type1 type2)))
 
 (define (unify-expanded type1 type2)
@@ -194,8 +192,7 @@
 	       (unify-args etype1 etype2)
 	       ;; This error message should probably show both the original
 	       ;; and the expanded types for clarity.
-	       (type-error "Type conflict: type ~A does not match ~A"
-			   etype1 etype2)))
+	       (type-error/conflict etype1 etype2)))
 	(else
 	 (unify-1 (prune etype1) (prune etype2))))))
 
@@ -247,7 +244,7 @@
 	 (cargs (ntycon-args con))
 	 (m (length cargs)))
     (if (< m n)
-	(type-error "Type conflict: type ~A does not match ~A" app con)
+	(type-error/conflict app con)
 	(begin
 	  (unify-list (ntyapp-args app) (list-tail cargs (- m n)))
 	  (unify (ntyapp-fun app)
@@ -340,7 +337,7 @@
 	      'OK ; no need for context propagation here
 	      (begin 
 		(setf (ntyvar-value (dynamic *instantiated-tyvar*)) '#f)
-		(type-error "Signature context is too general")))
+		(type-error/missing-constraint type classes)))
 	  (let ((classes (if (null? (dynamic *local-mp-params*))
 			     classes
 			     ;; (not those a polymorphic argument being checked
@@ -444,7 +441,7 @@
 	   ;; error - perhaps stop error propagation & make
 	   ;; error message better.
 	   (setf (ntyvar-value (dynamic *instantiated-tyvar*)) '#f)
-	   (type-error "Type ~A is not in class ~A" type class))
+	   (type-error/no-instance class type))
 	  ((not (eqv? (length (instance-gcontext instance))
 		      (length args)))
 	   (setf (ntyvar-value (dynamic *instantiated-tyvar*)) '#f)

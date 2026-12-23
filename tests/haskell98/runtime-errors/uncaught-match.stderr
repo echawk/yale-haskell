@@ -1,0 +1,4 @@
+uncaught-match: tests/haskell98/runtime-errors/uncaught-match.hs:5:1-4: Non-exhaustive patterns in function area
+  |
+5 | area (Circle r) = 3 * r * r
+  | ^^^^

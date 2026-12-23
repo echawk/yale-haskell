@@ -1,3 +1,3 @@
 (1,5)
-[]
+[("stack",SrcLoc {srcLocPackage = "main", srcLocModule = "Main", srcLocFile = "tests/haskell98/language/survey-syntax.hs", srcLocStartLine = 26, srcLocStartCol = 12, srcLocEndLine = 26, srcLocEndCol = 17})]
 (3,2)

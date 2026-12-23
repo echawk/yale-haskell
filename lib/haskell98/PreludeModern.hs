@@ -25,6 +25,10 @@ module PreludeModern (
     mapM_, sequence_, concat, concatMap, and, or, any, all, notElem,
     find, maximumBy, minimumBy, WrappedMonad(WrapMonad, unwrapMonad),
     IP(ip), TypeEquality, QuantifiedConstraint, ConstraintApply,
+    CallStack(EmptyCallStack, PushCallStack, FreezeCallStack),
+    SrcLoc(SrcLoc, srcLocPackage, srcLocModule, srcLocFile, srcLocStartLine,
+           srcLocStartCol, srcLocEndLine, srcLocEndCol),
+    callStackText, callSiteText,
     Word,
     errorWithoutStackTrace
   ) where
@@ -446,6 +450,53 @@ instance Foldable ((,) a) where
 class IP x a | x -> a where
   ip :: a
 
+-- HasCallStack (GHC.Stack) is the implicit parameter ?callStack, and where
+-- a function that has it is used, the compiler gives it pushCallSite SITE
+-- STACK: SITE the lines of the function's name, the file, the line and
+-- column where the use begins and those where it ends, and the module;
+-- STACK the enclosing function's ?callStack, or EmptyCallStack
+-- (src/compiler/type/call-stacks.mumble).
+data CallStack
+  = EmptyCallStack
+  | PushCallStack [Char] SrcLoc CallStack
+  | FreezeCallStack CallStack
+
+data SrcLoc = SrcLoc
+  { srcLocPackage   :: [Char]
+  , srcLocModule    :: [Char]
+  , srcLocFile      :: [Char]
+  , srcLocStartLine :: Int
+  , srcLocStartCol  :: Int
+  , srcLocEndLine   :: Int
+  , srcLocEndCol    :: Int
+  } deriving (Eq, Show)
+
+pushCallSite :: [Char] -> CallStack -> CallStack
+pushCallSite _ s@(FreezeCallStack _) = s
+pushCallSite site s = PushCallStack (field 0) loc s
+  where
+    fields  = lines site
+    field n = fields !! n
+    num n   = digits 0 (field n)
+    digits n []       = n
+    digits n (c : cs) = digits (10 * n + (fromEnum c - 48)) cs
+    loc = SrcLoc "main" (field 6) (field 1) (num 2) (num 3) (num 4) (num 5)
+
+-- GHC.Stack's prettyCallStack: nothing for an empty stack.
+callStackText :: CallStack -> [Char]
+callStackText s = case callSites s of
+  [] -> ""
+  cs -> "CallStack (from HasCallStack):" ++ L.concatMap (("\n  " ++) . callSiteText) cs
+
+callSites :: CallStack -> [([Char], SrcLoc)]
+callSites EmptyCallStack         = []
+callSites (PushCallStack f l s)  = (f, l) : callSites s
+callSites (FreezeCallStack s)    = callSites s
+
+callSiteText :: ([Char], SrcLoc) -> [Char]
+callSiteText (f, SrcLoc p m file l c _ _) =
+  f ++ ", called at " ++ file ++ ":" ++ show l ++ ":" ++ show c ++ " in " ++ p ++ ":" ++ m
+
 -- A given equality on a type family's application (SubstArg a ~ a, F a
 -- ~ Int), kept as this class's constraint: wanted, its types are unified
 -- and its dictionary is (); given, the application reduces to the other
@@ -589,6 +640,6 @@ instance Foldable (Array i) where
 instance Ix i => Traversable (Array i) where
   traverse f a = fmap (listArray (bounds a)) (traverse f (elems a))
 
--- base's Prelude: error without a call stack (Yale Haskell's errors have none)
+-- base's Prelude: error without a call stack
 errorWithoutStackTrace :: [Char] -> a
 errorWithoutStackTrace s = error s

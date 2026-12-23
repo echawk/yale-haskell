@@ -1,0 +1,6 @@
+uncaught-undefined: Prelude.undefined
+CallStack (from HasCallStack):
+  undefined, called at tests/haskell98/runtime-errors/uncaught-undefined.hs:4:22 in main:Main
+  |
+4 | total (x : xs) = x + undefined
+  |                      ^^^^^^^^^

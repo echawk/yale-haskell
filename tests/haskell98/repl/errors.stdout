@@ -1,0 +1,45 @@
+Main> 
+<interactive>:1:5: error: [TYPE-ERROR]
+    There is no instance Num Bool, which the second argument of `+' needs.
+  |
+1 | 1 + True
+  |     ^^^^
+Main> 
+<interactive>:1:7: error: [UNDEFINED-SYMBOL]
+    The variable `foo' is not in scope.
+  |
+1 | f x = foo x
+  |       ^^^
+Main> 
+<interactive>:1:9: error: [INVALID-SYNTAX]
+    Invalid syntax where an expression is expected.
+    Found: the end of the line (the next one begins a new item)
+  |
+1 | length (
+  |         ^
+Main> 
+<interactive>:1:1: error: [UNDEFINED-SYMBOL]
+    The variable `foo' is not in scope.
+  |
+1 | foo + 1
+  | ^^^
+Main> 
+| 
+| 
+| 
+<interactive>:2:7: error: [UNDEFINED-SYMBOL]
+    The variable `bar' is not in scope.
+  |
+2 | g 2 = bar
+  |       ^^^
+Main> 
+Main> *** Exception: <interactive>:1:1: Non-exhaustive patterns in function h
+Main> *** Exception: stop
+CallStack (from HasCallStack):
+  error, called at <interactive>:1:1 in main:Main
+Main> *** Exception: Prelude.undefined
+CallStack (from HasCallStack):
+  undefined, called at <interactive>:1:1 in main:Main
+Main> 
+*** Exception: divide by zero
+Main> Leaving Yale Haskell.

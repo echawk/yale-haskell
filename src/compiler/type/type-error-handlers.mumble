@@ -1,40 +1,580 @@
 ;;; This file contains error handlers for the type checker.
 
-(define (type-error msg . args)
-  (apply (function phase-error) `(type-error ,msg ,@args))
-  (report-non-local-type-error)
-  (continue-from-type-error))
+;;; A type error is found by the unifier, which knows two types that do
+;;; not match, or a type without an instance, and is explained by the
+;;; code that called it (*type-error-handlers*), which knows what is being
+;;; typed.  The handler describes the error with describe-type-error, and
+;;; the unifier's reason is added where it says more.
 
-(define (report-non-local-type-error)
-  (when (pair? (dynamic *type-error-handlers*))
-     (funcall (car (dynamic *type-error-handlers*)))))
+;;; What the unifier found, while a handler runs.
+(define *type-error-reason* '#f)
+
+;;; What a handler said: (place types . lines), TYPES those it printed.
+(define *type-error-description* '#f)
+
+;;; While a handler runs.
+(define *describing-type-error?* '#f)
+
+;;; REASON is (conflict type1 type2), (no-instance class type),
+;;; (missing-constraint tyvar classes) or (text (string . arguments)).
+
+(define (type-error msg . args)
+  (type-error/reason (list 'text (cons msg args))))
+
+(define (type-error/conflict type1 type2)
+  (type-error/reason (list 'conflict type1 type2)))
+
+(define (type-error/no-instance class type)
+  (type-error/reason (list 'no-instance class type)))
+
+(define (type-error/reason reason)
+  (if (dynamic *describing-type-error?*)
+      ;; a handler's own message
+      (describe-type-error '#f '() (reason-text reason))
+      (begin
+        (dynamic-let ((*printed-tyvars* '())
+		      (*printed-tyvar-names* '())
+		      (*type-error-description* '#f))
+	  (when (pair? (dynamic *type-error-handlers*))
+	    (dynamic-let ((*describing-type-error?* '#t)
+			  (*type-error-reason* reason))
+	      (funcall (car (dynamic *type-error-handlers*)))))
+	  (let* ((d      (dynamic *type-error-description*))
+		 (place  (or (and d (car d)) (context-place (dynamic *context*))))
+		 (types  (if d (cadr d) '()))
+		 (lines  (if d (cddr d) '())))
+	    (haskell-error 'type-error 'phase
+	      (map (lambda (l) (list "~A" l))
+		   (append lines
+			   (if (reason-told? reason types lines)
+			       '()
+			       (list (reason-text reason)))
+			   (reason-hints reason)))
+	      place)))
+	(setf *type-error-seen?* '#t)
+	(continue-from-type-error))))
+
+
+(define (reason-kind reason) (car reason))
+
+(define (reason-text reason)
+  (case (car reason)
+    ((conflict)
+     (format '#f "~A does not match ~A."
+	     (type->string (cadr reason)) (type->string (caddr reason))))
+    ((no-instance)
+     (format '#f "There is no instance ~A." (instance->string (cadr reason) (caddr reason))))
+    ((missing-constraint)
+     (format '#f "The signature lacks ~A."
+	     (join-words (map (lambda (c) (instance->string c (cadr reason)))
+			      (caddr reason)))))
+    (else
+     (apply (function format) '#f (cadr reason)))))
+
+;;; A conflict between just the types already shown says nothing more (or
+;;; TYPES is (all): the handler said it all).
+
+(define (reason-told? reason types lines)
+  (case (car reason)
+    ((conflict)
+     (let ((s1 (type->string (cadr reason)))
+	   (s2 (type->string (caddr reason))))
+       (and (or (memq 'all types) (and (member s1 types) (member s2 types))) '#t)))
+    ((no-instance missing-constraint) (not (null? lines)))
+    (else '#f)))
+
+;;; An unknown type with constraints is "a type in Num": a literal's.
+
+(define (type->string type)
+  (let ((type (prune (remove-type-wrapper type))))
+    (if (and (ntyvar? type) (not (null? (ntyvar-context type)))
+	     (not (assq type (dynamic *printed-tyvar-names*))))
+	(let ((names (join-words (map (lambda (c) (symbol->string (def-name c)))
+				      (ntyvar-context type)))))
+	  (cond ((string=? names "Num") "a number")
+		((lisp:some (lambda (c) (eq? (class-kind c) 'numeric))
+			    (ntyvar-context type))
+		 (format '#f "a number (~A)" names))
+		(else (format '#f "a type in ~A" names))))
+	(string-for-char-list (format '#f "~A" type)))))
+
+;;; [Char] as String.
+
+(define (string-for-char-list s)
+  (let ((i (lisp:search "[Char]" s)))
+    (if i
+	(string-append (substring s 0 i) "String"
+		       (string-for-char-list (substring s (+ i 6) (string-length s))))
+	s)))
+
+;;; TYPE as an argument: in parentheses if it has more than one part.
+
+(define (type->string/atomic type)
+  (let ((s (type->string type)))
+    (if (and (lisp:find #\space s)
+	     (not (memv (string-ref s 0) '(#\( #\[))))
+	(string-append "(" s ")")
+	(if (and (lisp:find #\space s) (char=? (string-ref s 0) #\()
+		 (not (tuple-type? type)))
+	    (string-append "(" s ")")
+	    s))))
+
+(define (tuple-type? type)
+  (let ((type (prune type)))
+    (and (ntycon? type)
+	 (algdata? (ntycon-tycon type))
+	 (algdata-tuple? (ntycon-tycon type)))))
+
+(define (instance->string class type)
+  (format '#f "~A ~A" (def-name class) (type->string/atomic type)))
 
 (define (continue-from-type-error)
   (funcall (car (dynamic *type-error-recovery*))))
 
-(define (type-mismatch/fixed object msg type)
-  (format *error-output-port* "While typing ~A:~%~A~%Type: ~A~%" object msg type))
-
-(define (type-mismatch object msg type1 type2)
-  (format *error-output-port* "While type checking~%~A~%~A~%Types: ~A~%       ~A~%"
-	  object msg type1 type2))
-
-(define (type-mismatch/list types object msg)
-  (format *error-output-port* "While typing ~A:~%~A~%Types: ~%" object msg)
-  (dolist (type types)
-     (format *error-output-port* "~A~%" type)))
-
-;;; Error handlers
-
-(define (signature-mismatch var)
-  (format *error-output-port*
-      "Signature mismatch for ~A~%Inferred type: ~A~%Declared type: ~A~%"
-      var
-      (remove-type-wrapper (ntype->gtype (var-type var)))
-      (var-signature var)))
-
 (define (remove-type-wrapper ty)
   (if (recursive-type? ty) (recursive-type-type ty) ty))
 
+(define (describe-type-error place types . lines)
+  (describe-type-error/list place types lines))
 
-	
+(define (describe-type-error/list place types lines)
+  (setf (dynamic *type-error-description*)
+	(cons place (cons types lines))))
+
+;;; ==================================================================
+;;; What the handlers say
+;;; ==================================================================
+
+(define (type-mismatch/fixed object msg type)
+  (let ((s (type->string type)))
+    (describe-type-error (node-place object) (list s "Bool")
+      (format '#f (if (string-starts? "a " s) "~A, but this is ~A." "~A, but this has type ~A.")
+	      msg s))))
+
+;;; Two parts of OBJECT, NAME1 and NAME2, have different types.
+
+(define (type-mismatch object msg name1 type1 name2 type2)
+  (let ((s1 (type->string type1))
+	(s2 (type->string type2))
+	(n  (max (string-length name1) (string-length name2))))
+    (describe-type-error (node-place object) (list s1 s2)
+      msg (labelled-line name1 s1 n) (labelled-line name2 s2 n))))
+
+(define (labelled-line name text width)
+  (format '#f "  ~A:~A ~A" name
+	  (make-string (- width (string-length name)) #\space) text))
+
+;;; The elements EXPS, of the types TYPES, should have one type: the
+;;; first that differs from the first is shown.
+
+(define (type-mismatch/list types object msg exps)
+  (let ((odd (lisp:position-if (lambda (ty) (not (types-agree? (car types) ty)))
+			       types)))
+    (if (or (not odd) (not (eqv? (length types) (length exps))))
+	(describe-type-error (node-place object) '() msg)
+	(let ((s1 (type->string (car types)))
+	      (s2 (type->string (list-ref types odd))))
+	  (describe-type-error (or (node-place (list-ref exps odd)) (node-place object))
+			       (list s1 s2)
+	    msg
+	    (labelled-line "The first" s1 9)
+	    (labelled-line "This one" s2 9))))))
+
+(define (argument-mismatch object expected actual)
+  (let* ((place  (or (node-place (app-arg object)) (node-place object)))
+	 (which  (argument-name object))
+	 (reason (dynamic *type-error-reason*))
+	 (s1     (type->string expected))
+	 (s2     (type->string actual)))
+    (if (eq? (car reason) 'no-instance)
+	(describe-type-error place '()
+	  (format '#f "There is no instance ~A, which ~A needs."
+		  (instance->string (cadr reason) (caddr reason)) which))
+	(describe-type-error place (list s1 s2)
+	  (format '#f "~A has the wrong type." (string-capitalize-first which))
+	  (labelled-line "Expected" s1 8)
+	  (labelled-line "Actual" s2 8)))
+    (when (not (eq? (car reason) 'text))
+      (argument-hints object expected actual))))
+
+;;; OBJECT applies something that is not a function, of type FN-TYPE.
+
+(define (not-a-function object fn-type)
+  (let ((name (application-head-name object))
+	(n    (application-arg-count object))
+	(s    (type->string fn-type)))
+    (describe-type-error (node-place object) '(all)
+      (if (and name (> n 1))
+	  (format '#f "`~A' is given too many arguments: ~A, but there ~A ~A."
+		  name (if (= n 2) "it takes one" (format '#f "it takes ~A" (1- n)))
+		  (if (= n 1) "is" "are") n)
+	  (format '#f "This is given an argument, but it is not a function.  Its type is ~A." s)))))
+
+(define (string-capitalize-first s)
+  (if (eqv? (string-length s) 0)
+      s
+      (string-append (string (char-upcase (string-ref s 0)))
+		     (substring s 1 (string-length s)))))
+
+(define (add-type-error-line line)
+  (let ((d (dynamic *type-error-description*)))
+    (when d
+      (setf (dynamic *type-error-description*)
+	    (cons (car d) (cons (cadr d) (append (cddr d) (list line))))))))
+
+;;; ==================================================================
+;;; The function and the arguments of an application, as written
+;;; ==================================================================
+
+;;; NODE without what the type checker put around it.
+
+(define (source-node node)
+  (cond ((is-type? 'save-old-exp node)
+	 (source-node (save-old-exp-old-exp node)))
+	(else node)))
+
+(define (dictionary-argument? arg)
+  (or (dict-placeholder? arg) (mp-placeholder? arg)))
+
+(define (application-head node)
+  (let ((node (source-node node)))
+    (if (is-type? 'app node)
+	(application-head (app-fn node))
+	node)))
+
+(define (application-arg-count node)
+  (let ((node (source-node node)))
+    (if (is-type? 'app node)
+	(+ (application-arg-count (app-fn node))
+	   (if (dictionary-argument? (app-arg node)) 0 1))
+	0)))
+
+;;; The name of the function or operator applied, or #f.
+
+(define (application-head-name node)
+  (let* ((head (application-head node))
+	 (def  (cond ((is-type? 'var-ref head) (var-ref-var head))
+		     ((is-type? 'con-ref head) (con-ref-con head))
+		     ((is-type? 'recursive-placeholder head) (recursive-placeholder-var head))
+		     (else '#f))))
+    (and (is-type? 'def def)
+	 (let ((s (source-name (def-name def))))
+	   ;; (a name the compiler made)
+	   (and (> (string-length s) 0)
+		(not (lisp:find #\- s :start 1))
+		s)))))
+
+(define (source-name name)
+  (let ((s (symbol->string name)))
+    (if (and (> (string-length s) 1) (has-con-prefix? s))
+	(remove-con-prefix s)
+	s)))
+
+;;; "the second argument of `f'"
+
+(define (argument-name object)
+  (let ((n    (application-arg-count object))
+	(name (application-head-name object)))
+    (if name
+	(format '#f "the ~A argument of `~A'" (ordinal n) name)
+	"this argument")))
+
+(define (ordinal n)
+  (cond ((< n 1) "first")
+	((<= n 10)
+	 (list-ref '("first" "second" "third" "fourth" "fifth" "sixth"
+		     "seventh" "eighth" "ninth" "tenth")
+		   (1- n)))
+	(else (format '#f "~Ath" n))))
+
+;;; Where NODE is in the source, or #f: its own place, or that of the
+;;; text it was made from.
+
+(define (node-place node)
+  (cond ((not (is-type? 'ast-node node)) '#f)
+	((ast-node-line-number node))
+	((is-type? 'save-old-exp node)
+	 (node-place (save-old-exp-old-exp node)))
+	((is-type? 'app node)
+	 (or (node-place (app-fn node)) (node-place (app-arg node))))
+	(else '#f)))
+
+;;; Whether two types could be one, their classes considered.
+
+(define (types-agree? t1 t2)
+  (let ((t1 (prune (remove-type-wrapper t1)))
+	(t2 (prune (remove-type-wrapper t2))))
+    (let ((env (could-unify-1 t1 t2 32 '())))
+      (and (not (eq? env 'fail))
+	   (every (lambda (b) (classes-allow? (car b) (prune (cdr b)))) env)))))
+
+(define (classes-allow? var type)
+  (or (not (ntyvar? var))
+      (not (ntycon? type))
+      (not (algdata? (ntycon-tycon type)))
+      (every (lambda (c) (lookup-instance (ntycon-tycon type) c))
+	     (ntyvar-context var))))
+
+;;; ==================================================================
+;;; Hints
+;;; ==================================================================
+
+(define (type-named? type name)
+  (let ((type (prune (remove-type-wrapper type))))
+    (and (ntycon? type)
+	 (eq? (def-name (ntycon-tycon type)) name))))
+
+(define (function-type? type) (type-named? type '|Arrow|))
+
+;;; The result of a function type after all its arguments, and their
+;;; number.
+
+(define (final-result type)
+  (let ((type (prune (remove-type-wrapper type))))
+    (if (function-type? type)
+	(final-result (cadr (ntycon-args type)))
+	type)))
+
+(define (string-type? type)
+  (let ((type (prune (remove-type-wrapper type))))
+    (and (ntycon? type)
+	 (or (eq? (def-name (ntycon-tycon type)) '|String|)
+	     (and (type-named? type '|List|)
+		  (type-named? (car (ntycon-args type)) '|Char|))))))
+
+(define (number-type? type)
+  (let ((type (prune (remove-type-wrapper type))))
+    (and (ntycon? type)
+	 (memq (def-name (ntycon-tycon type))
+	       '(|Int| |Integer| |Double| |Float| |Word| |Ratio| |Rational|
+		 |Int8| |Int16| |Int32| |Int64| |Word8| |Word16| |Word32| |Word64|))
+	 '#t)))
+
+(define (argument-hints object expected actual)
+  (let ((hint (mismatch-hint expected actual (application-head-name object))))
+    (when hint
+      (add-type-error-line hint))))
+
+(define (mismatch-hint expected actual head)
+  (cond ((and (function-type? actual) (not (function-type? expected))
+	      (or (ntyvar? (prune expected))
+		  (could-unify? expected (final-result actual) 32)))
+	 (format '#f "It is a function: an argument of type ~A seems to be missing."
+		 (type->string (car (ntycon-args (prune actual))))))
+	((and (type-named? actual '|IO|) (not (type-named? expected '|IO|))
+	      (or (ntyvar? (prune expected))
+		  (could-unify? expected (car (ntycon-args (prune actual))) 32)))
+	 "It is an IO action: in a do block, `x <- action' gives its result.")
+	((and (type-named? actual '|IO|) (not (type-named? expected '|IO|)) head
+	      (operator-name? head))
+	 (format '#f "A function's arguments bind tighter than `~A': parentheses may be missing." head))
+	((and (number-type? expected) (number-type? actual))
+	 "`fromIntegral' converts an integer type to another number type; `round', `floor' and `truncate' go back.")
+	((and (string-type? expected) (type-named? actual '|Char|))
+	 "A string is written in double quotes, a character in single ones.")
+	((and (string-type? expected) (number-type? actual))
+	 "`show' turns a number into a string.")
+	((and head (string=? head "+") (string-type? actual))
+	 "`++' joins two strings.")
+	((and head (string=? head "/") (number-type? actual))
+	 "`div' divides integers; `fromIntegral' makes a Double of one.")
+	(else '#f)))
+
+;;; What the type variables shown in TYPES are known to be: "t1 is a
+;;; number."
+
+(define (constrained-tyvar-lines types)
+  (lisp:mapcan
+    (lambda (v)
+      (if (and (not (null? (ntyvar-context v)))
+	       (not (assq v (dynamic *printed-tyvar-names*))))
+	  (list (format '#f "(~A is ~A.)" v (type->string v)))
+	  '()))
+    (lisp:remove-duplicates
+      (lisp:mapcan (lambda (ty)
+		     (let ((ty (prune ty)))
+		       (if (ntyvar? ty) '() (lisp:copy-list (collect-tyvars ty)))))
+		   types))))
+
+;;; The last statement of an IO () action gives something.
+
+(define (last-statement-hint expected actual)
+  (and (type-named? expected '|IO|) (type-named? actual '|IO|)
+       (type-named? (car (ntycon-args (prune expected))) '|UnitType|)
+       "The last statement gives the block's result: `return ()' gives none."))
+
+(define (operator-name? s)
+  (let ((c (string-ref s 0)))
+    (not (or (char-alphabetic? c) (memv c '(#\_ #\( #\[))))))
+
+;;; Hints from the reason alone.
+
+(define (reason-hints reason)
+  (if (not (eq? (car reason) 'no-instance))
+      '()
+      (let* ((class (cadr reason))
+	     (type  (prune (caddr reason)))
+	     (tycon (and (ntycon? type) (ntycon-tycon type))))
+	(cond ((and tycon (algdata? tycon)
+		    (memq (def-module tycon) *type-checked-modules*)
+		    (memq (def-name class)
+			  '(|Eq| |Ord| |Show| |Read| |Enum| |Bounded| |Ix|)))
+	       (list (format '#f "Add `deriving ~A' to the declaration of ~A, or an instance."
+			     (def-name class) (def-name tycon))))
+	      (else '())))))
+
+;;; ==================================================================
+;;; Signatures
+;;; ==================================================================
+
+;;; The definition of VAR does not have the type its signature gives, or
+;;; one with fewer constraints.  EXPECTED is an instance of the signature
+;;; with the type variables SIG-VARS, which are shown by their names in
+;;; it.  The part of the definition at fault is shown if it can be found.
+
+(define (signature-mismatch var expected sig-vars)
+  (name-signature-tyvars sig-vars)
+  (let* ((decl   (and (is-type? 'valdef (dynamic *context*))
+		      (eq? (decl-var-or-false (dynamic *context*)) var)
+		      (dynamic *context*)))
+	 (reason (dynamic *type-error-reason*))
+	 (found  (and decl (not (eq? (car reason) 'missing-constraint))
+		      (find-wrong-part decl expected)))
+	 (name   (source-name (def-name var))))
+    (cond
+     ((and (eq? (car reason) 'missing-constraint) (gtype? (var-signature var))
+	   (lisp:position (cadr reason) sig-vars :key (function prune)))
+      (describe-type-error/list '#f '()
+	(missing-constraint-lines
+	 var (lisp:position (cadr reason) sig-vars :key (function prune))
+	 (caddr reason))))
+     (found
+	(let ((s1 (type->string (cadr found)))
+	      (s2 (type->string (caddr found))))
+	  (describe-type-error (car found) (list s1 s2)
+	    (format '#f "This does not have the type that the signature of `~A' gives it." name)
+	    (labelled-line "Expected" s1 8)
+	    (labelled-line "Actual" s2 8))
+	  (dolist (l (constrained-tyvar-lines (cddr found)))
+	    (add-type-error-line l))
+	  (let ((hint (or (last-statement-hint (cadr found) (caddr found))
+			  (mismatch-hint (cadr found) (caddr found) '#f))))
+	    (when hint (add-type-error-line hint)))))
+     (else
+	(describe-type-error '#f '()
+	  (format '#f "The definition of `~A' does not have the type its signature declares." name)
+	  (labelled-line "Declared" (format '#f "~A" (var-signature var)) 8)
+	  (labelled-line "Actual"
+			 (format '#f "~A" (ntype->gtype (remove-type-wrapper (var-type var))))
+			 8))))))
+
+(define (decl-var-or-false decl)
+  (and (is-type? 'var-pat (valdef-lhs decl))
+       (var-ref-var (var-pat-var (valdef-lhs decl)))))
+
+(define (name-signature-tyvars sig-vars)
+  (let ((i 0))
+    (dolist (v sig-vars)
+      (let ((v (prune v)))
+	(when (ntyvar? v)
+	  (push (cons v (symbol->string (gtyvar->symbol i)))
+		(dynamic *printed-tyvar-names*))))
+      (incf i))))
+
+;;; (place expected actual) of the smallest part found in DECL whose type
+;;; does not fit EXPECTED, the declaration's type; or #f.
+
+(define (find-wrong-part decl expected)
+  (lisp:some (lambda (clause) (find-wrong-part/clause clause expected))
+	     (valdef-definitions decl)))
+
+(define (find-wrong-part/clause clause expected)
+  (let ((found '#f)
+	(type  (prune expected)))
+    (dolist (pat (single-fun-def-args clause))
+      (when (and (not found) type)
+	(if (function-type? type)
+	    (begin
+	      (setf found (part-if-wrong pat (car (ntycon-args type))))
+	      (setf type (prune (cadr (ntycon-args type)))))
+	    (setf type '#f))))
+    (or found
+	(and type (find-wrong-part/rhs-list (single-fun-def-rhs-list clause) type)))))
+
+(define (find-wrong-part/rhs-list rhs-list type)
+  (lisp:some (lambda (r) (find-wrong-part/exp (guarded-rhs-rhs r) type))
+	     rhs-list))
+
+(define (part-if-wrong node type)
+  (let ((actual (and (is-type? 'exp node) (exp-inferred-type node))))
+    (and actual
+	 (node-place node)
+	 (not (types-agree? type actual))
+	 (list (node-place node) type actual))))
+
+(define (find-wrong-part/exp exp type)
+  (let ((node (if (is-type? 'save-old-exp exp) (save-old-exp-new-exp exp) exp)))
+    (or (cond ((is-type? 'if node)
+	       (or (find-wrong-part/exp (if-then-exp node) type)
+		   (find-wrong-part/exp (if-else-exp node) type)))
+	      ((is-type? 'case node)
+	       (lisp:some (lambda (a) (find-wrong-part/rhs-list (alt-rhs-list a) type))
+			  (case-alts node)))
+	      ((is-type? 'let node)
+	       (find-wrong-part/exp (let-body node) type))
+	      ;; the rest of a do block, after a statement
+	      ((and (is-type? 'app node)
+		    (member (application-head-name node) '(">>" ">>="))
+		    (eqv? (application-arg-count node) 2))
+	       (let ((rest (app-arg node)))
+		 (if (is-type? 'lambda rest)
+		     (find-wrong-part/exp (lambda-body rest) type)
+		     (find-wrong-part/exp rest type))))
+	      (else '#f))
+	(part-if-wrong exp type))))
+
+;;; The signature's variable TYPE lacks a constraint of CLASSES that the
+;;; definition needs.
+
+(define (type-error/missing-constraint type classes)
+  (type-error/reason (list 'missing-constraint type
+			   (lisp:remove-if (lambda (c) (context-implies? (ntyvar-context type)
+									 (list c)))
+					   classes))))
+
+;;; What to say of it: VAR's signature, I the number of the variable in
+;;; it.
+
+(define (missing-constraint-lines var i classes)
+  (let* ((name  (source-name (def-name var)))
+	 (tyvar (symbol->string (gtyvar->symbol i)))
+	 (sig   (var-signature var))
+	 (needs (map (lambda (c) (format '#f "~A ~A" (def-name c) tyvar)) classes)))
+    (list (format '#f "The definition of `~A' needs ~A, which its signature does not give."
+		  name (join-words needs))
+	  (format '#f "  Declared: ~A :: ~A" name sig)
+	  (format '#f "  Perhaps:  ~A :: ~A" name
+		  (make gtype
+			(context (add-to-context (gtype-context sig) i classes))
+			(mcontext (gtype-mcontext sig))
+			(type (gtype-type sig)))))))
+
+(define (add-to-context context i classes)
+  (let ((n -1))
+    (map (lambda (cs)
+	   (incf n)
+	   (if (eqv? n i) (append cs classes) cs))
+	 context)))
+
+;;; TYPE is a variable of a signature that a definition was checked
+;;; against: (var . number), or #f.
+
+(define (signature-of-tyvar type)
+  (let ((found '#f))
+    (lisp:maphash
+      (lambda (var tyvars)
+	(let ((i (lisp:position-if (lambda (v) (eq? (prune v) type)) tyvars)))
+	  (when (and i (not found) (gtype? (var-signature var)))
+	    (setf found (cons var i)))))
+      *checked-signature-vars*)
+    found))

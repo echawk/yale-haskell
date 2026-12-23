@@ -1,0 +1,7 @@
+tests/haskell98/errors/missing-constraint.hs:4:14: error: [MISSING-CONSTRAINT]
+    The definition of `same' needs Eq a, which its signature does not give.
+      Declared: same :: a -> a -> Bool
+      Perhaps:  same :: Eq a => a -> a -> Bool
+  |
+4 | same x y = x == y
+  |              ^^

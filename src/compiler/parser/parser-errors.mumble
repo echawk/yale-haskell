@@ -1,8 +1,18 @@
 ;;; This contains parser error handlers.  They, in turn, call the
 ;;; system error handlers.
 
+;;; The lexer goes on after an error, but the program is not compiled.
+;;; (Two of the literate comment rules are only advice; and a file may be
+;;; scanned for its imports before it is parsed: csys/compiler-driver's
+;;; lex-file-quietly.)
+
 (define (lexer-error id . msgs)
-  (parser-error/common id 'recoverable msgs '#t)
+  (parser-error/common id
+		       (if (and (eq? (dynamic *phase*) 'parse)
+				(not (eq? id 'blank-line-needed)))
+			   'phase
+			   'recoverable)
+		       msgs '#t)
   `#\?)
 
 (define (parser-error id . msgs)
@@ -14,19 +24,42 @@
 (define (parser-error/recoverable id . args)
   (parser-error/common id 'recoverable args '#f))
 
+;;; In the lexer, the place is that of the character being read.  In the
+;;; parser it is that of the token that was not expected; where layout
+;;; ended a line or a block there, just after the last token before it.
+
 (define (parser-error/common id type msgs in-lexer?)
-  (let ((place
-	 (if in-lexer?
-	     (list "Error occured at in file ~A at line ~A, column ~A."
-		   *current-file* *current-line* *current-col*)
-	     (list "Error occured at in file ~A at line ~A, token ~A."
-		   *current-file* *current-line*
-		   (cond ((null? *token-args*)
-			  *token*)
-			 ((null? (cdr *token-args*))
-			  (car *token-args*))
-			 (else *token-args*)))))) ; could be better
-    (haskell-error id type (list place msgs))))
+  (let ((found (and (not in-lexer?) (found-token-text))))
+    (haskell-error id type
+      (if found
+	  (list msgs (list "Found: ~A" found))
+	  (list msgs))
+      (cond (in-lexer?
+	     (make source-pointer (file *current-file*) (line *current-line*)
+		   (col *current-col*)))
+	    ((and (not *token-place*) *last-token-place*)
+	     (make source-pointer (file *current-file*)
+		   (line (caddr *last-token-place*))
+		   (col (cadddr *last-token-place*))))
+	    (else (capture-current-line))))))
+
+;;; What the parser met, for a message.
+
+(define (found-token-text)
+  (cond ((eq? *token* 'eof)
+	 "the end of the file")
+	((not *token-place*)
+	 (if (eq? *token* '\;)
+	     "the end of the line (the next one begins a new item)"
+	     "the end of the indented block"))
+	((eq? *token* 'string)
+	 "a string")
+	((or (null? *token-args*) (not (string? (car *token-args*))))
+	 (if (and (pair? *token-args*) (memq *token* '(integer char)))
+	     (format '#f "~S" (car *token-args*))
+	     (format '#f "`~A'" *token*)))
+	(else
+	 (format '#f "`~A'" (car *token-args*)))))
 
 (define (recover-to-next-decl tokens)
   (cond ((null? tokens)
@@ -65,14 +98,69 @@
 
 (define (signal-missing-token what where)
   (parser-error 'missing-token
-		"Missing ~a in ~a." what where))
+		"Missing ~a in ~a." (token-description what) where))
+
+;;; The parser's names for what it looks for, in words.
+
+(define (token-description what)
+  (let ((entry (lisp:assoc what
+		 '(("<var>" . "a variable")
+		   ("<varid>" . "a variable")
+		   ("<conid> or <varid>" . "a name")
+		   ("<con> or <var>" . "a name")
+		   ("<con>" . "a constructor")
+		   ("<conid>" . "a constructor")
+		   ("<tycon>" . "a type's name")
+		   ("<tyvar>" . "a type variable")
+		   ("<modid>" . "a module's name (it begins with a capital letter)")
+		   ("<op>" . "an operator")
+		   ("<conop>" . "a constructor operator")
+		   ("<consym>" . "a constructor operator")
+		   ("<varsym>" . "an operator")
+		   ("<integer>" . "an integer")
+		   ("<number>" . "a number")
+		   ("<type>" . "a type"))
+		 :test (function lisp:equal))))
+    (if entry (cdr entry) what)))
 
 
 ;;; This is used to signal more complicated parse failures involving
 ;;; failure to match a nonterminal.
 
 (define (signal-invalid-syntax where)
-  (parser-error 'invalid-syntax
-		"Invalid syntax appears where ~a is expected." where))
+  (let ((hint (or (indentation-hint) (definition-hint))))
+    (parser-error 'invalid-syntax
+		  (if hint
+		      (string-append "Invalid syntax where ~a is expected.~%" hint)
+		      "Invalid syntax where ~a is expected.")
+		  where)))
+
+;;; x = 5 as a statement of a do block.
+
+(define (definition-hint)
+  (and (eq? *token* '=)
+       (not (null? *line-start-blocks*))
+       (> *current-col* 0)
+       (memv *current-col* *line-start-blocks*)
+       "In a do block a definition is written with `let': let x = ..."))
+
+;;; For a line that begins at none of the open blocks' columns, though it
+;;; may have been meant to be one of their items; or #f.
+
+(define (indentation-hint)
+  (let ((blocks (lisp:remove -1 *line-start-blocks*)))
+    (and *token-place*
+	 (eqv? (car *token-place*) *current-line*)
+	 (not (null? blocks))
+	 (not (memv *current-col* blocks))
+	 (> *current-col* (car (last blocks)))
+	 (format '#f "Line ~A begins at column ~A, where no block has its items (~A):~~%it is read as part of the line before it."
+		 *current-line* (1+ *current-col*) (block-columns blocks)))))
+
+(define (block-columns blocks)
+  (let ((ns (map (lambda (b) (format '#f "~A" (1+ b))) (reverse blocks))))
+    (if (null? (cdr ns))
+	(string-append "column " (car ns))
+	(format '#f "columns ~A" (join-words ns)))))
 
 

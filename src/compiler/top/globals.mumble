@@ -64,6 +64,7 @@
 (define *current-file* '())
 
 (define *printed-tyvars* '())
+(define *printed-tyvar-names* '())   ; (tyvar . string): names to print
 
 
 ;;; Used by the symbol table routines
@@ -87,6 +88,7 @@
 ;;; True when running a program from the command line (see
 ;;; tools/build/image.lisp): no REPL, diagnostics on stderr.
 (define *haskell-batch-mode* '#f)
+(define *program-running?* '#f)   ; Main.main has been started (batch mode)
 
 ;;; This is used to configure error messages & responses.
 

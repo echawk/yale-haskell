@@ -1,0 +1,6 @@
+tests/haskell98/errors/unknown-module.hs:3:8: error: [UNDEFINED-MODULE-IMPORT]
+    Cannot find module Data.Mapp, imported by module Main.
+    Perhaps you meant `Data.Map'.
+  |
+3 | import Data.Mapp (fromList)
+  |        ^^^^^^^^^^^^^^^^^^^^

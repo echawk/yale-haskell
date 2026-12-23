@@ -333,19 +333,62 @@
     (,tok '())
     (else ,error-handler)))
 
-;;; The save-parser-context macro captures the current line & file and
-;;; attaches it to the ast node generated.
+;;; The save-parser-context macro captures the place of the text that
+;;; BODY parses and attaches it to the ast node generated.
 
 (define-syntax (save-parser-context . body)
+  `(save-context-from (capture-current-line) ,@body))
+
+;;; The same where a keyword has been read already: from the keyword.
+
+(define-syntax (save-parser-context/keyword . body)
+  `(save-context-from (capture-last-token) ,@body))
+
+;;; The same from the start of NODE, an ast node: f in f x.
+
+(define-syntax (save-parser-context/from node . body)
+  `(save-context-from (ast-node-line-number ,node) ,@body))
+
+(define-syntax (save-context-from start . body)
   (let ((temp1 (gensym))
 	(temp2 (gensym)))
-    `(let ((,temp1 (capture-current-line))
+    `(let ((,temp1 ,start)
 	   (,temp2 (begin ,@body)))
-       (setf (ast-node-line-number ,temp2) ,temp1)
+       (when ,temp1
+	 (setf (ast-node-line-number ,temp2) (place-up-to-here ,temp1)))
        ,temp2)))
 
+;;; The current token's place (in a declaration, its name's).
+
 (define (capture-current-line)
-  (make source-pointer (line *current-line*) (file *current-file*)))
+  (if *token-place*
+      (token-place->pointer *token-place*)
+      (make source-pointer (line *current-line*) (file *current-file*))))
+
+(define (capture-last-token)
+  (if *last-token-place*
+      (token-place->pointer *last-token-place*)
+      (capture-current-line)))
+
+(define (token-place->pointer place)
+  (make source-pointer
+	(line (car place)) (col (cadr place))
+	(end-line (caddr place)) (end-col (cadddr place))
+	(file *current-file*)))
+
+;;; From START's beginning to the end of the last token read.
+
+(define (place-up-to-here start)
+  (let ((end *last-token-place*))
+    (if (and end (source-pointer-col start)
+	     (or (> (caddr end) (source-pointer-line start))
+		 (and (eqv? (caddr end) (source-pointer-line start))
+		      (> (cadddr end) (source-pointer-col start)))))
+	(make source-pointer
+	      (line (source-pointer-line start)) (col (source-pointer-col start))
+	      (end-line (caddr end)) (end-col (cadddr end))
+	      (file (source-pointer-file start)))
+	start)))
 
 (define-syntax (push-decl-list decl place)
   `(setf ,place (nconc ,place (list ,decl))))

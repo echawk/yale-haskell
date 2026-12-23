@@ -10,7 +10,8 @@
    (let ((res (parse-pat/list)))
      (if (null? (cdr res))
 	 (car res)
-	 (make pp-pat-list (pats res))))))
+	 (save-parser-context/from (car res)
+	   (make pp-pat-list (pats res)))))))
 
 ;;; This parses a list of patterns with intervening conops and + patterns
 
@@ -18,9 +19,12 @@
   (token-case
     (con (let ((pcon (pcon->ast)))
 	   (if (record-pattern-follows?)
-	       (cons (parse-record-pat pcon) (parse-pat/tail))
+	       (let ((pat (save-parser-context/from pcon (parse-record-pat pcon))))
+		 (cons pat (parse-pat/tail)))
 	       (begin
-		 (setf (pcon-pats pcon) (parse-apat-list))
+		 (save-parser-context/from pcon
+		   (begin (setf (pcon-pats pcon) (parse-apat-list))
+			  pcon))
 		 (cons pcon (parse-pat/tail))))))
     (-n
      (advance-token) ; past -
@@ -36,10 +40,12 @@
        (token-case
 	(+k (cons (make var-pat (var var))
 		  (parse-+k-pat)))
-	(@  (let ((pattern (parse-apat)))
-	      (cons (make as-pat (var var) (pattern pattern))
-		    (parse-pat/tail))))
-	(else (cons (make var-pat (var var)) (parse-pat/tail))))))
+	(@  (let ((pat (save-parser-context/from var
+			 (make as-pat (var var) (pattern (parse-apat))))))
+	      (cons pat (parse-pat/tail))))
+	(else
+	 (let ((pat (save-parser-context/from var (make var-pat (var var)))))
+	   (cons pat (parse-pat/tail)))))))
     (_
      (let ((pat (make wildcard-pat)))
        (token-case
@@ -95,10 +101,11 @@
   (make splice-pat (splice (record-splice (make splice (exp e) (kind 'pat))))))
 
 (define (parse-apat)
- (if (at-bang?)
-     (begin (advance-token)
-	    (make bang-pat (pattern (parse-apat))))
-     (parse-apat-1)))
+ (save-parser-context
+  (if (at-bang?)
+      (begin (advance-token)
+	     (make bang-pat (pattern (parse-apat))))
+      (parse-apat-1))))
 
 ;;; A bang pattern's ! (lexer.mumble's bang-shaped?).
 
@@ -180,7 +187,7 @@
      (\~ (let ((pattern (parse-apat)))
 	   (make irr-pat (pattern pattern))))
      (else
-      (signal-invalid-syntax "an apat")))))
+      (signal-invalid-syntax "a pattern")))))
 
 (define (pattern-signature-follows?)
   (and (eq? *token* '\:\:) (haskell98?)))

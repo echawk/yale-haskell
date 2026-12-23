@@ -1,0 +1,8 @@
+tests/haskell98/errors/type-variables-swapped.hs:4:15: error: [TYPE-ERROR]
+    This does not have the type that the signature of `swap' gives it.
+      Expected: (b, a)
+      Actual:   (a, b)
+    b does not match a.
+  |
+4 | swap (x, y) = (x, y)
+  |               ^^^^^^

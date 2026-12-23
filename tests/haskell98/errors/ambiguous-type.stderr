@@ -1,0 +1,7 @@
+tests/haskell98/errors/ambiguous-type.hs:4:15: error: [AMBIGUOUS-TYPE]
+    The type used here is ambiguous: it must be in Read and Show,
+    but nothing says which type it is.
+    A type signature decides it, as in (read s :: Int).
+  |
+4 | main = print (read "3")
+  |               ^^^^

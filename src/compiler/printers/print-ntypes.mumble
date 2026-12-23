@@ -5,18 +5,29 @@
 (define-ast-printer ntyvar (object xp)
   (let ((object (prune object)))
     (if (ntyvar? object)
-	(begin
-	  (write-char #\t xp)
-	  (write (tyvar->number object) xp))
+	(let ((named (assq object (dynamic *printed-tyvar-names*))))
+	  (if named
+	      (write-string (cdr named) xp)
+	      (begin
+		(write-char #\t xp)
+		(write (tyvar->number object) xp))))
 	(write object xp))))
+
+(predefine (ntype-symbol-string type))  ; in type/call-stacks.mumble
 
 ;;; Various type special cases have a magic cookie in the def field.
 
 (define-ast-printer ntycon (object xp)
   (let ((tycon (ntycon-tycon object)))
-    (if (eq? tycon '#f)
-	(write-string "<Bogus tycon>" xp)
-	(print-general-tycon tycon (ntycon-args object) object xp))))
+    (cond ((eq? tycon '#f)
+	   (write-string "<Bogus tycon>" xp))
+	  ;; DataKinds: a type-level string, as the program writes it
+	  ((ntype-symbol-string object)
+	   (write-char #\" xp)
+	   (write-string (ntype-symbol-string object) xp)
+	   (write-char #\" xp))
+	  (else
+	   (print-general-tycon tycon (ntycon-args object) object xp)))))
 
 (define-ast-printer ntyapp (object xp)
   (write-type-application (ntyapp-fun object) (ntyapp-args object) xp))

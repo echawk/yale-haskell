@@ -1,0 +1,25 @@
+CallStack (from HasCallStack):
+  f, called at tests/haskell98/runtime-errors/call-stacks.hs:38:13 in main:Main
+CallStack (from HasCallStack):
+  f, called at tests/haskell98/runtime-errors/call-stacks.hs:13:5 in main:Main
+  h, called at tests/haskell98/runtime-errors/call-stacks.hs:11:15 in main:Main
+  f, called at tests/haskell98/runtime-errors/call-stacks.hs:39:13 in main:Main
+CallStack (from HasCallStack):
+  f, called at tests/haskell98/runtime-errors/call-stacks.hs:16:11 in main:Main
+7 CallStack (from HasCallStack):
+  located, called at tests/haskell98/runtime-errors/call-stacks.hs:41:13 in main:Main
+CallStack (from HasCallStack):
+  f, called at tests/haskell98/runtime-errors/call-stacks.hs:21:9 in main:Main
+  m, called at tests/haskell98/runtime-errors/call-stacks.hs:42:13 in main:Main
+CallStack (from HasCallStack):
+  m, called at tests/haskell98/runtime-errors/call-stacks.hs:43:13 in main:Main
+CallStack (from HasCallStack):
+  frozen, called at tests/haskell98/runtime-errors/call-stacks.hs:44:12 in main:Main
+CallStack (from HasCallStack):
+  f, called at tests/haskell98/runtime-errors/call-stacks.hs:45:13 in main:Main
+[]
+[]
+caught
+True
+tests/haskell98/runtime-errors/call-stacks.hs:52:60 in main:Main
+0

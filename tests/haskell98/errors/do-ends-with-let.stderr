@@ -1,0 +1,5 @@
+tests/haskell98/errors/do-ends-with-let.hs:7:7: error: [BAD-DO]
+    A do block cannot end with a `let': its last statement must be an expression.
+  |
+7 |   let y = x + 1
+  |       ^

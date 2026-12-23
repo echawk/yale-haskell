@@ -401,7 +401,7 @@
 	 (wrapup-module mod-ast)
 	 mod-ast)
 	(else
-	 (signal-invalid-syntax "a topdecl"))))
+	 (signal-invalid-syntax "a declaration"))))
 
 (define *standalone-derivings* '())   ; (tuple class-ast type-name)
 
