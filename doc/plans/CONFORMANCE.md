@@ -63,6 +63,41 @@ before CPP and the base libraries).  real + gc + shootout: 40 pass.
     `Data.Bits` stand-in, is included instead.
   - calendar and knights pass through it too.
 
+## GHC's testsuite: what still fails (2026-12-23)
+
+YHS-3.2.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
+`compile_and_run` tests: 700 of 1,054 pass (599 before YHS-3.3 to
+YHS-3.4b; doc/harness/baselines.md).  Four more were fixed after that run.
+Of the other 350:
+
+| Tests | Cause | Example | Where |
+|---|---|---|---|
+| 61 | Template Haskell: printing (`pprint`, `show` of names), `reify` in full, quotes of newer syntax | th/T1835, T10734 | `src/compiler/th/`, `lib/haskell98/Language/Haskell/TH/` |
+| 48 | Type system: impredicative and higher-rank inference, polymorphic kinds, nullary classes, `Typeable` patterns (`App`, `Fun`), type-level `+`, `*`, `AppendSymbol`; module and `main` variants | tcrun043, TcNullaryTC, TypeRep | `src/compiler/type/`, `tdecl/` |
+| 19 | Records: DuplicateRecordFields, `HasField`, record dot in full, labels | overloadedrecfldsrun01 | `src/compiler/prec/scope.mumble`, `csys/` |
+| 18 | Unboxed and unlifted types: Show of `#` fields, unlifted newtypes, `StablePtr` and `Addr#` casts | T10104, UnliftedNewtypesRun | `derived/text-binary.mumble`, `GHC/PrimOps*` |
+| 17 | OverloadedLists; a rebindable `fail` or `>>=` in `do`; QualifiedDo's types | rebindable2, qdorun001 | `src/compiler/cfn/`, `type/` |
+| 16 | GHC's rewrite rules and other simplifier effects that a program can see.  **Allowed:** a program may not rely on them | simplrun008 | none |
+| 15 | NamedDefaults (GHC 9.12): `default C (T)`, exported and imported | default/DefaultImport01 | `parser/module-parser.mumble` |
+| 14 | Call stacks: `HasCallStack` and `?callStack` give no locations; implicit parameters behind a constraint synonym | T19289, IPLocation | `type/`, `lib/haskell98/GHC/Stack.hs` |
+| 14 | 64-bit `Int`: ours has 63 bits (62 of magnitude and a sign).  **Allowed** by the Report | arith003 | none |
+| 13 | Evaluation order: `Strict` in `do`, field patterns' order, a one-constructor type with one field (YHS-3.8) | T11193, T246, DsStrictData | `cfn/`, `backend/codegen.mumble` |
+| 13 | Threads: a deadlocked thread is found only when no other can run (GHC's collector finds it at once); stack overflow in a thread; allocation limits; `<<loop>>` between threads | conc019, conc012 | `src/base/concurrent-runtime.lisp` |
+| 12 | Processes: `runProcess`; tests with helper programs in C that the runner does not build | process001 | `lib/haskell98/System/Process.hs` |
+| 11 | Modules of GHC's own: GHC.Num.BigNat, GHC.Utils | T18359 | `lib/haskell98/GHC/` |
+| 11 | Literals: MultilineStrings, several underscores together, `NegativeLiterals` with a program's own `Num` | MultilineStrings | `parser/lexer.mumble` |
+| 8 | Foreign imports: all `wrapper` types, `getProgArgv`, tests that link C given to GHCi | fed001, ffi022 | `backend/interface-codegen.mumble` |
+| 6 | Deferred type errors, typed holes | T9497a-run | `type/` |
+| 5 | Slower than 60 s | programs/10queens | |
+| 5 | ApplicativeDo groups statements only in the simplest case | ado001 | `cfn/` |
+| 12 | `withDict` (4), static pointers (4), arrow control operators and `\cases` commands (4) | T16646, T12622, arrowrun003 | |
+| 32 | One each: `log1p` in `Floating`, `MArray` for lazy ST, partial type constructors, ... | cgrun078, T3207 | |
+
+Four of them are faults of the compiler rather than missing features, and
+come first: T2985 (`(Num a, Num b, a ~ b) =>`: wrong code) and gadt2 (a
+literal under a constructor that brings its class: rejected), YHS-3.4c;
+T5759 and T4235 (the compiler itself fails), YHS-3.4d.
+
 ## GHC extensions and modern base (2026-10-10; 2026-10-11)
 
 **2026-10-11:** the extension work is now recorded in

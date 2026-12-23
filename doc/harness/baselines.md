@@ -1,0 +1,29 @@
+# Baselines
+
+Dated counts, each with the command that gives it (roadmap YHS-0.8).  A gate
+compares its own numbers with this table.  Only the rows below are filled in;
+the others of YHS-0.8 (`extensions.py`, `nofib.py`, the real-world runners)
+are still to be added.
+
+Host unless noted: Linux x86-64, 4 cores, SBCL 2.6.10.
+
+| Date | Measure | Result | Command | Wall time |
+|---|---|---|---|---|
+| 2026-12-22 | haskell98 / haskell-1.2 / embed | 937 / 28 / 2 passed, 0 failed | `scripts/check.sh -j 4 -t 200` | 5 min |
+| 2026-12-23 | GHC testsuite, `ng` at e090e30 | 599 of 1,054 PASS; COMPILE 284, WRONG 102, RUNTIME 56, TIMEOUT 7, EXIT 6; SKIP 92 | `tools/conformance/ghc_testsuite.py -v -j 4 -t 60` | 25 min |
+| 2026-12-23 | GHC testsuite, with YHS-3.3 to YHS-3.4b | 700 of 1,054 PASS; COMPILE 206, WRONG 90, RUNTIME 44, TIMEOUT 9, EXIT 5; SKIP 92 | the same | 25 min |
+
+## The GHC testsuite
+
+- `ref/ghc-testsuite` is made by the recipe in `ref/README.md`
+  (ghc-9.14.1-release, 902339d).  The counts are for the runner's
+  `DEFAULT_DIRS`, with GHC's own expected outputs.
+- Run it as an ordinary user on a build that nothing else uses.
+- No test that passed in the first run fails in the last one.
+- **Flaky** (they differ between runs of the same build, by timing or load):
+  conc016 (GHC's own comment says so), conc032, T1780, mask002,
+  unpack_sums_6.
+- SKIP reasons are the last column of `results.tsv`: a way of compiling that
+  has no meaning here (`only_ways(...)`, 24), Cmm and other files that need
+  GHC (`req_cmm`, `extra_files`, `-package ghc`), and a feature of GHC's
+  runtime system.
