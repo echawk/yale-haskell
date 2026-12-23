@@ -203,7 +203,7 @@
     ;; the class is not a standard one)
     (setf *standalone-strategy* '#f)
     (when (not (eq-token? '|instance|))
-      (if (and (eq-token? 'varid) (string=? (car *token-args*) "via and a type"))
+      (if (and (eq-token? 'varid) (string=? (car *token-args*) "via"))
 	  (begin (advance-token)
 		 (setf *standalone-via* (parse-btype)))
 	  (setf *standalone-strategy* (parse-deriving-strategy))))
@@ -465,7 +465,7 @@
 		    (and (eq? (peek-1-type) 'varid)
 			 (member (peek-1-text) '("stock" "anyclass")))))
 	   ;; DerivingVia: deriving via T instance ...
-	   (and (eq? (peek-1-type) 'varid) (equal? (peek-1-text) "via and a type")))))
+	   (and (eq? (peek-1-type) 'varid) (equal? (peek-1-text) "via")))))
 
 ;;; A standalone deriving declaration adds the class to the deriving
 ;;; clause of the type's declaration when that is in this module; one for

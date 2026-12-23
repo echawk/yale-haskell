@@ -70,7 +70,7 @@
 		       (else (parse-class-list))))
 		     (tycon (list (class->ast)))
 		     (else (signal-invalid-syntax "a deriving clause"))))
-	   (strategy (if (at-varid-named? "via and a type")
+	   (strategy (if (at-varid-named? "via")
 			 (begin (advance-token) (parse-atype))
 			 strategy))
 	   (rest (parse-optional-deriving)))
