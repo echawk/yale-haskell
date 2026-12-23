@@ -425,6 +425,10 @@
       (after-output h (char=? ch #\newline))))
   0)
 
+;;; A buffer kept for the next hPutStr (another one while it is in use:
+;;; the string's evaluation may write too).
+(define *output-buffer* '#f)
+
 ;;; primHPutStr :: Handle -> String -> IO ()    (NoConversion)
 ;;; The string is evaluated a piece at a time into a buffer, and each piece
 ;;; then written, as GHC's hPutStr does: a line when line-buffered, a
@@ -455,10 +459,6 @@
     (after-output h '#f)))
 
 (define-integrable output-buffer-size 2048)
-
-;;; A buffer kept for the next hPutStr (another one while it is in use:
-;;; the string's evaluation may write too).
-(define *output-buffer* '#f)
 
 (define (take-output-buffer)
   (let ((buf  (if *parallel-active* '#f *output-buffer*)))

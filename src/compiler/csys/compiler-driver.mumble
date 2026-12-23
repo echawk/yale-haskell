@@ -699,11 +699,6 @@
 
 (define *module-scan-cache* '())   ; alist: filename -> (date . result)
 
-;;; The MagicHash modules that GHC.Exts imports and re-exports: they do not
-;;; import it.
-(define *ghc-exts-parts*
-  '(|GHC.PrimOpsTyped| |GHC.PrimOpsNum| |GHC.PrimOpsConc| |GHC.IO|))
-
 ;;; The modules that the LANGUAGE pragmas of the file just lexed import.
 (define *implicit-extension-imports* '())
 
