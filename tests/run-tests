@@ -294,17 +294,20 @@ all=$(lie_fasls)
   [ "$(echo "$all" | cut -d' ' -f1 | sort -u | wc -l)" -ge 2 ] &&
   echo "$all" | grep -qxF "$fast"
 probe "YALE_HASKELL_SAFETY keeps a unit cache per level" $?
-# a thunk taken apart: B's representation is its field, here a thunk
+# a thunk taken apart: S's first field is strict, L's is here a thunk
 cat > "$RT_TMP/Lie.hs" <<'EOF'
 import Unsafe.Coerce
-data B a = B a
-first :: (Int, Int) -> Int
-first (a, _) = a
+data L = L (Int, Int) Int
+data S = S !(Int, Int) Int
+first :: S -> Int
+first (S (a, _) _) = a
+swap :: (Int, Int) -> (Int, Int)
+swap (a, b) = if a > 5 then (0, 0) else (b, a)
 main :: IO ()
 main = do
   n <- fmap length (return "ab")
-  print (first (unsafeCoerce (B (n, n * 2)) :: (Int, Int)))
-  print (first (unsafeCoerce (B (product [1 .. n])) :: (Int, Int)))
+  print (first (S (swap (n, n * 2)) 1))
+  print (first (unsafeCoerce (L (swap (n, n * 2)) 1)))
 EOF
 run_lie 3
 [ $? -eq 1 ] && grep -q 'A thunk (thunk-unevaluated) where' "$RT_TMP/cli.err"

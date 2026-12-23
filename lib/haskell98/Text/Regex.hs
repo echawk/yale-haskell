@@ -7,7 +7,7 @@ module Text.Regex (
 
 import BasePrims (RegexObj, primRegexCompile, primRegexMatch)
 
-data Regex = Regex RegexObj
+data Regex = Regex !RegexObj
 
 mkRegex :: String -> Regex
 mkRegex s = mkRegexWithOpts s True True

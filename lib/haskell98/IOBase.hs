@@ -8,7 +8,7 @@ module IOBase (Handle(..), HandlePosn(..)) where
 
 import IOPrims
 
-data Handle = Handle HandleObj
+data Handle = Handle !HandleObj
 
 instance Eq Handle where
   Handle h1 == Handle h2 = primHandleEq h1 h2

@@ -399,15 +399,14 @@
 
 
 ;;; (make-tuple . args)
-;;;   an untagged data structure with one slot per argument
+;;;   an untagged data structure with one slot per argument, not one
+;;;   argument (codegen.mumble's field-is-value?)
 
 (define-syntax (make-tuple . args)
   (let ((arity  (length args)))
     (cond ((eqv? arity 0)
 	   ;; Actually, should never happen -- this is the unit constructor
 	   0)
-	  ((eqv? arity 1)
-	   (car args))
 	  ((eqv? arity 2)
 	   `(cons ,@args))
 	  (else
@@ -430,9 +429,7 @@
 ;;;   extract component "i" from untagged "object"
 
 (define-syntax (tuple-select arity i object)
-  (cond ((eqv? arity 1)
-	 object)
-	((eqv? arity 2)
+  (cond ((eqv? arity 2)
 	 (if (eqv? i 0)
 	     `(car ,object)
 	     `(cdr ,object)))

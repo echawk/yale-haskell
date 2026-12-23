@@ -44,7 +44,10 @@
 				  (anns (tuple-2-2 type))
 				  (tyvars1 (resolve-type ty)))
 			     (push ty all-types)
-			     (push (get-constr-strictness anns all-strict?)
+			     (push (or (get-constr-strictness anns all-strict?)
+				       (and (null? (cdr constrs))
+					    (null? (cdr types))
+					    (unlifted-type? ty)))
 				   strictness)
 			     (dolist (v tyvars1)
 			       (if (not (or (memq v tyvars) (memq v exist-tyvars)))
@@ -237,6 +240,15 @@
 		    (else (signal-unknown-annotation a))))
 	     (else (signal-unknown-annotation a))))
     res))
+
+;;; Is TYPE one of MagicHash's (Int#, MutableByteArray# s)?  A type whose
+;;; one field is such needs no cell for it: the field is always a value
+;;; (codegen.mumble's field-is-value?).
+
+(define (unlifted-type? type)
+  (and (tycon? type)
+       (let ((name (symbol->string (tycon-name type))))
+	 (char=? (string-ref name (1- (string-length name))) #\#))))
 
 (define (process-alg-annotations alg)
   (dolist (a (module-annotations *module*))

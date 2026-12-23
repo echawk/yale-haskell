@@ -39,7 +39,7 @@ import ConcurrentBase (ThreadId(..), withMaskState)
 import ConcurrentPrims (primThrowTo, primGetMask)
 import System.IO.Unsafe (unsafePerformIO)
 
-data SomeException = SomeException Exc
+data SomeException = SomeException !Exc
 
 type IOException = IOError
 

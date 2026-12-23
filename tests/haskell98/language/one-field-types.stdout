@@ -1,0 +1,30 @@
+B undefined: value
+B from a function: value
+its field: bottom
+B itself bottom: bottom
+match B undefined: value
+match a bottom B: bottom
+bang on B undefined: value
+bang on a bottom B: bottom
+seq B undefined: value
+record: value
+record update: value
+existential: value
+GADT: value
+strict field: bottom
+function field: value
+newtype: bottom
+$! B: value
+strict field of B: value
+strict field of a bottom B: bottom
+case of: value
+let bang: value
+list of B: value
+nested: value
+inner: value
+inner bottom: bottom
+recursive: value
+recursive twice: value
+0
+10
+1
