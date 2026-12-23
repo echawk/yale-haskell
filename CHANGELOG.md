@@ -29,7 +29,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
 - **Safe mode:** `YALE_HASKELL_SAFETY=1` or `3` compiles programs and
   library modules with type checks, and `make SAFE=1` builds a compiler
   whose Prelude and runtime have them too (README.md).
-- **GHC's testsuite:** 704 of the 1,054 programs that
+- **GHC's testsuite:** 712 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**
@@ -40,6 +40,13 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
     dictionaries in the wrong order when called through a dictionary.
   - `(fst p, snd p)` is a pair also when p is undefined or defined by it.
   - An array of characters (`writeCharArray#`) held the wrong bytes.
+  - `instance (Num a, Num b, a ~ b) => ..` mixed up its dictionaries.
+  - Default methods of an instance for every type whose context has a
+    multi-parameter constraint (`(Container a b, Num b) => Num a`), which
+    stopped the compiler before.
+- **Accepted now:** `deriving instance (Eq (T Int))`; a literal pattern
+  under a constructor whose context brings its class; `instance C a` used
+  at a signature's type variable.
 - **Instances that refer to themselves** (`Show (f (Fix f)) => Show (Fix
   f)`) compile.
 - **Exceptions:** `throwTo` and `killThread` return once the exception is

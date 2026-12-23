@@ -274,6 +274,15 @@
 			 (**app (**var/def (tuple-2-2 (assq m (class-selectors (placeholder-class p)))))
 				d)))))
 	   deferred)
+	  ;; the class's instance for every type, at a signature's variable
+	  ;; whose dictionaries alone don't make its dictionary: instance
+	  ;; (Container a b, Num b) => Num a, whose default methods want
+	  ;; Num a
+	  ((and (ntyvar? type)
+		(not (dict-params-give? (placeholder-class p) (ntyvar-dict-params type)))
+		(rigid-catch-all-instance p type decls))
+	   (process-catch-all (rigid-catch-all-instance p type decls)
+			      type p deferred decls))
 	  ;; an existential pattern's type variable has its dictionaries,
 	  ;; though it is non-generic inside a lambda (existentials.mumble)
 	  ((and (not (null? (ntyvar-dict-params type))) (ntyvar-read-only? type)
@@ -367,6 +376,7 @@
     (and inst
 	 ;; (C a, not C (t a), at a type variable)
 	 (null? (cdr (instance-tyvars inst)))
+	 (null? (instance-mcontext inst))
 	 (not (monad-implied-class? class))
 	 (let ((dict (dict-ref-code inst)))
 	   (dolist (c (car (instance-gcontext inst)))
@@ -459,10 +469,31 @@
 		d1)
 	      (process-instantiated-tyvar-1 tycon p deferred decls))))))
 
+;;; The instance for every type of placeholder P's class, when TYPE is a
+;;; variable of the enclosing binding's signature and the instance's
+;;; context has multi-parameter constraints or TYPE no dictionaries; or
+;;; #f (otherwise: catch-all-dict).
+(define (rigid-catch-all-instance p type decls)
+  (let ((inst (catch-all-instance (placeholder-class p)))
+	(decl (find-enclosing-decl (placeholder-enclosing-decls p) decls)))
+    (and inst decl
+	 (null? (cdr (instance-tyvars inst)))
+	 (or (not (null? (instance-mcontext inst)))
+	     (null? (ntyvar-dict-params type)))
+	 (lisp:some (lambda (var)
+		      (lisp:some (lambda (v) (eq? (prune v) type))
+				 (lisp:gethash var *checked-signature-vars*)))
+		    (map (function var-ref-var)
+			 (collect-pattern-vars (valdef-lhs decl))))
+	 inst)))
+
 ;;; C at an application of a type variable, through C's instance C (t a).
 (define (process-app-catch-all type p deferred decls)
-  (let* ((class (placeholder-class p))
-	 (instance (app-catch-all-instance class)))
+  (process-catch-all (app-catch-all-instance (placeholder-class p))
+		     type p deferred decls))
+
+(define (process-catch-all instance type p deferred decls)
+  (let ((class (placeholder-class p)))
     (mlet (((code def1)
 	    (generate-dict-ref instance type deferred decls
 			       (placeholder-enclosing-decls p)

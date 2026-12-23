@@ -677,7 +677,9 @@
 					(tuple-2-1 m-v)	(tuple-2-2 m-v)	inst))
 				     new-instance-vars)
 				(map (lambda (c)
-				       (cond ((or (instance-catch-all? inst)
+				       (cond ((num-stub-superclass? inst c)
+					      (num-stub-superclass-dict algdata c))
+					     ((or (instance-catch-all? inst)
 						  ;; a flexible instance (S (UTF8
 						  ;; B.ByteString)): S at its head,
 						  ;; as the type checker finds it among
@@ -685,10 +687,6 @@
 						  (and (not (null? (instance-head-args inst)))
 						       (several-instances? algdata c)))
 					      (catch-all-super-dict c))
-					     ((num-stub-superclass? inst c)
-					      (**abort (format '#f
-     "Num ~A has no ~A instance here (base's Num has no superclasses)."
-						     algdata c)))
 					     (else
 					      (get-class-dict algdata c))))
 				     super*)))))
@@ -1093,6 +1091,8 @@
     (dolist (inst (module-instance-defs *module*))
       (when (and (instance-ok? inst)
 		 (null? (instance-mp-types inst))
+		 ;; (instance C a => Num a: num-stub-superclass?)
+		 (not (instance-catch-all? inst))
 		 (eq? (instance-class inst) (core-symbol "Num")))
 	(dolist (super (list (core-symbol "Eq") (core-symbol "Show")))
 	  (when (eq? (lookup-instance (instance-algdata inst) super) '#f)
@@ -1109,15 +1109,40 @@
 
 ;;; The same when T's Eq or Show instance needs more than the Num instance
 ;;; gives (bifunctors' Num (Biap bi a b), whose derived Eq needs
-;;; Eq (bi a b)): the superclass slot is an error.
+;;; Eq (bi a b)): the superclass slot is an error.  So it is when the
+;;; context of an instance for every type gives no Eq or Show (instance
+;;; (Container a b, Num b) => Num a).
 (define (num-stub-superclass? inst super)
   (and (modern-module?)
        (eq? (instance-class inst) (core-symbol "Num"))
        (memq super (list (core-symbol "Eq") (core-symbol "Show")))
-       (let ((super-inst (lookup-instance (instance-algdata inst) super)))
-	 (and super-inst
-	      (not (null? (instance-mcontext super-inst)))
-	      (null? (instance-mcontext inst))))))
+       (if (instance-catch-all? inst)
+	   (not (instance-context-gives? inst super))
+	   (let ((super-inst (lookup-instance (instance-algdata inst) super)))
+	     (and super-inst
+		  (not (null? (instance-mcontext super-inst)))
+		  (null? (instance-mcontext inst)))))))
+
+;;; Whether a constraint of INST's context, or a superclass of one, is of
+;;; class SUPER.
+(define (instance-context-gives? inst super)
+  (or (lisp:some (lambda (c)
+		   (let ((class (class-ref-class (context-class c))))
+		     (or (eq? class super) (memq super (class-super* class)))))
+		 (instance-context inst))
+      (lisp:some (lambda (c)
+		   (let ((class (class-ref-class (mp-context-class c))))
+		     (and (class? class)
+			  (lisp:some (lambda (s)
+				       (or (eq? (tuple-2-1 s) super)
+					   (memq super (class-super* (tuple-2-1 s)))))
+				     (class-mp-supers class)))))
+		 (instance-mcontext inst))))
+
+(define (num-stub-superclass-dict algdata super)
+  (**abort (format '#f
+     "Num ~A has no ~A instance here (base's Num has no superclasses)."
+		   (or algdata "a") super)))
 
 (define (num-superclass-stub-method name class algdata)
   (**define name '(_ _)

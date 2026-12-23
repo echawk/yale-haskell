@@ -90,8 +90,8 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-3.4 | Syntax and deriving gaps | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.3.md`, `notes/YHS-3.3.review.md`. |
 | YHS-3.4a | Wrong results: strict fields, dictionary order, self-referring instances | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.4a.md`, `notes/YHS-3.4a.review.md`. |
 | YHS-3.4b | Runtime: asynchronous exceptions, runtime errors' types, floats, hPutStr | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.4a.md`, `notes/YHS-3.4a.review.md`. |
-| YHS-3.4c | `(Num a, Num b, a ~ b) =>` instances get wrong code (T2985); a literal pattern under an existential's class (gadt2) | YHS-3.2 | todo | The equality merges two dictionary parameters into one, but callers pass both. |
-| YHS-3.4d | The compiler fails on T5759 and T4235 | YHS-3.2 | todo | |
+| YHS-3.4c | `(Num a, Num b, a ~ b) =>` instances get wrong code (T2985); a literal pattern under an existential's class (gadt2) | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.4c.md`, `notes/YHS-3.4c.review.md`. |
+| YHS-3.4d | The compiler fails on T5759 and T4235 | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.4c.md`, `notes/YHS-3.4c.review.md`. |
 | YHS-3.5 | Fixpoint round counters | GATE-2 | todo | |
 | YHS-3.6 | Compile-time benchmark | GATE-2 | todo | Cold unit cache: set `YALE_HASKELL_CACHE_DIR` to a fresh directory. |
 | YHS-3.7 | HasCallStack with locations | YHS-3.2 | todo | 14 tests of GHC's; useful in every error message. |

@@ -209,17 +209,26 @@
 	  (setf *standalone-strategy* (parse-deriving-strategy))))
     (advance-token)
     (mlet (((single mp) (split-contexts (parse-optional-context)))
+	   ;; the head may be in parentheses: deriving instance (Eq (T Int))
+	   (paren-head? (and (eq-token? '\() (memq (peek-1-type) '(conid qconid))
+			     (begin (advance-token) '#t)))
 	   (class (class->ast))
 	   (type (parse-atype))
+	   ;; a multi-parameter class's further types
+	   (types (if (and (haskell98?) (not (memq *token* '(\; \} $\} \) eof))))
+		      (cons type (parse-atype-list))
+		      '()))
+	   (_ (when paren-head?
+		(require-token \)
+		  (signal-missing-token "`)'" "standalone deriving declaration"))))
 	   (via (let ((v *standalone-via*)) (setf *standalone-via* '#f) v)))
-     (if (and (haskell98?) (not (memq *token* '(\; \} $\} eof))))
+     (if (not (null? types))
       ;; a multi-parameter class (deriving instance C i (N f)): an
       ;; instance whose methods are the newtype's field type's
-      (let ((types (cons type (parse-atype-list))))
 	(push-decl-list (make instance-decl (context single) (class class)
 			      (simple type) (decls '()) (types types)
 			      (mcontext mp) (newtype-derived? '#t))
-			(module-instances mod-ast)))
+			(module-instances mod-ast))
       (begin
 	(when (not (tycon? type))
 	  (signal-invalid-syntax "a standalone deriving declaration"))
