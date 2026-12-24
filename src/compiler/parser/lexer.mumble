@@ -875,7 +875,7 @@
        (if (char=? *char* #\.)
 	   (lex-qualified q)
 	   (emit-token/string 'conid q))))
-    (small
+    ((small #\_)
      (advance-char)
      (emit-token/string 'varid (append prefix (cons #\. (scan-var-con)))))
     (#\.
