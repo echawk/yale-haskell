@@ -182,8 +182,8 @@
 		(else
 		 (signal-missing-token "`)' or `,'" "pattern")))))))
      (\[ (token-case
-	  (\] (make list-pat (pats '())))
-	  (else (make list-pat (pats (parse-pat-list '\]))))))
+	  (\] (overloaded-list-pat (lambda () '())))
+	  (else (overloaded-list-pat (lambda () (parse-pat-list '\]))))))
      (\~ (let ((pattern (parse-apat)))
 	   (make irr-pat (pattern pattern))))
      (else
@@ -463,6 +463,17 @@
    (else (advance-token) (skip-lambda-arrow depth))))
 
 (define *view-pattern-count* 0)
+
+;;; OverloadedLists: a list pattern is a view pattern, toList -> [..].
+(define (overloaded-list-pat parse-pats)
+  (if (language-extension? "OverloadedLists")
+      (let* ((name (string->symbol
+		    (format '#f "view%~A" (incf *view-pattern-count*))))
+	     (entry (list name (generated-var-ref '|GHC.IsList.toList|) '#f)))
+	(push entry *view-patterns*)
+	(setf (caddr entry) (make list-pat (pats (funcall parse-pats))))
+	(make var-pat (var (generated-var-ref name))))
+      (make list-pat (pats (funcall parse-pats)))))
 
 (define (parse-view-pattern)
   (let ((exp (parse-exp)))

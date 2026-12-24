@@ -55,6 +55,14 @@ from 3.3-3.6 below:
   extsEnabled work in IO (THPrims's primTHQuery);
 - QuickCheck's $(quickCheckAll) (Test.QuickCheck.All) and a makeLenses
   generator (tests/haskell98/th/make-lenses.hs) run;
+- (2026-12-24, YHS-3.11) a [d| |] quote may hold classes, type families,
+  GADTs, contexts, foralls, fixities, deriving strategies and standalone
+  deriving; an expression quote record construction and update, type
+  applications and sections as written; a splice in a method or a local
+  function sees the local variables by name; reify gives method contexts,
+  and infix, existential and GADT constructors; a name shows with the module
+  GHC 9.4 gives it (GHC.Types.Int).  Not yet: quotes of pattern synonyms,
+  foreign imports and data families;
 - addTopDecls adds declarations to the module (their newName names
   printed with their uniques, so two splices' do not clash), and
   addModFinalizer's actions run once the splice has.

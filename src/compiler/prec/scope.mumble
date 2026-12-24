@@ -459,7 +459,7 @@
 (define-modify-walker-methods scope
  (if           ; exp slots
    app          ; exp slots
-   integer-const float-const char-const string-const  ; no slots
+   char-const string-const  ; no slots
    list-exp     ; (list exp) slot
    sequence sequence-to sequence-then sequence-then-to ; exp slots
    section-l section-r ; exp slots
@@ -472,6 +472,27 @@
   (object env)
   make-scope-code)
 
+;;; A numeric literal, with RebindableSyntax and a fromInteger or
+;;; fromRational in scope that is not the Prelude's: that applied to it.
+
+(define-walker-method scope integer-const (object env)
+  (rebound-literal object env '|fromInteger| (core-symbol "Integer")))
+(define-walker-method scope float-const (object env)
+  (rebound-literal object env '|fromRational| '|Rational|))
+
+(define (rebound-literal object env name type)
+  (if (not (module-extension? "RebindableSyntax"))
+      object
+      (let ((def (or (lisp:some (lambda (frame) (let ((b (assq name frame))) (and b (cdr b)))) env)
+		     (resolve-toplevel-name name)))
+	    (type (if (symbol? type) (resolve-toplevel-name type) type)))
+	(if (and (var? def) (not (def-prelude? def)) type (not (eq? type *undefined-def*)))
+	    (**app (**var/def def)
+		   (make exp-sign (exp object)
+			 (signature (let ((sig (**signature '() (**tycon/def type '()))))
+				      (resolve-signature sig)
+				      sig))))
+	    object))))
 
 ;;;===================================================================
 ;;; valdef-structs
@@ -730,9 +751,20 @@
       (when (and (valdef? d)
 		 (not (is-type? 'bang-pat (valdef-lhs d)))
 		 (not (is-type? 'irr-pat (valdef-lhs d)))
+		 (not (overloaded-binding? d))
 		 (lisp:every (lambda (def) (null? (single-fun-def-args def)))
 			     (valdef-definitions d)))
 	(setf (valdef-lhs d) (make bang-pat (pattern (valdef-lhs d))))))))
+
+;;; A variable whose signature has a context, a function of dictionaries.
+(define (overloaded-binding? d)
+  (let ((lhs (valdef-lhs d)))
+    (and (is-type? 'var-pat lhs)
+	 (let* ((v (var-ref-var (var-pat-var lhs)))
+		(sig (and (var? v) (not (eq? v *undefined-def*)) (var-signature v))))
+	   (and sig (gtype? sig)
+		(or (not (null? (gtype-mcontext sig)))
+		    (lisp:some (function pair?) (gtype-context sig))))))))
 
 ;;; BangPatterns: let !p = e in b, and !p = e in a where, evaluate e
 ;;; first: b is v `seq` b, v the variable of p, or one made for it
@@ -816,7 +848,23 @@
   object)
 
 
+;;; getField @"f", of GHC.Records (imported by the parser where needed), or
+;;; the one in scope with RebindableSyntax.
+(define (field-getter field)
+  (let* ((m (table-entry *modules* '|GHC.Records|))
+	 (def (and m (table-entry (module-symbol-table m) '|getField|))))
+    (cond ((and (module-extension? "RebindableSyntax")
+		(resolve-toplevel-name '|getField|))
+	   (make type-app (exp (**var '|getField|)) (type (symbol-literal-type field))))
+	  (def
+	   (make type-app (exp (**var/def def)) (type (symbol-literal-type field))))
+	  (else
+	   (**var (string->symbol field))))))
+
 (define-walker-method scope var-ref (object env)
+  (scope-var-ref object env))
+
+(define (scope-var-ref object env)
  (if (and (eq? (var-ref-var object) *undefined-def*)
 	  (string-starts? "%nameq." (symbol->string (var-ref-name object))))
   ;; TemplateHaskell's quoted name (parser/exp-parser.mumble)
@@ -840,22 +888,19 @@
   (when (and (eq? (var-ref-var object) *undefined-def*)
 	     (string-starts? "%dot." (symbol->string (var-ref-name object))))
     ;; OverloadedRecordDot's field (parser/exp-parser.mumble)
-    (let ((field (string->symbol
-		  (substring (symbol->string (var-ref-name object)) 5
-			     (string-length (symbol->string (var-ref-name object)))))))
-      (setf (var-ref-name object)
-	    (if (memq field (module-duplicate-fields *module*))
-		(has-field-getter field)
-		field))
-      (setf env '())))
+    (return-from scope-var-ref
+      (scope-ast-1 (field-getter (substring (symbol->string (var-ref-name object)) 5
+					    (string-length (symbol->string (var-ref-name object)))))
+		   env)))
   (when (eq? (var-ref-var object) *undefined-def*)
     ;; DuplicateRecordFields: a field of several types, used as a
-    ;; function, is HasField's getter (parser/module-parser.mumble)
+    ;; function, is getField @"f" (parser/module-parser.mumble)
     (when (and (memq (var-ref-name object) (module-duplicate-fields *module*))
 	       ;; (NoFieldSelectors: only e.f finds the field)
 	       (not (module-extension? "NoFieldSelectors"))
 	       (not (lisp:some (lambda (frame) (assq (var-ref-name object) frame)) env)))
-      (setf (var-ref-name object) (has-field-getter (var-ref-name object))))
+      (return-from scope-var-ref
+	(scope-ast-1 (field-getter (symbol->string (var-ref-name object))) env)))
     (setf (var-ref-var object)
 	  (lookup-name (var-ref-name object) env)))
   object)))
@@ -1009,7 +1054,10 @@
   (if q
       (make var-ref (name (string->symbol (string-append q "." opname)))
 	    (infix? '#f) (var *undefined-def*))
-      (cond ((string=? core ">>") (**var/def (core-symbol ">>")))
+      (cond ((module-extension? "RebindableSyntax")
+	     ;; those in scope
+	     (**var (string->symbol opname)))
+	    ((string=? core ">>") (**var/def (core-symbol ">>")))
 	    ((string=? core ">>=") (**var/def (core-symbol ">>=")))
 	    (else (**var/def (core-symbol "fail"))))))
 
@@ -1191,7 +1239,88 @@
 	  (con-field-labels con))
 	 '()))))
 
+;;; DuplicateRecordFields: e {f = v, g = w}, its fields' names being those
+;;; of several types.  The fields of the one type that has them all; or of
+;;; the type e is given, (e :: T) {f = v}; else, for the module's own
+;;; types, by e's type once inferred: setField%g (setField%f e v) w.
+
 (define-walker-method scope record-update (object env)
+  (let ((types (if (dynamic *scoping-quote?*)
+		   '#f
+		   (duplicate-update-types object))))
+    (cond ((not types)
+	   (scope-record-update object env))
+	  ((null? (cdr types))
+	   (setf (record-update-fields object)
+		 (map (lambda (b)
+			(tuple (**var/def (type-field-named (unqualified-name (var-ref-name (tuple-2-1 b)))
+							    (car types)))
+			       (tuple-2-2 b)))
+		      (record-update-fields object)))
+	   (scope-record-update object env))
+	  (else
+	   (let ((exp (record-update-exp object)))
+	     (dolist (b (record-update-fields object))
+	       (setf exp (**app (**var (field-setter (var-ref-name (tuple-2-1 b)))) exp
+				(tuple-2-2 b))))
+	     (scope-ast-1 exp env))))))
+
+;;; The types that have all of an update's fields, when one of them is a
+;;; field of several types; #f when none is, or when no type or (for
+;;; others than the module's own) not one alone has them.
+(define (duplicate-update-types object)
+  (let* ((names (map (lambda (b) (var-ref-name (tuple-2-1 b)))
+		     (lisp:remove '|..| (record-update-fields object) :key (function tuple-2-1))))
+	 (own (lisp:some (lambda (n) (memq n (module-duplicate-fields *module*))) names))
+	 (types '()))
+    (and (not (null? names))
+	 (or own (lisp:some (function ambiguous-field-name?) names))
+	 (begin
+	   (dolist (alg (append (module-alg-defs *module*)
+				(if own '() (fields-types-in-scope (map (function unqualified-name) names)))))
+	     (when (every (lambda (n) (type-field-named (unqualified-name n) alg)) names)
+	       (when (not (memq alg types))
+		 (push alg types))))
+	   (when (and (pair? types) (pair? (cdr types))
+		      (is-type? 'exp-sign (record-update-exp object)))
+	     (let* ((ty (signature-type (exp-sign-signature (record-update-exp object))))
+		    (def (and (tycon? ty)
+			      (if (eq? (tycon-def ty) *undefined-def*)
+				  (resolve-toplevel-name (tycon-name ty))
+				  (tycon-def ty)))))
+	       (when (memq def types)
+		 (setf types (list def)))))
+	   (cond ((null? types) '#f)
+		 ((and (not own) (pair? (cdr types))) '#f)
+		 (else types))))))
+
+;;; Not a field in scope by itself: imports have several, or a module
+;;; whose fields are renamed (f%T).
+(define (ambiguous-field-name? name)
+  (or (name-clash name)
+      (let ((def (resolve-toplevel-name name)))
+	(not (and def (not (eq? def *undefined-def*)))))))
+
+(define (type-field-named name alg)
+  (lisp:some (lambda (c)
+	       (lisp:find-if (lambda (v) (and v (eq? (field-original-name v) name)))
+			     (con-field-labels c)))
+	     (algdata-constrs alg)))
+
+;;; The imported types one of whose fields in scope is named one of NAMES.
+(define (fields-types-in-scope names)
+  (let ((types '()))
+    (lisp:maphash
+     (lambda (key def)
+       (declare (ignore key))
+       (when (and (var? def) (var-field-alg def)
+		  (memq (field-original-name def) names)
+		  (not (memq (var-field-alg def) types)))
+	 (push (var-field-alg def) types)))
+     *symbol-table*)
+    types))
+
+(define (scope-record-update object env)
  (if (dynamic *scoping-quote?*)
   (begin
     (setf (record-update-exp object) (scope-ast-1 (record-update-exp object) env))
@@ -1460,7 +1589,9 @@
   (let ((result '()))
     (dolist (b (lisp:remove '|..| bindings :key (function tuple-2-1)))
       (let* ((name (var-ref-name (tuple-2-1 b)))
-	     (def (or (and (pair? con) (con? (car con))
+	     (def (or (and (not (eq? (var-ref-var (tuple-2-1 b)) *undefined-def*))
+			   (var-ref-var (tuple-2-1 b)))
+		      (and (pair? con) (con? (car con))
 			   (memq name (module-duplicate-fields *module*))
 			   ;; DuplicateRecordFields: the constructor's field
 			   (lisp:find-if (lambda (v)

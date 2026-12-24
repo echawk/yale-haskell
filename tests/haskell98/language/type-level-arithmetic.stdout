@@ -1,0 +1,8 @@
+(720,3)
+(True,False,True,False,True)
+(LT,GT,20)
+5 mod 7
+(Matrix [[3],[7]],(2,1),(4,2),(6,2))
+(5,"hey")
+(Just "same",Nothing)
+3 mod 5

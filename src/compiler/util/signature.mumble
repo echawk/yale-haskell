@@ -914,6 +914,11 @@
 	       ((and (null? (mp-context-types c))
 		     (trivial-constraint? (class-ref-name (mp-context-class c)) 10))
 		(setf changed '#t))
+	       ;; a class with no parameters (parse-class-decl)
+	       ((and (null? (mp-context-types c))
+		     (nullary-class? (mp-context-class c)))
+		(setf multi2 (append multi2 (list (**mp-context (mp-context-class c)
+								(nullary-class-types))))))
 	       ;; a type family of constraints (Agda's All KillRange
 	       ;; (Domains t)): not evaluated, as a constraint synonym's
 	       ;; (tdecl/alg-syn.mumble's constraint-synonym-body)
@@ -929,6 +934,12 @@
 		  (setf multi2 (append multi2 (list c))))))))
 	  (setf (signature-context signature) single)
 	  (setf (signature-mcontext signature) multi2))))))
+
+(define (nullary-class? class-ref)
+  (let ((def (if (eq? (class-ref-class class-ref) *undefined-def*)
+		 (resolve-toplevel-name (class-ref-name class-ref))
+		 (class-ref-class class-ref))))
+    (and def (class? def) (memq '|%n1| (class-tyvars def)))))
 
 (define (constraint-family-context? class-ref)
   (let ((def (if (eq? (class-ref-class class-ref) *undefined-def*)

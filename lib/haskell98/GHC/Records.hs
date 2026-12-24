@@ -1,6 +1,6 @@
--- GHC.Records (base): the HasField class.  Instances a program writes
--- work; the compiler does not solve HasField "f" R a for R's own field f
--- (OverloadedRecordDot's r.f is f r, parser/exp-parser.mumble).
+-- GHC.Records (base): the HasField class.  HasField "f" (T a) b is solved
+-- for each field f of T, as GHC does (type/mp-classes.mumble), beside the
+-- instances a program writes; OverloadedRecordDot's e.f is getField @"f" e.
 {-# LANGUAGE FunctionalDependencies, KindSignatures, PolyKinds #-}
 module GHC.Records (HasField(getField)) where
 

@@ -86,7 +86,9 @@
   (dynamic-let ((*local-mp-params*
 		 (append (placeholder-given-locals p)
 			 (if (mp-placeholder? p) (mp-placeholder-local-params p) '())
-			 (dynamic *local-mp-params*))))
+			 (dynamic *local-mp-params*)))
+		(*gadt-index-refinements*
+		 (append (placeholder-gadt-matches p) (dynamic *gadt-index-refinements*))))
     (if (mp-placeholder? p)
 	(process-mp-placeholder p deferred decls)
 	(process-placeholder-1 p deferred decls))))

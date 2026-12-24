@@ -708,6 +708,12 @@
 	  (if (language-extension? "RecursiveDo") '(|Control.Monad.Fix|) '())
 	  (if (language-extension? "OverloadedLabels") '(|GHC.OverloadedLabels|) '())
 	  (if (language-extension? "MagicHash") '(|GHC.Exts|) '())
+	  ;; e.f is getField @"f" e, and so is a field several types have
+	  (if (or (language-extension? "OverloadedRecordDot")
+		  (language-extension? "DuplicateRecordFields")
+		  (language-extension? "NoFieldSelectors"))
+	      '(|GHC.Records|)
+	      '())
 	  ;; the fragments that run splices import it (th/splices.mumble)
 	  ;; (and Language.Haskell.TH.Quote, for a quasi-quote's quoteExp)
 	  (if (or (language-extension? "TemplateHaskell")

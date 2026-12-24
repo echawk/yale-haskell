@@ -1,15 +1,16 @@
--- GHC.TypeNats (base): type-level naturals, the names and classes only.
--- Yale Haskell has no type-level literals, so KnownNat has no instances
--- for them; programs can define instances for their own types.
-{-# LANGUAGE FlexibleInstances, TypeFamilies, TypeOperators, DataKinds, UndecidableInstances, PolyKinds, RankNTypes, ScopedTypeVariables #-}
+-- GHC.TypeNats (base): type-level naturals and their arithmetic.
+{-# LANGUAGE FlexibleInstances, TypeFamilies, TypeOperators, DataKinds, UndecidableInstances, PolyKinds, RankNTypes, ScopedTypeVariables, NoStarIsType, ExistentialQuantification #-}
 module GHC.TypeNats (
     Nat, Natural, KnownNat(natSing), SNat, natVal, fromSNat,
     withKnownNat, withSomeSNat,
-    KnownBits(bitsValue), BitsValue(..), type (+), type (-), type (<=?), type (<=), Div, Mod, CmpNat
+    KnownBits(bitsValue), BitsValue(..), type (+), type (*), type (^), type (-), type (<=?), type (<=), Div, Mod, Log2, CmpNat,
+    SomeNat(..), someNatVal, sameNat
   ) where
 
 import Numeric.Natural (Natural)
 import Unsafe.Coerce (unsafeCoerce)
+import Data.Proxy (Proxy(..))
+import Data.Type.Equality ((:~:)(..))
 import PreludeCore (TypeNat, TypeB0, TypeB1, PromotedNil, PromotedCons)
 
 type Nat = Natural
@@ -72,41 +73,46 @@ instance KnownBits bs => KnownNat (TypeNat bs) where
 natOf :: BitsValue bs -> SNat (TypeNat bs)
 natOf (BitsValue n) = UnsafeSNat (fromInteger n)
 
--- Type-level addition, on the binary digits: ripple carry.
-infixl 6 +
-type family (a :: Nat) + (b :: Nat) :: Nat where
-  TypeNat a + TypeNat b = TypeNat (AddBits a b TypeB0)
-
-type family AddBits as bs c where
-  AddBits PromotedNil PromotedNil TypeB0 = PromotedNil
-  AddBits PromotedNil PromotedNil TypeB1 = PromotedCons TypeB1 PromotedNil
-  AddBits PromotedNil (PromotedCons b bs) c =
-    AddBits (PromotedCons TypeB0 PromotedNil) (PromotedCons b bs) c
-  AddBits (PromotedCons a as) PromotedNil c =
-    AddBits (PromotedCons a as) (PromotedCons TypeB0 PromotedNil) c
-  AddBits (PromotedCons a as) (PromotedCons b bs) c =
-    PromotedCons (SumBit a b c) (AddBits as bs (CarryBit a b c))
-
-type family SumBit a b c where
-  SumBit TypeB0 TypeB0 c = c
-  SumBit TypeB1 TypeB1 c = c
-  SumBit a b TypeB0 = TypeB1
-  SumBit a b TypeB1 = TypeB0
-
-type family CarryBit a b c where
-  CarryBit TypeB0 TypeB0 c = TypeB0
-  CarryBit TypeB1 TypeB1 c = TypeB1
-  CarryBit a b c = c
-
--- Not computed here: declared, so that they can be named (generic-data's
--- Compat re-exports Div); an application of one is a type of its own.
+-- Computed by the compiler (util/type-utils.mumble's reduce-type-lits-app).
+infixl 6 +, -
+infixl 7 *, `Div`, `Mod`
+infixr 8 ^
+infix 4 <=?
+type family (a :: Nat) + (b :: Nat) :: Nat
+type family (a :: Nat) * (b :: Nat) :: Nat
+type family (a :: Nat) ^ (b :: Nat) :: Nat
+type family (a :: Nat) - (b :: Nat) :: Nat
 type family Div (a :: Nat) (b :: Nat) :: Nat
 type family Mod (a :: Nat) (b :: Nat) :: Nat
+type family Log2 (a :: Nat) :: Nat
 type family CmpNat (a :: Nat) (b :: Nat) :: Ordering
-infixl 6 -
-type family (a :: Nat) - (b :: Nat) :: Nat
-infix 4 <=?
 type family (a :: Nat) <=? (b :: Nat) :: Bool
+
+-- A natural number known only at run time.
+data SomeNat = forall n. KnownNat n => SomeNat (Proxy n)
+
+someNatVal :: Natural -> SomeNat
+someNatVal n = withSomeSNat n (\sn -> withKnownNat sn (SomeNat (proxyOf sn)))
+  where proxyOf :: SNat n -> Proxy n
+        proxyOf _ = Proxy
+
+someNatNatural :: SomeNat -> Natural
+someNatNatural (SomeNat p) = natVal p
+
+instance Eq SomeNat where
+  a == b = someNatNatural a == someNatNatural b
+instance Ord SomeNat where
+  compare a b = compare (someNatNatural a) (someNatNatural b)
+instance Show SomeNat where
+  showsPrec p n = showParen (p > 10) (showString "SomeNat " . showsPrec 11 (someNatNatural n))
+instance Read SomeNat where
+  readsPrec p xs = [ (someNatVal a, ys) | (a, ys) <- readsPrec p xs ]
+
+-- Just Refl when the two numbers are equal
+sameNat :: (KnownNat a, KnownNat b) => proxy1 a -> proxy2 b -> Maybe (a :~: b)
+sameNat x y
+  | natVal x == natVal y = Just (unsafeCoerce Refl)
+  | otherwise            = Nothing
 
 -- (n <= m constraints are parsed and dropped, parser/type-parser.mumble)
 type a <= b = ()

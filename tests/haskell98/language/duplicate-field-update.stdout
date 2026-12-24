@@ -1,0 +1,3 @@
+A {name = "new", n = 2}
+B {name = "x", m = False}
+A {name = "z", n = 9}

@@ -503,7 +503,7 @@
 			       :test (function string=?)))
 	    ;; (NoMonoLocalBinds kept: it overrides TypeFamilies' and GADTs'
 	    ;; implied MonoLocalBinds, type-decl.mumble's mono-local-binds-module?)
-	    (when (mem-string off '("MonoLocalBinds" "FieldSelectors"))
+	    (when (mem-string off '("MonoLocalBinds" "FieldSelectors" "StarIsType"))
 	      (push name (dynamic *language-extensions*))))
 	  (begin
 	    (when (string=? name "MonoLocalBinds")
@@ -1044,14 +1044,19 @@
 	    (+ (* int-part 10) (the fixnum d)) (* denominator 10)))
 	(values int-part denominator))))
 
-;;; NumericUnderscores (GHC): an _ between two digits, as in 1_000_000,
+;;; NumericUnderscores (GHC): _s between two digits, as in 1_000_000,
 ;;; is skipped.  (In Haskell 98 1_000 is 1 and the name _000.)
 
 (define (skip-digit-separator radix)
   (when (and (haskell98?)
 	     (char=? *char* #\_)
-	     (char->digit *peek-char* radix))
-    (advance-char)))
+	     (or (char->digit *peek-char* radix)
+		 ;; several: 1__000
+		 (and (char=? *peek-char* #\_)
+		      (language-extension? "NumericUnderscores")
+		      (or (char=? (peek-char-2) #\_) (char->digit (peek-char-2) radix)))))
+    (advance-char)
+    (skip-digit-separator radix)))
 
 ;;; Hexadecimal (0x1F, 0X1F) and octal (0o17, 0O17) literals are from
 ;;; Haskell 98.  They are a pure extension, so both dialects get them.
@@ -1091,7 +1096,7 @@
        (or (char-lower-case? *peek-char*) (char=? *peek-char* #\_))
        *prev-char*
        (or (char-alphabetic? *prev-char*) (char-numeric? *prev-char*)
-	   (memv *prev-char* '(#\) #\] #\_ #\' #\()))
+	   (memv *prev-char* '(#\) #\] #\} #\_ #\' #\()))
        (language-extension? "OverloadedRecordDot")))
 
 (define (lex-record-dot)

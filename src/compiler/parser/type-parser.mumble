@@ -123,7 +123,10 @@
 
 (define (type-operator-here?)
   (or (and (memq *token* '(consym varsym))
-	   (not (mem-string (car *token-args*) '("." "!" "~" "*" ":")))
+	   (not (mem-string (car *token-args*) '("." "!" "~" ":")))
+	   ;; (NoStarIsType: GHC.TypeLits' multiplication)
+	   (or (not (string=? (car *token-args*) "*"))
+	       (language-extension? "NoStarIsType"))
 	   (not (linear-arrow-here?))
 	   (language-extension? "TypeOperators"))
       ;; a type constructor in backquotes, t1 `C` t2: no extension needed

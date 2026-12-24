@@ -35,7 +35,8 @@ applications, `(type T)` accepted; a pattern variable naming the type must
 match the forall's name), OverloadedRecordUpdate (`e {f = v}` is
 `setField @"f" v e` of the setField in scope) and HasField solved for
 every record field in a module importing GHC.Records (`getField @"f" r`;
-OverloadedRecordDot still uses its own path).  Typeable is
+since 2026-12-24 `e.f` is that `getField`, so an instance written by hand
+gives a computed field).  Typeable is
 GHC's: every type constructor is Typeable without an instance (the type
 checker builds the dictionary from the constructor's name and the
 arguments' dictionaries, util/instance-manager.mumble), so typeOf, cast
@@ -123,7 +124,7 @@ which become top-level functions `view%P%k` and, at a use, pattern
 guards (not in lambdas or pattern bindings)), OverloadedStrings,
 OverloadedLists, OverloadedRecordDot, DuplicateRecordFields (fields
 found through the constructor; `e.f` through a generated
-`HasField%f r a | r -> a` class),
+`HasField%f r a | r -> a` class, an update through `SetField%f`),
 NamedFieldPuns, RecordWildCards, StandaloneDeriving (same module),
 InstanceSigs, KindSignatures, StandaloneKindSignatures,
 PartialTypeSignatures and NamedWildCards (a signature with a wildcard is
@@ -143,8 +144,16 @@ other instance of C is for, and at a type variable whose context
 implies ctx; util/instance-manager.mumble's catch-all-instance),
 Arrows (2026-10-15: `proc` with `-<`, `-<<`, `do` binds, `let` and
 `if`, translated in the parser into Control.Arrow's combinators,
-parser/exp-parser.mumble; not `rec`, `case` commands or banana
-brackets).
+parser/exp-parser.mumble; since 2026-12-24 `rec`, `case` commands, lambda
+commands and banana brackets too).
+
+Added 2026-12-24: ImpredicativeTypes (a list or Maybe of polymorphic
+values, and patterns that bind them), NullaryTypeClasses, arithmetic,
+comparison and symbol operations on type literals (`n + 1`, `CmpNat`,
+`AppendSymbol`, `someNatVal`, `sameNat`), NoStarIsType, families of
+constraints named by a standalone kind signature or refined by a GADT match
+(`All Show ts`), OverloadedLists in patterns and ranges, RebindableSyntax's
+`do` and numeric literals, ExtendedDefaultRules.
 
 Added on the way to Agda (2026-10-18 to 10-22): ImplicitParams (`?x ::
 t` is PreludeModern's class `IP "x" t`, `?x` is `ip @"x"`, and `let ?x
@@ -262,14 +271,16 @@ be accepted.
 
 | extension | what it needs | size |
 |---|---|---|
+| a program's module named like a Haskell 98 library module (`Ix`) | the program's module to hide the library's; now "defined more than once" | small |
 
 ### 5. Not realistic here
 
 - **TemplateHaskell / QuasiQuotes**: in progress (TEMPLATE-HASKELL.md):
   the library, name quotes ('f, ''T), quotes ([| |], [p| |], [t| |],
   [d| |]), expression and declaration splices of imported functions, and
-  reify of types and constructors work; QuasiQuotes, reify of classes
-  and typed TH do not yet.  MicroCabal's backend installs a package's
+  reify of types, constructors, classes and variables, QuasiQuotes and
+  typed TH work; quotes of pattern synonyms, foreign imports and data
+  families do not yet.  MicroCabal's backend installs a package's
   TH modules without compiling them.
 - **GHC's runtime features**: `+RTS` options, profiling, the GHC event
   log, `GHC.Stats`, spark statistics, weak pointers with
@@ -293,9 +304,10 @@ programs hit first are, in order:
    lists them), packages' C code included (doc/FFI.md).  What still
    stops packages is mostly Template Haskell in exposed modules and
    GHC-internal APIs (text's and bytestring's internals, unboxed sums).
-2. **Record update of a duplicated field** (`r { name = x }` with
-   `name` in several types) needs the record's type; construction,
-   patterns and `r.name` work.
+2. ~~Record update of a duplicated field~~: `r { name = x }` with
+   `name` in several types works since 2026-12-24 (the record's type
+   picks the field; a type's fields are not found where the record's type
+   is known only later).
 3. ~~Performance of the String-backed Text and ByteString~~: packed
    since 2026-10-14 (bench/RESULTS.md: textproc 4.5 s -> 0.46 s).
 4. ~~Concurrency~~: real threads since 2026-10-26 (tier 3 above);

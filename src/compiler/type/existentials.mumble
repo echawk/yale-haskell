@@ -264,11 +264,9 @@
 
 (define *gadt-refinements* '())
 
-;;; (scrutinee . the constructor's result) of the GADT constructors the
-;;; clause matched: a type family application stuck at a scrutinee's index
-;;; variable reduces at the constructor's index there (Hoopl's project
-;;; Closed: Fact x f, x C there, is FactBase f).
-(define *gadt-index-refinements* '())
+;;; A type family application stuck at a scrutinee's index variable, at the
+;;; index of the constructor matched there (*gadt-index-refinements*,
+;;; util/constructors.mumble).
 
 (define (gadt-refined-family-reduction type)
   (let ((env '()))

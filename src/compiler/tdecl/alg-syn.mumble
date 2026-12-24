@@ -161,11 +161,30 @@
       (let ((ty (list-ref (con-types con) (field-position field con))))
 	(when (and (null? (ast-tyvar-names ty))
 		   (not (forall-type? ty)))
-	  (setf (var-signature field)
-		(ast->gtype '()
-		  (**arrow-type/l
-		   (list (**tycon/def alg (map (function **tyvar) (algdata-tyvars alg)))
-			 ty)))))))))
+	  (setf (var-signature field) (field-selector-type alg ty)))))))
+
+;;; T a1 .. an -> TY, a selector's type.
+(define (field-selector-type alg ty)
+  (ast->gtype '()
+    (**arrow-type/l
+     (list (**tycon/def alg (map (function **tyvar) (algdata-tyvars alg)))
+	   ty))))
+
+;;; The selector FIELD's type, given as its signature when it has not been
+;;; type checked yet (HasField's: type/mp-classes.mumble); #f for a
+;;; polymorphic field's, or an existential's.
+(define (known-field-type alg field)
+  (or (var-signature field)
+      (var-type field)
+      (let ((con (lisp:find-if (lambda (c) (field-position field c))
+			       (algdata-constrs alg))))
+	(and con (null? (con-existential con)) (not (con-gadt? con))
+	     (let ((ty (list-ref (con-types con) (field-position field con))))
+	       (and (not (forall-type? ty))
+		    (every (lambda (v) (memq v (algdata-tyvars alg))) (ast-tyvar-names ty))
+		    (begin
+		      (setf (var-signature field) (field-selector-type alg ty))
+		      (var-signature field))))))))
 
 (define (algdata-field-vars alg)
   (let ((fields '()))

@@ -603,9 +603,30 @@
 			     (fundeps fundeps)
 			     (mp-super-classes mp-supers)
 			     (equalities *class-context-equalities*))))
+	 ((no-advance satisfies nullary-class-end?)
+	  ;; a class with no parameters (GHC's MultiParamTypeClasses): two
+	  ;; hidden ones, which the class alone decides (| -> a b), () in
+	  ;; its instance and wherever it is a constraint
+	  ;; (util/signature.mumble's expand-constraint-synonyms)
+	  (make class-decl (class class) (super-classes supers)
+		(class-var '|%n1|)
+		(decls (dynamic-let ((*parsing-class-vars* '()))
+			 (remove-inline-annotations (parse-where-decls))))
+		(families '())
+		(class-vars '(|%n1| |%n2|))
+		(fundeps (list (tuple '() '(|%n1| |%n2|))))
+		(mp-super-classes mp-supers)
+		(equalities '())))
 	 (else
 	  (signal-missing-token "<tyvar>" "class declaration")))))
      (else (signal-missing-token "<tycon>" "class declaration"))))))
+
+(define (nullary-class-end?)
+  (and (haskell98?) (memq *token* '(|where| \; \} $\} eof))))
+
+(define (nullary-class-types)
+  (list (**tycon/def (core-symbol "UnitType") '())
+	(**tycon/def (core-symbol "UnitType") '())))
 
 ;;; An infix class head, class .. => (f `Compose` g) x, or the instance
 ;;; head instance .. => (Maybe `Pair` []) Int (sop-core): the tokens made
@@ -744,9 +765,11 @@
 	    (setf contexts c)
 	    (setf mcontexts m)
 	    (setf types ts)))
-	(setf simple (if (null? (cdr types)) (car types) '#f))
 	(when (null? types)
-	  (signal-missing-token "<type>" "instance declaration"))
+	  (if (nullary-class-end?)
+	      (setf types (nullary-class-types))
+	      (signal-missing-token "<type>" "instance declaration")))
+	(setf simple (if (null? (cdr types)) (car types) '#f))
 	(when (not interface?)
 	   (setf decls (dynamic-let ((*in-instance-body?* '#t)
 				     (*instance-class-qualifier*

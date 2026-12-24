@@ -96,7 +96,31 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   - MonoLocalBinds (with TypeFamilies or GADTs); ConstrainedClassMethods;
     a constraint at a concrete type without an instance is kept as a
     given; instances at a variable application, `C (t a)`.
-- **Syntax:** `\cases`; or-patterns; n+k patterns with NPlusKPatterns;
+  - Constraints over lists of types: a family of constraints named by a
+    standalone kind signature, a constraint a GADT match refines
+    (`showAll :: All Show ts => HList ts -> ..`), and families that repeat
+    a variable (`F a a = ..`).
+  - ImpredicativeTypes: polymorphic values in lists, Maybe and tuples, and
+    patterns that take them out.
+  - Arithmetic, comparison and symbol operations on type literals
+    (`n + 1`, `n * m`, `CmpNat`, `AppendSymbol`), `someNatVal`,
+    `sameNat`; NoStarIsType.
+  - Classes without parameters.
+- **Records:** `r {name = x}` where several types have a `name`, in the
+  module and imported; `e.f` uses an instance of HasField written by hand,
+  so a field can be computed; `(f x).y` and `r{..}.y`.
+- **Template Haskell:** declaration quotes of classes, type families, GADTs,
+  contexts, fixities and deriving clauses; expression quotes of record
+  construction, update and type applications; splices that name local
+  variables; `reify` of method contexts and of infix, existential and GADT
+  constructors.  **Changed text:** `show ''Int` is `GHC.Types.Int`, as in
+  GHC 9.4, and likewise for the other names of base.
+- **Typeable:** a dictionary taken from a superclass knows its type's
+  arguments (`typeOf [1::Int]` through `Data` gave `[]`, not `[Int]`).
+- **Syntax:** `proc` commands: `case`, `\x ->`, `rec`, `(| e c |)`; list
+  patterns and ranges with OverloadedLists; RebindableSyntax's `do` and
+  numeric literals; ExtendedDefaultRules; `1__000`.
+- **More syntax:** `\cases`; or-patterns; n+k patterns with NPlusKPatterns;
   infix type variables; `rec` with Arrows; ApplicativeDo; RebindableSyntax's `if`; UnicodeSyntax;
   MultiWayIf layout; record pattern synonyms (`pattern P{f} = ..`) and
   `P {}`; `x :: t | g = e`; `forall {k}`; naked top-level splices

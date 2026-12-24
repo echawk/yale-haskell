@@ -149,13 +149,80 @@
 ;;; Instances
 ;;;=====================================================================
 
+;;; CLASS's instances, with the one GHC would solve HasField "f" (T ..) a by
+;;; when f is a field of T: its dictionary, getField alone, is the field's
+;;; selector.  It is made when first wanted.
+
+(define (mp-instances-for class types)
+  (when (and (eq? (def-name class) '|HasField|)
+	     (eq? (def-module class) '|GHC.Records|)
+	     (eqv? (length types) 3))
+    (let ((field (ntype-symbol-string (car types)))
+	  (type (reduce-mp-type (cadr types))))
+      (when (and field (ntycon? type) (algdata? (ntycon-tycon type)))
+	(add-has-field-instance class field (ntycon-tycon type)))))
+  (class-instances class))
+
+;;; The string of a type-level literal, or #f.
+(define (ntype-symbol-string ty)
+  (let ((ty (reduce-mp-type ty)))
+    (and (ntycon? ty) (eq? (ntycon-tycon ty) (core-symbol "TypeSymbol"))
+	 (pair? (ntycon-args ty))
+	 (ntype-promoted-string (car (ntycon-args ty))))))
+
+(define (add-has-field-instance class field alg)
+  (let* ((name (string->symbol field))
+	 (selector (lisp:some
+		    (lambda (c)
+		      (lisp:find-if (lambda (v) (and v (eq? (field-original-name v) name)))
+				    (con-field-labels c)))
+		    (algdata-constrs alg)))
+	 (type (and selector (known-field-type alg selector))))
+    (when (and type (gtype? type)
+	       (not (lisp:some (lambda (i) (eq? (instance-dictionary i) selector))
+			       (class-instances class))))
+      (let ((sel (gtype-type type)))
+	(when (and (ntycon? sel) (eq? (ntycon-tycon sel) (core-symbol "Arrow"))
+		   (null? (gtype-mcontext type))
+		   (every (function null?) (gtype-context type)))
+	  (let ((types (map (lambda (ty) (gntype->ast ty (gtype-tyvar-names type)))
+			    (ntycon-args sel))))
+	    (when (every (lambda (x) x) types)
+	      (let ((tyvars (lisp:remove-duplicates (ast-tyvar-names (car types)))))
+		(push (make instance (algdata '#f) (tyvars tyvars) (class class)
+			    (gcontext (map (lambda (v) (declare (ignore v)) '()) tyvars))
+			    (context '()) (dictionary selector) (ok? '#t) (special? '#t)
+			    (mp-types (cons (symbol-literal-type field) types)))
+		      (class-instances class))))))))))
+
+;;; A generic type as an AST, its variables named by NAMES; #f when it
+;;; has a nested polytype.
+(define (gntype->ast ty names)
+  (let ((ty (prune ty))
+	(l (lambda (tys) (map (lambda (x) (gntype->ast x names)) tys))))
+    (cond ((gtyvar? ty)
+	   (let ((n (gtyvar-varnum ty)))
+	     (**tyvar (if (and (>= n 0) (< n (length names)))
+			  (list-ref names n)
+			  (gtyvar->symbol n)))))
+	  ((ntycon? ty)
+	   (let ((args (funcall l (ntycon-args ty))))
+	     (and (every (lambda (x) x) args)
+		  (**tycon/def (ntycon-tycon ty) args))))
+	  ((ntyapp? ty)
+	   (let ((args (funcall l (ntyapp-args ty)))
+		 (fun (gntype->ast (ntyapp-fun ty) names)))
+	     (and fun (every (lambda (x) x) args)
+		  (make tyapp (fun fun) (args args)))))
+	  (else '#f))))
+
 ;;; The instance of CLASS whose head matches TYPES at the determining
 ;;; positions, and the bindings of its tyvars: (instance . bindings), or
 ;;; #f.  A binding is (tyvar-symbol . ntype).
 
 (define (find-mp-instance class types)
   (let ((positions (mp-determining-positions class)))
-    (find-mp-instance-1 (class-instances class) positions
+    (find-mp-instance-1 (mp-instances-for class types) positions
 			(map (function reduce-mp-type) types))))
 
 ;;; A synonym or family application reduced where it can be (MVec
@@ -667,7 +734,7 @@
 	;; its `from' positions (strict -> lazy improves the lazy type from
 	;; the strict one)
 	(dolist (fd (class-fundeps class))
-	  (let ((found (find-mp-instance-1 (class-instances class) (tuple-2-1 fd)
+	  (let ((found (find-mp-instance-1 (mp-instances-for class types) (tuple-2-1 fd)
 					   (map (function reduce-mp-type) types))))
 	    (when (and found
 		       (not (catch-all-at-positions? (tuple-2-1 found) (tuple-2-1 fd) class)))
@@ -922,8 +989,15 @@
 (define (process-cfam-placeholder p deferred decls)
   (let* ((class (mp-placeholder-class p))
 	 (types (mp-placeholder-types p))
-	 (param (find-mp-param p class types decls)))
+	 ;; (in a GADT match the given one's part first: All Show ts1, where
+	 ;; ts is t ': ts1, is not the only one given, All Show ts)
+	 (component (and (not (null? (dynamic *gadt-index-refinements*)))
+			 (cfam-given-component p class types decls)))
+	 (param (and (not component) (find-mp-param p class types decls))))
     (cond
+     (component
+      (setf (placeholder-exp p) (mp-dict-use p component))
+      deferred)
      (param
       (setf (placeholder-exp p) (mp-dict-use p (**var/def (mp-param-var param))))
       deferred)
@@ -986,6 +1060,16 @@
 	(push (mp-param-class param) classes)))
     classes))
 
+;;; TYPE expanded, a family application stuck but for the GADT matches
+;;; around (All Show ts where a match made ts t ': ts1) reduced there.
+(define (expand-ntype-synonym/gadt type)
+  (let ((r (prune (expand-ntype-synonym type))))
+    (if (and (ntycon? r) (family-app? r)
+	     (not (null? (dynamic *gadt-index-refinements*))))
+	(let ((g (gadt-refined-family-reduction r)))
+	  (if (eq? g 'stuck) r (expand-ntype-synonym/gadt (prune g))))
+	r)))
+
 (define (cfam-given-classes tyvar)
   (let ((classes '()))
     (dolist (g (dynamic *given-mp-constraints*))
@@ -993,17 +1077,17 @@
 	(when fam
 	  (setf classes
 		(cfam-component-classes
-		 (prune (expand-ntype-synonym (**ntycon fam (cdr g)))) tyvar classes 8)))))
+		 (prune (expand-ntype-synonym/gadt (**ntycon fam (cdr g)))) tyvar classes 8)))))
     classes))
 
 (define (cfam-component-classes ty tyvar classes depth)
-  (let ((ty (prune (if (ntycon? ty) (expand-ntype-synonym ty) ty))))
+  (let ((ty (prune (if (ntycon? ty) (expand-ntype-synonym/gadt ty) ty))))
     (mlet (((c args) (constraint-type-class ty)))
       (cond ((and c (class? c) (not (class-constraint-family c))
 		  (eqv? (length args) 1) (eq? (prune (car args)) tyvar))
 	     (cons c classes))
 	    ((and c (> depth 0) (class-constraint-family c))
-	     (let ((r (prune (expand-ntype-synonym (**ntycon (class-constraint-family c) args)))))
+	     (let ((r (prune (expand-ntype-synonym/gadt (**ntycon (class-constraint-family c) args)))))
 	       (if (and (ntycon? r) (family-app? r))
 		   classes
 		   (cfam-component-classes r tyvar classes (1- depth)))))
@@ -1031,10 +1115,12 @@
 	  (valdef-mp-dict-params decl)))))
 
 (define (cfam-find-component ty class types exp depth)
-  (let ((ty (prune (if (ntycon? ty) (expand-ntype-synonym ty) ty))))
+  (let ((ty (prune (if (ntycon? ty) (expand-ntype-synonym/gadt ty) ty))))
     (mlet (((c args) (constraint-type-class ty)))
       (cond ((and c (eq? c class) (eqv? (length args) (length types))
 		  (every (function mp-type-equal?) args types))
+	     exp)
+	    ((and (not c) (capp-class? class) (mp-type-equal? ty (reduce-mp-type (car types))))
 	     exp)
 	    ((and c (class? c) (eq? (length types) 1) (eqv? (length args) 1)
 		  (null? (cdr (class-tyvars class)))
@@ -1044,7 +1130,7 @@
 	     (**dsel/dict c class exp))
 	    ((and c (> depth 0) (class-constraint-family c))
 	     ;; a constraint family's, reduced
-	     (let ((r (prune (expand-ntype-synonym (**ntycon (class-constraint-family c) args)))))
+	     (let ((r (prune (expand-ntype-synonym/gadt (**ntycon (class-constraint-family c) args)))))
 	       (and (not (and (ntycon? r) (family-app? r)))
 		    (cfam-find-component r class types exp (1- depth)))))
 	    ((and (ntycon? ty) (is-tuple-tycon? (ntycon-tycon ty)) (> depth 0))
@@ -1069,7 +1155,7 @@
 ;;; The dictionary for constraint type TY; D, a one-element list, collects
 ;;; the placeholders left.
 (define (cfam-dict-exp ty p d decls)
-  (let ((ty (prune (if (ntycon? ty) (expand-ntype-synonym ty) ty))))
+  (let ((ty (prune (if (ntycon? ty) (expand-ntype-synonym/gadt ty) ty))))
     (mlet (((class args) (constraint-type-class ty)))
       (cond ((and (ntycon? ty) (eq? (ntycon-tycon ty) (core-symbol "UnitType")))
 	     (**con/def (core-symbol "UnitConstructor")))
@@ -1553,9 +1639,17 @@
 		      (**mp-placeholder class args '#f edecls var))))
 	  (setf (placeholder-exp p) (mp-dict-use p q))
 	  (process-placeholder q deferred decls))
-	(begin
-	  (capp-improve-by-given p decls)
-	  (process-mp-placeholder-1 p deferred decls)))))
+	;; c x out of a given constraint family's constraint (All c (x ':
+	;; xs)), c a variable
+	(let ((component (cfam-given-component p (mp-placeholder-class p)
+					       (mp-placeholder-types p) decls)))
+	  (if component
+	      (begin
+		(setf (placeholder-exp p) (mp-dict-use p component))
+		deferred)
+	      (begin
+		(capp-improve-by-given p decls)
+		(process-mp-placeholder-1 p deferred decls)))))))
 
 ;;; A wanted c t whose only given of the same constraint variable is c u:
 ;;; t unified with u.  A GADT constructor's match does not refine the
