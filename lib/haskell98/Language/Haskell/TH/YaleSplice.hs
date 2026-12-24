@@ -14,6 +14,9 @@ module Language.Haskell.TH.YaleSplice (
 import Data.Data
 import Data.IORef
 import Data.Char (isAlpha)
+import Data.List (nub)
+import Control.Monad (filterM)
+import THPrims (primTHQuery)
 import System.IO.Unsafe (unsafePerformIO)
 import Language.Haskell.TH.Syntax
 import Language.Haskell.TH.Ppr (pprint)
@@ -37,7 +40,56 @@ spliceTypeText :: Q Type -> String
 spliceTypeText q = unsafePerformIO (fmap (pprint . yaleNames) (unQ q >>= finalized))
 
 spliceDecsText :: Q [Dec] -> String
-spliceDecsText q = unsafePerformIO (fmap (pprint . yaleNames) (unQ q >>= finalized))
+spliceDecsText q = unsafePerformIO
+  (fmap (pprint . yaleNames) (unQ q >>= finalized >>= visibleBinders))
+
+-- A declaration's newName'd name is in scope in the rest of the module by
+-- its own name, as in GHC, unless the module has that name already.
+visibleBinders :: [Dec] -> IO [Dec]
+visibleBinders ds = do
+  let us = nub [ (occString o, u) | Name o (NameU u) <- concatMap decBinders ds ]
+      single = [ p | p <- us, length (filter ((== fst p) . fst) us) == 1 ]
+  free <- filterM (\p -> fmap null (primTHQuery "own-name" (fst p))) single
+  return (if null free then ds else everywhere (plainName free) ds)
+
+plainName :: forall a. Data a => [(String, Uniq)] -> a -> a
+plainName free x = case cast x of
+  Just (Name o (NameU u)) | (occString o, u) `elem` free ->
+    case cast (Name o NameS) of
+      Just y  -> y
+      Nothing -> x
+  _ -> x
+
+decBinders :: Dec -> [Name]
+decBinders d = case d of
+  FunD n _             -> [n]
+  ValD p _ _           -> patBinders p
+  SigD n _             -> [n]
+  DataD _ n _ _ cs _   -> n : concatMap conBinders cs
+  NewtypeD _ n _ _ c _ -> n : conBinders c
+  TySynD n _ _         -> [n]
+  ClassD _ n _ _ ds    -> n : concatMap decBinders ds
+  _                    -> []
+
+patBinders :: Pat -> [Name]
+patBinders p = case p of
+  VarP n     -> [n]
+  TupP ps    -> concatMap patBinders ps
+  ConP _ _ ps -> concatMap patBinders ps
+  BangP q    -> patBinders q
+  TildeP q   -> patBinders q
+  SigP q _   -> patBinders q
+  AsP n q    -> n : patBinders q
+  _          -> []
+
+conBinders :: Con -> [Name]
+conBinders c = case c of
+  NormalC n _     -> [n]
+  RecC n fs       -> n : [f | (f, _, _) <- fs]
+  InfixC _ n _    -> [n]
+  ForallC _ _ k   -> conBinders k
+  GadtC ns _ _    -> ns
+  RecGadtC ns fs _ -> ns ++ [f | (f, _, _) <- fs]
 
 -- the finalizers addModFinalizer left, run once the splice has (and any
 -- they leave in turn)
@@ -55,7 +107,31 @@ spliceTopDeclsText text = unsafePerformIO $ do
   return (if null ds then "" else pprint (yaleNames ds))
 
 yaleNames :: Data a => a -> a
-yaleNames = everywhere (splitClauses . builtinName)
+yaleNames = everywhere (splitClauses . unresolvedOp . resolvedOperand . builtinName)
+
+-- a resolved operator's application in an unresolved one, in the
+-- parentheses that pprint leaves out
+resolvedOperand :: forall a. Data a => a -> a
+resolvedOperand x = case cast x of
+    Just (UInfixE a o b) | Just y <- cast (UInfixE (expr a) o (expr b)) -> y
+    _ -> case cast x of
+      Just (UInfixP a o b) | Just y <- cast (UInfixP (pat a) o (pat b)) -> y
+      _ -> x
+  where
+    expr e@(InfixE (Just _) _ (Just _)) = ParensE e
+    expr e = e
+    pat p@(InfixP _ _ _) = ParensP p
+    pat p = p
+
+-- an unresolved operator of a type, marked for Ppr's pprInfixT to leave its
+-- operands without parentheses: the parser resolves their fixities
+unresolvedOp :: forall a. Data a => a -> a
+unresolvedOp x = case cast x of
+  Just (UInfixT a (Name o f) b) ->
+    case cast (UInfixT a (Name (mkOccName ('\1' : occString o)) f) b) of
+      Just y  -> y
+      Nothing -> x
+  _ -> x
 
 everywhere :: (forall a. Data a => a -> a) -> (forall a. Data a => a -> a)
 everywhere f x = f (gmapT (everywhere f) x)

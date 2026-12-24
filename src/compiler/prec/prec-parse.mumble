@@ -226,13 +226,20 @@
 	       (setf (pcon-pats op) (list (caddr stack) term))
 	       (cons op (cdddr stack))))
 	(cond ((negate? op)
-	       (cons (set-node-place (**app (**var/def (core-symbol "negate")) term)
+	       (cons (set-node-place (**app (**var/def (negate-in-scope)) term)
 				     op term)
 		     (cddr stack)))
 	      (else
 	       (cons (set-node-place (**app op (caddr stack) term)
 				     (caddr stack) term)
 		     (cdddr stack)))))))
+
+;;; negate, with RebindableSyntax the module's.
+(define (negate-in-scope)
+  (or (and (module-extension? "RebindableSyntax")
+	   (let ((def (resolve-toplevel-name '|negate|)))
+	     (and (var? def) def)))
+      (core-symbol "negate")))
 
 ;;; NODE, its place that of the text from FIRST to LAST.
 

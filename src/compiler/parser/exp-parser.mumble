@@ -46,7 +46,11 @@
      ((no-advance satisfies at-qualified-do?)
       (let ((q (qualified-do-word? (car *token-args*))))
 	(advance-token)
-	(parse-possible-app (parse-do q))))
+	(parse-possible-app (dynamic-let ((*rec-qualifier* q)) (parse-do q)))))
+     ((no-advance satisfies at-qualified-mdo?)
+      (let ((q (qualified-mdo-word? (car *token-args*))))
+	(advance-token)
+	(parse-possible-app (dynamic-let ((*rec-qualifier* q)) (parse-mdo)))))
      ;; RecursiveDo (GHC): mdo
      ((no-advance satisfies at-mdo?)
       (advance-token)
@@ -439,12 +443,9 @@
 		     ;; scope (RebindableSyntax, as GHC requires)
 		     (let ((acc exp))
 		       (dolist (f fields)
-			 (setf acc (**app (make type-app
-						(exp (generated-var-ref '|setField|))
-						(type (symbol-literal-type
-						       (symbol->string
-							(var-ref-name (tuple-2-1 f))))))
-					  (tuple-2-2 f) acc)))
+			 (setf acc (overloaded-field-update
+				    acc (field-path (symbol->string (var-ref-name (tuple-2-1 f))))
+				    (tuple-2-2 f))))
 		       acc)
 		     (make record-update (exp exp) (fields fields))))))))
       (if (eq? *token* 'record-dot)
@@ -475,10 +476,23 @@
 	(token-case
 	 (var
 	  (let ((field (var->ast)))
+	    ;; e {f.g = v} (OverloadedRecordUpdate): the names, a space
+	    ;; between them
+	    (when (and (eq? *token* 'record-dot) (language-extension? "OverloadedRecordUpdate"))
+	      (setf field (generated-var-ref (var-ref-name field)))
+	      (do () ((not (eq? *token* 'record-dot)))
+		(setf (var-ref-name field)
+		      (string->symbol (string-append (symbol->string (var-ref-name field)) " "
+						     (car *token-args*))))
+		(advance-token)))
 	    (if (and (haskell98?) (not (eq-token? '=)))
 		(push (tuple field
 			     (funcall make-pun
-				      (unqualified-name (var-ref-name field))))
+				      (let* ((s (symbol->string (var-ref-name field)))
+					     (i (lisp:position #\space s :from-end '#t)))
+					(if i
+					    (string->symbol (substring s (1+ i) (string-length s)))
+					    (unqualified-name (var-ref-name field))))))
 		      bindings)
 		(begin
 		  (require-token = (signal-missing-token eq-name what))
@@ -514,7 +528,10 @@
 		    (lambda (x) (**app (arrow-con "Right") x)))))
     ;; LexicalNegation: -x, tight, is negate x (lexer.mumble)
     (tight-minus
-     (make app (fn (**var/def (core-symbol "negate"))) (arg (parse-aexp))))
+     (make app (fn (if (language-extension? "RebindableSyntax")
+		       (generated-var-ref '|negate|)
+		       (**var/def (core-symbol "negate"))))
+	   (arg (parse-aexp))))
     (con (magic-hash-con (con->ast)))
     (literal (overloaded-string (literal->ast)))
     ((no-advance ipvar)
@@ -725,6 +742,18 @@
 	 (char=? (string-ref s (- n 3)) #\.)
 	 (string=? (substring s (- n 2) n) "do")
 	 (substring s 0 (- n 3)))))
+
+(define (qualified-mdo-word? s)
+  (let ((n (string-length s)))
+    (and (> n 4)
+	 (string=? (substring s (- n 4) n) ".mdo")
+	 (substring s 0 (- n 4)))))
+
+(define (at-qualified-mdo?)
+  (and (eq? *token* 'varid)
+       (language-extension? "QualifiedDo")
+       (language-extension? "RecursiveDo")
+       (qualified-mdo-word? (car *token-args*))))
 
 ;;; UnboxedSums (GHC): (# a | b #) is an ordinary sum, Either a b; with
 ;;; n alternatives, Either a (Either b ..).  After the (#: the bars
@@ -1127,8 +1156,12 @@
 (define (overloaded-string exp)
   (if (and (is-type? 'string-const exp)
 	   (language-extension? "OverloadedStrings"))
-      (make app (fn (generated-var-ref '|Data.String.fromString|)) (arg exp))
+      (make app (fn (rebindable-var '|fromString| '|Data.String.fromString|)) (arg exp))
       exp))
+
+;;; NAME, the one in scope, with RebindableSyntax; else GLOBAL.
+(define (rebindable-var name global)
+  (generated-var-ref (if (language-extension? "RebindableSyntax") name global)))
 
 ;;; MagicHash (GHC): the boxing constructors I#, D#, F#, C#, W# are the
 ;;; identity (an Int# is an Int here; GHC.Exts), in expressions and,
@@ -1155,14 +1188,45 @@
 	    (body (generated-var-ref '|box%|)))
       exp))
 
+;;; e {f = v}, or e {f.g = v}: e's f with its g made v.
+(define (overloaded-field-update e path v)
+  (let ((set (lambda (v e)
+	       (**app (make type-app
+			    (exp (generated-var-ref '|setField|))
+			    (type (symbol-literal-type (car path))))
+		      v e))))
+    (if (null? (cdr path))
+	(funcall set v e)
+	(let ((r (string->symbol (format '#f "r%~A" (length path)))))
+	  (**app (make lambda (pats (list (make var-pat (var (generated-var-ref r)))))
+		       (body (funcall set
+				      (overloaded-field-update
+				       (**app (make type-app
+						    (exp (generated-var-ref '|getField|))
+						    (type (symbol-literal-type (car path))))
+					      (generated-var-ref r))
+				       (cdr path) v)
+				      (generated-var-ref r))))
+		 e)))))
+
+(define (field-path s)
+  (let ((i (lisp:position #\space s)))
+    (if i
+	(cons (substring s 0 i) (field-path (substring s (1+ i) (string-length s))))
+	(list s))))
+
 ;;; OverloadedLists (GHC): a list literal is GHC.IsList.fromList [...]
 ;;; (the module gets an implicit qualified import of GHC.IsList,
 ;;; module-parser.mumble).  Comprehensions stay lists.
 
 (define (overloaded-list exp)
-  (if (language-extension? "OverloadedLists")
-      (make app (fn (generated-var-ref '|GHC.IsList.fromList|)) (arg exp))
-      exp))
+  (cond ((not (language-extension? "OverloadedLists")) exp)
+	((is-type? 'list-exp exp)
+	 (**app (rebindable-var '|fromListN| '|GHC.IsList.fromListN|)
+		(**int (length (list-exp-exps exp)))
+		exp))
+	(else
+	 (make app (fn (rebindable-var '|fromList| '|GHC.IsList.fromList|)) (arg exp)))))
 
 ;;; RecursiveDo (GHC).  rec ss, the variables vs bound in ss, is
 ;;;   vs <- Control.Monad.Fix.mfix (\~vs -> do { ss; return vs })
@@ -1183,22 +1247,32 @@
    (save-parser-context
     (let ((stmts (start-layout (function parse-stmts))))
       (if (null? (cdr stmts))
-	  (make do-exp (stmts stmts))
+	  (make do-exp (stmts stmts) (qualifier (dynamic *rec-qualifier*)))
 	  (make do-exp
+		(qualifier (dynamic *rec-qualifier*))
 		(stmts (list (build-rec-stmt (lisp:butlast stmts))
 			     (car (last stmts))))))))))
+
+;;; (QualifiedDo: M.do's rec and M.mdo use M's mfix and return)
+(define *rec-qualifier* '#f)
+
+(define (rec-operator name default)
+  (if (dynamic *rec-qualifier*)
+      (generated-var-ref (string->symbol (string-append (dynamic *rec-qualifier*) "." name)))
+      default))
 
 (define (build-rec-stmt stmts)
   (let ((names (rec-bound-names stmts)))
     (make qual-generator
 	  (pat (make irr-pat (pattern (names->tuple-pat names))))
-	  (exp (**app (generated-var-ref '|Control.Monad.Fix.mfix|)
+	  (exp (**app (rec-operator "mfix" (generated-var-ref '|Control.Monad.Fix.mfix|))
 		      (make lambda
 			    (pats (list (make irr-pat (pattern (names->tuple-pat names)))))
 			    (body (make do-exp
+					(qualifier (dynamic *rec-qualifier*))
 					(stmts (append stmts
 						       (list (make qual-filter
-								   (exp (**app (**var/def (core-symbol "return"))
+								   (exp (**app (rec-operator "return" (**var/def (core-symbol "return")))
 									       (names->tuple-exp names)))))))))))))))
 
 (define (rec-bound-names stmts)

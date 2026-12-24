@@ -154,6 +154,15 @@ comparison and symbol operations on type literals (`n + 1`, `CmpNat`,
 constraints named by a standalone kind signature or refined by a GADT match
 (`All Show ts`), OverloadedLists in patterns and ranges, RebindableSyntax's
 `do` and numeric literals, ExtendedDefaultRules.
+NoImplicitPrelude (the Prelude's names are still found if nothing else has
+them, since GHC.Base here has fewer names than GHC's), RebindableSyntax for
+every construct it names (literals in patterns, n+k, negation, labels,
+lists, strings), `rec` and `mdo` in a QualifiedDo block,
+NoMonomorphismRestriction (`x = e`; not a pattern `(x, y) = e`), GADT
+syntax and kind signatures in `data instance`, classes named by an operator
+(`class a :=> b`), GADT record selectors, labels `#Foo`, `#3`, `#"a b"`,
+nested OverloadedRecordUpdate `e {f.g = v}`, and a file's `Haskell2010`
+pragma in place of the default language.
 
 Added on the way to Agda (2026-10-18 to 10-22): ImplicitParams (`?x ::
 t` is PreludeModern's class `IP "x" t`, `?x` is `ip @"x"`, and `let ?x

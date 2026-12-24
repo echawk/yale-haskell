@@ -144,7 +144,13 @@
 	  (when clash
 	    (signal-ambiguous-name name clash)))
 	(setf *unresolved-name-env* whole-env)
-	(let ((def (lookup-toplevel-name name)))
+	(let ((def (if (and (dynamic *scoping-quote?*)
+			    (not (dynamic *quote-type-defined?*))
+			    (not (resolve-toplevel-name name)))
+		       ;; a quote may name what is defined only where its
+		       ;; code goes (GHC's UnboundVarE)
+		       (splice-local-def name)
+		       (lookup-toplevel-name name))))
 	  (setf *unresolved-name-env* '())
 	  def)))
       (let ((info  (assq name (car env))))
@@ -193,6 +199,8 @@
 ;;; the splice's fragment (GHC's stage restriction).
 
 (define *splice-parent* '#f)
+
+(predefine *quote-type-defined?*)  ; in th/quote.mumble
 
 ;;; The variables bound locally around the splice being run, f x = $(g [| x |])
 ;;; (th/splices.mumble's note-splice-locals): a quote in it may name them.
@@ -1116,7 +1124,7 @@
 				   (if place
 				       (string-append " at " (place->span-string (shown-place place)))
 				       "")))))
-    (cond (q
+    (cond ((or q (module-extension? "RebindableSyntax"))
 	   (**app (do-operator q "fail" "fail") message))
 	  ((feature? 'monad-fail)
 	   (**app (**var/def (core-symbol "fail")) message))

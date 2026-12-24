@@ -162,13 +162,15 @@
 		     (and (eq? (import-decl-module-name i) '|Prelude|)
 			  (not (import-decl-qualified? i))))
 		   imports)))
-    (and (not (null? preludes))
+    (if (null? preludes)
+	(and (prelude-names-last?) (list '|*none*|))
+    (and
 	 (every (lambda (i) (not (eq? (import-decl-mode i) 'all))) preludes)
 	 (let ((names (list '|*none*|)))
 	   (dolist (i preludes)
 	     (dolist (e (import-decl-specs i))
 	       (push (entity-name e) names)))
-	   names))))
+	   names)))))
 
 ;;; A hiding list for PreludeModern leaving only NAMES.
 (define (modern-names-hidden-except modern names)

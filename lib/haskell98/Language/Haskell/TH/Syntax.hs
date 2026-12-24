@@ -344,8 +344,12 @@ class (MonadIO m, MonadFail m) => Quasi m where
 instance Quasi IO where
   qNewName = newNameIO
 
-  qReport True  msg = hPutStrLn stderr ("Template Haskell error: " ++ msg)
-  qReport False msg = hPutStrLn stderr ("Template Haskell error: " ++ msg)
+  -- (held back inside recover: those of an action that fails are dropped)
+  qReport isError msg = do
+    held <- readIORef yaleHeldMessages
+    case held of
+      Just ms -> writeIORef yaleHeldMessages (Just ((isError, msg) : ms))
+      Nothing -> hPutStrLn stderr ("Template Haskell error: " ++ msg)
 
   qLookupName isType s  = do
     r <- primTHQuery (if isType then "lookup-type" else "lookup-value") s
@@ -356,7 +360,15 @@ instance Quasi IO where
       _ -> Nothing
   qReify                = reifyIO
   -- (not looked up yet: as for a name without a fixity declaration)
-  qReifyFixity _        = return Nothing
+  qReifyFixity nm       = do
+    r <- primTHQuery "fixity" (nsOf nm ++ "\n" ++ maybe "" id (nameModule nm) ++ "\n" ++ nameBase nm)
+    return (case words r of
+              [p, a] -> Just (Fixity (read p) (case a of { "l" -> InfixL; "r" -> InfixR; _ -> InfixN }))
+              _ -> Nothing)
+    where nsOf (Name _ (NameG TcClsName _ _)) = "tc"
+          nsOf (Name _ (NameG DataName _ _)) = "d"
+          nsOf (Name _ (NameG VarName _ _)) = "v"
+          nsOf _ = ""
   -- (a variable's or constructor's type, through reify)
   qReifyType n          = do
     i <- reifyIO n
@@ -425,10 +437,19 @@ instance Quasi IO where
           [f', m', l'] -> (f', m', case reads l' of { [(n, "")] -> n; _ -> 1 })
           _ -> ("<splice>", "Main", 1)
     return (Loc f "main" m (l, 1) (l, 1))
-  -- (the handler when the action fails: an exception, as fail and
-  -- reported errors are here)
-  qRecover handler act  = act `Control.Exception.catch` \e ->
-                            const handler (e :: Control.Exception.SomeException)
+  -- (the handler when the action fails, an exception here, or reports an
+  -- error)
+  qRecover handler act  = do
+    outer <- readIORef yaleHeldMessages
+    writeIORef yaleHeldMessages (Just [])
+    r <- fmap Just act `Control.Exception.catch` \e ->
+           const (return Nothing) (e :: Control.Exception.SomeException)
+    ms <- readIORef yaleHeldMessages
+    writeIORef yaleHeldMessages outer
+    let msgs = maybe [] reverse ms
+    case r of
+      Just v | not (any fst msgs) -> mapM_ (uncurry qReport) msgs >> return v
+      _ -> handler
   -- (the compile's directory: MicroCabal compiles in the package's)
   qGetPackageRoot       = return "."
   -- (there is no recompilation checking to tell)
@@ -464,6 +485,10 @@ badIO op = do   { qReport True ("Can't do `" ++ op ++ "' in the IO monad")
 counter :: IORef Uniq
 {-# NOINLINE counter #-}
 counter = unsafePerformIO (newIORef 0)
+
+-- The errors and warnings reported in the recover running, latest first.
+yaleHeldMessages :: IORef (Maybe [(Bool, String)])
+yaleHeldMessages = unsafePerformIO (newIORef Nothing)
 
 -- The declarations addTopDecls adds and the actions addModFinalizer
 -- leaves, taken by the splice runner (Language.Haskell.TH.YaleSplice)

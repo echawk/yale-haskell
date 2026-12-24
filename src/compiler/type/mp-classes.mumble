@@ -183,14 +183,20 @@
 			       (class-instances class))))
       (let ((sel (gtype-type type)))
 	(when (and (ntycon? sel) (eq? (ntycon-tycon sel) (core-symbol "Arrow"))
-		   (null? (gtype-mcontext type))
-		   (every (function null?) (gtype-context type)))
+		   (null? (gtype-mcontext type)))
 	  (let ((types (map (lambda (ty) (gntype->ast ty (gtype-tyvar-names type)))
 			    (ntycon-args sel))))
 	    (when (every (lambda (x) x) types)
 	      (let ((tyvars (lisp:remove-duplicates (ast-tyvar-names (car types)))))
 		(push (make instance (algdata '#f) (tyvars tyvars) (class class)
-			    (gcontext (map (lambda (v) (declare (ignore v)) '()) tyvars))
+			    ;; (DatatypeContexts: data Eq a => T a = .., the
+			    ;; selector's Eq a)
+			    (gcontext (map (lambda (v)
+					     (let ((i (lisp:position v (gtype-tyvar-names type))))
+					       (if (and i (< i (length (gtype-context type))))
+						   (list-ref (gtype-context type) i)
+						   '())))
+					   tyvars))
 			    (context '()) (dictionary selector) (ok? '#t) (special? '#t)
 			    (mp-types (cons (symbol-literal-type field) types)))
 		      (class-instances class))))))))))
@@ -259,8 +265,10 @@
 	(let ((bindings (and (instance-ok? inst)
 			     (not (null? (instance-mp-types inst)))
 			     ;; (bindings start non-empty: '() is #f)
-			     (match-mp-head positions (instance-mp-types inst)
-					    types (list (tuple '|%none| '|%none|))))))
+			     (if (null? (instance-general-types inst))
+				 (match-mp-head positions (instance-mp-types inst)
+						types (list (tuple '|%none| '|%none|)))
+				 (match-general-head positions inst types)))))
 	  (when (not (eq? bindings '#f))
 	    (let ((n (head-specificity (instance-mp-types inst)))
 		  ;; (as specific at the positions matched: Reifies (Stable w0
@@ -281,6 +289,24 @@
 	  (dolist (u best-unify)
 	    (type-unify (car u) (cdr u) '#f))
 	  best))))
+
+;;; An instance whose context's equalities give its head's variables types
+;;; (instance c ~ Char => IsLabel x [c]) matches by the head as written, and
+;;; its variables' types are then unified with those given.
+(define (match-general-head positions inst types)
+  (let ((bindings (match-mp-head positions (instance-general-types inst)
+				 types (list (tuple '|%none| '|%none|))))
+	(ok? '#t))
+    (and bindings
+	 (begin
+	   (dolist (i positions)
+	     (mlet (((ty b) (ast->ntype/bindings (list-ref (instance-mp-types inst) i)
+						 bindings)))
+	       (setf bindings b)
+	       (if (could-unify? ty (list-ref types i) 32)
+		   (push (cons (list-ref types i) ty) (dynamic *head-unifications*))
+		   (setf ok? '#f))))
+	   (and ok? bindings)))))
 
 ;;; Whether A and B, a repeated head variable's two matches, may be made
 ;;; equal (*head-equalities?*); the pair is kept for unifying.

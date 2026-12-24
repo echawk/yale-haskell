@@ -10,8 +10,15 @@
  (not
   (every (lambda (decl)
 	   (or (function-binding? decl)
+	       ;; NoMonomorphismRestriction: x = e, though not (x, y) = e
+	       (and (is-type? 'var-pat (valdef-lhs decl))
+		    (unrestricted-module? (var-ref-var (var-pat-var (valdef-lhs decl)))))
 	       (simple-pattern-binding-with-signature? decl)))
 	 decls))))
+
+(define (unrestricted-module? var)
+  (let ((m (table-entry *modules* (def-module var))))
+    (and m (mem-string "NoMonomorphismRestriction" (module-extensions m)))))
 
 (define (function-binding? decl)
   (let ((defs (valdef-definitions decl)))

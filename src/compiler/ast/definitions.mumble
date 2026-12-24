@@ -286,5 +286,9 @@
    ;; head-equalities?): a use matches them as distinct variables and then
    ;; unifies what they matched (type/mp-classes.mumble)
    (head-equalities? (type bool) (bit #t) (default #f))
+   ;; the head as written, when an equality in the context gave one of its
+   ;; variables a type (instance c ~ Char => IsLabel x [c]): a use matches
+   ;; it, and is then unified with mp-types; else '()
+   (general-types (type (list type)) (default '()))
    ))
 

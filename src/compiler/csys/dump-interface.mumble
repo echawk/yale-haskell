@@ -939,6 +939,10 @@
   (setf (instance-head-equalities? inst) '#t)
   inst)
 
+(define (set-instance-general-types inst types)
+  (setf (instance-general-types inst) types)
+  inst)
+
 (define (set-instance-newtype-of inst algdata class)
   (setf (instance-newtype-of inst) (lookup-instance algdata class))
   inst)
@@ -1443,6 +1447,9 @@
     ;; superclass's a Nat's dictionary)
     (when (instance-head-equalities? o)
       (setf code `(set-instance-head-equalities ,code)))
+    (when (not (null? (instance-general-types o)))
+      (setf code `(set-instance-general-types
+		   ,code ,(dump-object (instance-general-types o)))))
     (let ((under  (instance-newtype-of o)))
       (when (and under (instance-algdata under))
 	(setf code `(set-instance-newtype-of

@@ -30,16 +30,18 @@
      (advance-token) ; past -
      (token-case
       (numeric (let ((val (literal->ast)))
-		 (cons (make pp-pat-negated)
-		       (cons (make const-pat (value val))
-			     (parse-pat/tail)))))
+		 (if (language-extension? "RebindableSyntax")
+		     (cons (rebound-literal-pat (**app (generated-var-ref '|negate|) val))
+			   (parse-pat/tail))
+		     (cons (make pp-pat-negated)
+			   (cons (make const-pat (value val))
+				 (parse-pat/tail))))))
       (else
        (signal-missing-token "<number>" "negative literal pattern"))))
     (var
      (let ((var (var->ast)))
        (token-case
-	(+k (cons (make var-pat (var var))
-		  (parse-+k-pat)))
+	(+k (plus-k-pattern (make var-pat (var var)) (parse-+k-pat)))
 	(@  (let ((pat (save-parser-context/from var
 			 (make as-pat (var var) (pattern (parse-apat))))))
 	      (cons pat (parse-pat/tail))))
@@ -49,7 +51,7 @@
     (_
      (let ((pat (make wildcard-pat)))
        (token-case
-	(+k (cons pat (parse-+k-pat)))
+	(+k (plus-k-pattern pat (parse-+k-pat)))
 	(else (cons pat (parse-pat/tail))))))
     ((no-advance satisfies at-tuple-con?)
      (let ((pcon (parse-tuple-pcon)))
@@ -107,6 +109,40 @@
 	     (make bang-pat (pattern (parse-apat))))
       (parse-apat-1))))
 
+;;; RebindableSyntax: a numeric literal is the view (\v -> v == lit) ->
+;;; True, and n+k is (\v -> if v >= k then [v - k] else []) -> [n],
+;;; with the ==, >= and - in scope.
+
+(define (rebound-literal-pat lit)
+  (recorded-view
+   (view-lambda (lambda (v) (**app (generated-var-ref '|==|) v lit)))
+   (**pcon/def (core-symbol "True") '())))
+
+(define (plus-k-pattern var rest)
+  (if (language-extension? "RebindableSyntax")
+      (let ((k (const-pat-value (cadr rest))))
+	(cons (recorded-view
+	       (view-lambda
+		(lambda (v)
+		  (make if (test-exp (**app (generated-var-ref '|>=|) v k))
+			(then-exp (make list-exp
+					(exps (list (**app (generated-var-ref '|-|)
+							   (generated-var-ref (var-ref-name v)) k)))))
+			(else-exp (make list-exp (exps '()))))))
+	       (make list-pat (pats (list var))))
+	      (cddr rest)))
+      (cons var rest)))
+
+(define (view-lambda body)
+  (make lambda (pats (list (make var-pat (var (generated-var-ref '|view%x|)))))
+	(body (funcall body (generated-var-ref '|view%x|)))))
+
+;;; FN -> PAT, among the view patterns of the clause (take-view-patterns).
+(define (recorded-view fn pat)
+  (let ((name (string->symbol (format '#f "view%~A" (incf *view-pattern-count*)))))
+    (push (list name fn pat) *view-patterns*)
+    (make var-pat (var (generated-var-ref name)))))
+
 ;;; A bang pattern's ! (lexer.mumble's bang-shaped?).
 
 (define (at-bang?)
@@ -139,7 +175,10 @@
 				  (**pcon/def (core-symbol "True") '()))
 			    *view-patterns*)
 		      (make var-pat (var (generated-var-ref name))))
-		    (make const-pat (value value)))))
+		    (if (and (language-extension? "RebindableSyntax")
+			     (or (integer-const? value) (float-const? value)))
+			(rebound-literal-pat value)
+			(make const-pat (value value))))))
      (_ (make wildcard-pat))
      ;; TemplateHaskell: a pattern splice; QuasiQuotes: [q|text|], the
      ;; splice $(quotePat q "text")
@@ -469,7 +508,7 @@
   (if (language-extension? "OverloadedLists")
       (let* ((name (string->symbol
 		    (format '#f "view%~A" (incf *view-pattern-count*))))
-	     (entry (list name (generated-var-ref '|GHC.IsList.toList|) '#f)))
+	     (entry (list name (rebindable-var '|toList| '|GHC.IsList.toList|) '#f)))
 	(push entry *view-patterns*)
 	(setf (caddr entry) (make list-pat (pats (funcall parse-pats))))
 	(make var-pat (var (generated-var-ref name))))

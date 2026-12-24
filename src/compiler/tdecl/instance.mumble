@@ -119,8 +119,10 @@
  (recover-errors '#f
   (remember-context inst-decl
     (with-slots instance-decl (context class types decls mcontext newtype-derived?
-			       head-equalities?) inst-decl
+			       head-equalities? general-types) inst-decl
       (dolist (ty types)
+	(resolve-type-1 ty '() '#t))
+      (dolist (ty general-types)
 	(resolve-type-1 ty '() '#t))
       (resolve-class class)
       (let* ((class-def (class-ref-class class))
@@ -145,6 +147,7 @@
 	    (signal-multiple-mp-instance class-def)))
 	(let ((inst (new-mp-instance class-def types tyvars)))
 	  (setf (instance-head-equalities? inst) head-equalities?)
+	  (setf (instance-general-types inst) general-types)
 	  (setf (instance-context inst) context)
 	  ;; with the superclasses its dictionary's signature gives
 	  ;; (util/signature.mumble's instance-mcontext-with-mp-supers):

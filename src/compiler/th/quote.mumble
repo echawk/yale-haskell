@@ -95,7 +95,7 @@
 	   ((var) '|mkNameG_v|)
 	   ((con) '|mkNameG_d|)
 	   (else '|mkNameG_tc|))
-	 (**string "main") (**string modu) (**string occ))))
+	 (**string "main") (**string modu) (**string (plain-type-operator occ)))))
 
 ;;; A variable bound in the quote (a var-ref of a pattern): its name.
 (define (quote-binder vr)
@@ -226,6 +226,16 @@
 	((is-type? 'record-update e)
 	 (let ((x (quote-exp (record-update-exp e))))
 	   (thc '|RecUpdE| x (quote-fields (record-update-fields e) (function quote-exp)))))
+	((is-type? 'ip-let e)
+	 ;; ImplicitParams: let ?x = e in ..
+	 (let ((x (quote-exp (ip-let-exp e))))
+	   (thc '|LetE| (hlist (list (thc '|ImplicitParamBindD|
+					  (**string (ip-let-name e)) x)))
+		(quote-exp (ip-let-body e)))))
+	((and (type-app? e) (var-ref? (type-app-exp e))
+	      (eq? (var-ref-name (type-app-exp e)) '|%ip|))
+	 (thc '|ImplicitParamVarE|
+	      (**string (type-chars-string (car (tycon-args (type-app-type e)))))))
 	((type-app? e)
 	 (let ((x (quote-exp (type-app-exp e))))
 	   (thc '|AppTypeE| x (quote-syn-type (type-app-type e)))))
@@ -378,11 +388,11 @@
 	 (env2 (add-local-declarations decls env))
 	 (decls (scope-ast/decl-list decls env2))
 	 (own '()))
-    (when (or (not (null? (module-pattern-synonyms mod)))
-	      (not (null? (module-foreign-imports mod))))
+    (when (not (null? (module-pattern-synonyms mod)))
       (phase-error 'quote-unsupported
-	"A pattern synonym or foreign import is not supported inside~%~
-         a Template Haskell quote yet."))
+	"A pattern synonym is not supported inside a Template Haskell quote yet."))
+    (dolist (f (module-foreign-imports mod))
+      (push (var-ref-var (foreign-import-var f)) own))
     (dolist (d decls)
       (when (valdef? d)
 	(dolist (v (collect-pattern-vars (valdef-lhs d)))
@@ -398,7 +408,10 @@
 					  (else (list (quote-family-decl sd)))))
 				  (module-synonyms mod))
 		     (map (lambda (c) (quote-class-decl c env2)) (module-classes mod))
-		     (map (function quote-type-equation) (module-type-equations mod))
+		     (lisp:mapcan (lambda (e)
+				    (if (data-instance-equation? e mod) '() (list (quote-type-equation e))))
+				  (module-type-equations mod))
+		     (map (function quote-foreign-import) (module-foreign-imports mod))
 		     (map (lambda (i) (quote-instance-decl i env2)) (module-instances mod))
 		     (map (function quote-standalone-deriving)
 			  (module-standalone-derivings mod))
@@ -427,6 +440,30 @@
 		       tyvars))
 	   (quote-context context mcontext) type)))
 
+(define (quote-foreign-import f)
+  (thc '|ForeignD|
+       (thc '|ImportF| (thc '|CCall|) (thc '|Safe|) (**string (foreign-import-entity f))
+	    (mkname-exp (var-ref-name (foreign-import-var f)))
+	    (quote-syn-signature (foreign-import-signature f)))))
+
+;;; F t1 .. = F:n vs, the parser's equation of a data instance
+;;; (typedecl-parser.mumble's parse-data-instance)
+(define (data-instance-equation? e mod)
+  (and (tycon? (tuple-2-2 e))
+       (lisp:some (lambda (dd)
+		    (eq? (tycon-name (data-decl-simple dd)) (tycon-name (tuple-2-2 e))))
+		  (module-algdatas mod))
+       (lisp:position #\: (symbol->string (tycon-name (tuple-2-2 e))) :start 1)
+       '#t))
+
+;;; The equation of the data instance DD, or #f for a data type.
+(define (data-instance-head dd)
+  (lisp:find-if (lambda (e)
+		  (and (tycon? (tuple-2-2 e))
+		       (eq? (tycon-name (tuple-2-2 e)) (tycon-name (data-decl-simple dd)))
+		       (data-instance-equation? e (dynamic *quote-decs-module*))))
+		(module-type-equations (dynamic *quote-decs-module*))))
+
 ;;; A stand-in for a type, constructor or class the quote's declarations
 ;;; define (top/symbol-table.mumble's resolve-toplevel-name), or #f.
 (define (quoted-decs-def name mod)
@@ -451,14 +488,34 @@
 
 (define (plain-occ sym)
   (let ((s (symbol->string sym)))
-    (if (has-con-prefix? s) (remove-con-prefix s) s)))
+    (cond ((has-con-prefix? s) (remove-con-prefix s))
+	  (else (plain-type-operator s)))))
+
+;;; The name of a type operator, which the parser keeps as type%+, plain.
+(define (plain-type-operator s)
+  (let ((i (lisp:search "type%" s)))
+    (if i
+	(string-append (substring s 0 i) (substring s (+ i 5) (string-length s)))
+	s)))
 
 (define (mkname-exp sym)
   (thf '|mkName| (**string (plain-occ sym))))
 
 ;;; A type as written: a name in scope here is its NameG, others mkName's.
+;;; Whether the [d| |] quote declares a type or class NAME, which another
+;;; of that name in scope does not hide (a data Ix beside the Prelude's).
+(define (quoted-decs-type? name)
+  (let ((mod (dynamic *quote-decs-module*)))
+    (and mod (parent-defines? #\t (string->symbol (plain-occ name)) mod))))
+
 (define (quote-syn-type ty)
+  (when (and (tycon? ty) (eq? (tycon-name ty) '|%type-op-chain|))
+    (reassociate-type-chain! ty))
   (cond ((tyvar? ty) (quote-tyvar (tyvar-name ty)))
+	((and (tycon? ty) (eq? (tycon-def ty) *undefined-def*)
+	      (quoted-decs-type? (tycon-name ty)))
+	 (quote-type-app (thc '|ConT| (mkname-exp (tycon-name ty))) (tycon-args ty)))
+	((and (tycon? ty) (quote-promoted-type ty)))
 	((tyapp? ty) (quote-type-app (quote-syn-type (tyapp-fun ty)) (tyapp-args ty)))
 	((tycon? ty)
 	 (let ((def (if (eq? (tycon-def ty) *undefined-def*)
@@ -466,6 +523,10 @@
 			    (resolve-toplevel-name (add-con-prefix/symbol (tycon-name ty))))
 			(tycon-def ty))))
 	   (when (and (dynamic *quote-type-defined?*)
+		      ;; (one of the module whose splice runs)
+		      (not (and (dynamic *splice-parent*)
+				(parent-defines? #\t (string->symbol (plain-occ (tycon-name ty)))
+						 (dynamic *splice-parent*))))
 		      (not (or (algdata? def) (synonym? def) (class? def))))
 	     (resolve-tycon ty))	; gives the error
 	   (quote-type-app
@@ -483,9 +544,47 @@
 		       (forall-type-mcontext ty) (quote-syn-type (forall-type-type ty))))
 	(else (signal-quote-unsupported ty) (thc '|WildCardT|))))
 
+;;; DataKinds: a literal, a promoted list or constructor; else #f.
+(define (quote-promoted-type ty)
+  (let ((def (tycon-def ty))
+	(name (symbol->string (tycon-name ty)))
+	(args (tycon-args ty)))
+    (cond ((and (eq? def (core-symbol "TypeNat")) (pair? args))
+	   (thc '|LitT| (thc '|NumTyLit| (**int (type-bits-value (car args))))))
+	  ((and (eq? def (core-symbol "TypeSymbol")) (pair? args)
+		(tycon? (car args)))
+	   (thc '|LitT| (thc '|StrTyLit| (**string (type-chars-string (car args))))))
+	  ((and (eq? def (core-symbol "TypeChar")) (pair? args))
+	   (thc '|LitT| (thc '|CharTyLit|
+			     (make char-const (value (integer->char (type-bits-value (car args))))))))
+	  ((eq? def (core-symbol "PromotedNil")) (thc '|PromotedNilT|))
+	  ((eq? def (core-symbol "PromotedCons"))
+	   (quote-type-app (thc '|PromotedConsT|) args))
+	  ((and (> (string-length name) 1) (char=? (string-ref name 0) #\'))
+	   (let* ((base (add-con-prefix/symbol (string->symbol (substring name 1 (string-length name)))))
+		  (con (resolve-toplevel-name base)))
+	     (quote-type-app
+	      (thc '|PromotedT| (if (con? con) (global-th-name con 'con) (mkname-exp base)))
+	      args)))
+	  (else '#f))))
+
+;;; type-parser.mumble's type-literal-bits and symbol-literal-type back
+(define (type-bits-value ty)
+  (if (and (tycon? ty) (eq? (tycon-def ty) (core-symbol "PromotedCons")))
+      (+ (if (eq? (tycon-def (car (tycon-args ty))) (core-symbol "TypeB1")) 1 0)
+	 (* 2 (type-bits-value (cadr (tycon-args ty)))))
+      0))
+
+(define (type-chars-string ty)
+  (let ((chars '()))
+    (do () ((not (and (tycon? ty) (eq? (tycon-def ty) (core-symbol "PromotedCons")))))
+      (push (integer->char (type-bits-value (car (tycon-args (car (tycon-args ty)))))) chars)
+      (setf ty (cadr (tycon-args ty))))
+    (list->string (reverse chars))))
+
 (define (quote-class-name cref)
   (let ((def (resolve-toplevel-name (class-ref-name cref))))
-    (if (class? def)
+    (if (and (class? def) (not (quoted-decs-type? (class-ref-name cref))))
 	(global-th-name def 'tc)
 	(mkname-exp (class-ref-name cref)))))
 
@@ -501,10 +600,14 @@
 
 (define (quote-mp-context c)
   (let ((types (mp-context-types c)))
+   (if (and (eq? (class-ref-name (mp-context-class c)) '|%IP|) (tycon? (car types)))
+       ;; ImplicitParams: ?x :: t
+       (thc '|ImplicitParamT| (**string (type-chars-string (car (tycon-args (car types)))))
+	    (quote-syn-type (cadr types)))
     (if (eq? (class-ref-name (mp-context-class c)) '|%TypeEq|)
 	(thc '|AppT| (thc '|AppT| (thc '|EqualityT|) (quote-syn-type (car types)))
 	     (quote-syn-type (cadr types)))
-	(quote-type-app (thc '|ConT| (quote-class-name (mp-context-class c))) types))))
+	(quote-type-app (thc '|ConT| (quote-class-name (mp-context-class c))) types)))))
 
 (define (quote-tyvar-binders names)
   (hlist (map (lambda (v)
@@ -520,10 +623,17 @@
 	 (gadt? (lisp:some (function constr-gadt-result) (data-decl-constrs dd)))
 	 (cons (map (lambda (c) (quote-constr c (and gadt? simple))) (data-decl-constrs dd)))
 	 (derivs (hlist (quote-derivings dd)))
-	 (context (quote-context (data-decl-context dd))))
-    (if (and (data-decl-newtype? dd) (not (null? cons)))
-	(thc '|NewtypeD| context name tvs (hnothing) (car cons) derivs)
-	(thc '|DataD| context name tvs (hnothing) (hlist cons) derivs))))
+	 (context (quote-context (data-decl-context dd)))
+	 (new? (and (data-decl-newtype? dd) (not (null? cons))))
+	 (inst (data-instance-head dd)))
+    (cond (inst
+	   (thc (if new? '|NewtypeInstD| '|DataInstD|) context (hnothing)
+		(quote-syn-type (tuple-2-1 inst)) (hnothing)
+		(if new? (car cons) (hlist cons)) derivs))
+	  (new?
+	   (thc '|NewtypeD| context name tvs (hnothing) (car cons) derivs))
+	  (else
+	   (thc '|DataD| context name tvs (hnothing) (hlist cons) derivs)))))
 
 ;;; Its deriving clauses: the plain classes, then those with a strategy.
 (define (quote-derivings dd)
@@ -650,12 +760,12 @@
 ;;; type family F a b: an open one (a closed one's equations follow it as
 ;;; instances).
 (define (quote-family-decl sd)
-  (when (eq? (synonym-decl-family? sd) 'data)
-    (signal-quote-unsupported (synonym-decl-simple sd)))
-  (thc '|OpenTypeFamilyD|
-       (thc '|TypeFamilyHead| (mkname-exp (tycon-name (synonym-decl-simple sd)))
-	    (quote-tyvar-binders (simple-tyvar-list (synonym-decl-simple sd)))
-	    (thc '|NoSig|) (hnothing))))
+  (let ((name (mkname-exp (tycon-name (synonym-decl-simple sd))))
+	(tvs (quote-tyvar-binders (simple-tyvar-list (synonym-decl-simple sd)))))
+    (if (eq? (synonym-decl-family? sd) 'data)
+	(thc '|DataFamilyD| name tvs (hnothing))
+	(thc '|OpenTypeFamilyD|
+	     (thc '|TypeFamilyHead| name tvs (thc '|NoSig|) (hnothing))))))
 
 ;;; F t1 .. tn = t, of a type family.
 (define (quote-type-equation e)
@@ -724,7 +834,10 @@
 	   (if (and (is-tuple-constructor? con)
 		    (eqv? (length pats) (con-arity con)))
 	       (thc '|TupP| (hlist pats))
-	       (thc '|ConP| (global-th-name con 'con) (hlist '()) (hlist pats)))))
+	       (let ((name (global-th-name con 'con)))
+		 (if (and (pcon-infix? p) (eqv? (length pats) 2))
+		     (thc '|InfixP| (car pats) name (cadr pats))
+		     (thc '|ConP| name (hlist '()) (hlist pats)))))))
 	(else
 	 (signal-quote-unsupported p)
 	 (thc '|WildP|))))

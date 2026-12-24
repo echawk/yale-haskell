@@ -427,6 +427,7 @@
 	   (eq-token? 'splice-var)
 	   ;; (or an expression starting with a bracket: Agda's
 	   ;; [] <$ mapM_ (qAddDependentFile . dataPath) dataFiles)
+	   (eq-token? '|do|)
 	   (and (or (eq-token? 'varid) (eq-token? '\[) (eq-token? '\())
 		(naked-splice-ahead?))))))
 
@@ -1011,7 +1012,7 @@
 			   (constr-field-labels c)))))))))))
 
 (define (renamed-field field tname)
-  (string->symbol (format '#f "~A%~A" field tname)))
+  (string->symbol (string-append (symbol->string field) "%" (symbol->string tname))))
 
 (define (set-field-class-name field)
   (string->symbol (format '#f "SetField%~A" field)))

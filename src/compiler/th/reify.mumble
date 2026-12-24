@@ -42,21 +42,58 @@
 				    (char-upper-case? (string-ref occ 0)))
 			       "d")
 			      (else "v")))
-		    (def (or (and parent (eq? modname '#f)
-				  (reify-same-module-def ns occ parent))
+		    (own? (and parent (eq? modname '#f)
+			       (parent-defines? (string-ref ns 0) (string->symbol occ) parent)))
+		    (def (or own?
 			     (reify-lookup ns (if modname (symbol->string modname) "") occ))))
 	       (if (and def (not (eq? def *undefined-def*)))
-		   (format '#f "~A~%~A~%~A" ns
-			   (if (def-module def) (def-module def) (module-name parent))
-			   occ)
+		   (cond ((or own? (not (def-module def)))
+			  (format '#f "~A~%~A~%~A" ns (module-name parent) occ))
+			 ;; (a core module's name, *Core, is not Haskell's)
+			 ((string-starts? "*" (symbol->string (def-module def)))
+			  (mlet (((modu gocc) (th-global-name def)))
+			    (format '#f "~A~%~A~%~A" ns modu gocc)))
+			 (else
+			  (format '#f "~A~%~A~%~A" ns (def-module def) occ)))
 		   ""))))
+	  ;; whether the module defines the name, a value's or a type's
+	  ((string=? what "own-name")
+	   (let ((name (string->symbol arg)))
+	     (if (and parent
+		      (or (parent-defines? #\t name parent) (parent-defines? #\d name parent)
+			  (parent-defines? #\v name parent)))
+		 "yes" "")))
+	  ((string=? what "fixity")
+	   ;; NAMESPACE, MODULE and NAME, a line each
+	   (let* ((i (lisp:position #\newline arg))
+		  (j (lisp:position #\newline arg :start (1+ i)))
+		  (ns (substring arg 0 i))
+		  (modname (substring arg (1+ i) j))
+		  (occ (substring arg (1+ j) (string-length arg)))
+		  (f (or (and parent
+			      (or (string=? modname "")
+				  (string=? modname (symbol->string (module-name parent))))
+			      (own-fixity occ parent))
+			 (let ((def (reify-lookup ns modname occ)))
+			   (cond ((var? def) (var-fixity def))
+				 ((con? def) (con-fixity def))
+				 ((or (algdata? def) (synonym? def)) (tycon-def-fixity def))
+				 (else '#f))))))
+	     (if f
+		 (format '#f "~A ~A" (fixity-precedence f)
+			 (case (fixity-associativity f)
+			   ((l) "l") ((r) "r") (else "n")))
+		 "")))
 	  (else ""))))
 
-;;; A definition of the module whose splice runs, by name (lookupName):
-;;; its types and constructors are only parsed, so none; #f.
-(define (reify-same-module-def ns occ mod)
-  (declare (ignore ns occ mod))
-  '#f)
+;;; The fixity the module whose splice runs declares for OCC, or #f.
+(define (own-fixity occ mod)
+  (lisp:some (lambda (d)
+	       (and (lisp:some (lambda (n)
+				 (string=? (remove-con-prefix/maybe (symbol->string n)) occ))
+			       (fixity-decl-names d))
+		    (fixity-decl-fixity d)))
+	     (module-fixities mod)))
 
 ;;; Definitions in scope (imported, or global by module)
 
@@ -91,16 +128,31 @@
 			      (and d (not (eq? d *undefined-def*)) d)))
 			  keys)))
 	  (else
-	   (let ((m (table-entry *modules* (string->symbol modname))))
+	   (let ((m (table-entry *modules* (string->symbol modname)))
+		 (frag (dynamic *splice-fragment*)))
 	     (or (and m (reify-find keys (module-symbol-table m)))
+		 ;; the module's own name for an import: import M as N
+		 (and frag (not m)
+		      (walk-modules (list frag)
+			(lambda ()
+			  (lisp:some (lambda (key)
+				       (resolve-toplevel-name (qualified-key modname key)))
+				     keys))))
 		 ;; a module not loaded here, or one whose name only GHC's
 		 ;; library has (GHC.Types.Int, GHC.Maybe.Maybe): the
 		 ;; built-in definitions, then what the splice sees
 		 (reify-builtin occ)
 		 (reify-find keys *core-symbols*)
 		 (reify-find keys *prelude-core-symbols*)
-		 (let ((frag (dynamic *splice-fragment*)))
-		   (and frag (reify-find keys (module-symbol-table frag))))))))))
+		 (and frag (reify-find keys (module-symbol-table frag)))))))))
+
+;;; KEY, x or ;C, in the module table of a program that writes MODNAME.x.
+(define (qualified-key modname key)
+  (let ((s (symbol->string key)))
+    (string->symbol
+     (if (has-con-prefix? s)
+	 (string-append ";" modname "." (remove-con-prefix s))
+	 (string-append modname "." s)))))
 
 (define (reify-keys ns occ)
   (let ((v (string->symbol occ))
@@ -508,7 +560,12 @@
 	    (lisp:format lisp:nil "(rec ~A~{ ~A~})" name
 		    (map (lambda (l ty)
 			   (lisp:format lisp:nil "((g v ~S ~S) ~A)" (symbol->string (module-name mod))
-				   (symbol->string l) ty))
+				   (let* ((s (symbol->string l))
+					  ;; (f%T: DuplicateRecordFields')
+					  (i (and (> (string-length s) 0) (label-char? (string-ref s 0))
+						  (lisp:position #\% s))))
+				     (if i (substring s 0 i) s))
+				   ty))
 			 (constr-field-labels c) types)))
 	   ((and (con-ref-infix? (constr-constructor c)) (not (constr-gadt-result c)))
 	    (lisp:format lisp:nil "(infix ~A~{ ~A~})" name types))

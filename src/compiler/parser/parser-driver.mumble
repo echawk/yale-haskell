@@ -73,8 +73,7 @@
   (setf *standalone-derivings* '())
   ;; an installed package's default-language and default-extensions
   ;; (csys/packages.mumble), or the command line's
-  (setf *language-extensions* '())
-  (add-language-extensions (file-language-extensions filename))
+  (start-language-extensions (file-language-extensions filename))
   (setf *promoted-names* '())
   (setf *visible-forall-counts* '())
   (dynamic-let ((*current-file* filename))

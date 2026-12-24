@@ -155,6 +155,16 @@
 		 (error "Bad entity ~s." entity))
 		)))))
 
+(predefine (field-original-name var))  ; in prec/scope.mumble
+
+(define (renamed-field-name n group)
+  (let ((n-d (lisp:find-if
+	      (lambda (n-d)
+		(and (var? (tuple-2-2 n-d))
+		     (eq? (field-original-name (tuple-2-2 n-d)) n)))
+	      (cdr group))))
+    (and n-d (tuple-2-1 n-d))))
+
 ;;; Haskell 1.2 requires an entity specification to name every constructor
 ;;; or method.  Haskell 98 allows a subset, T(C1), and the result is the
 ;;; group restricted to the names listed.
@@ -165,10 +175,12 @@
   (setf names (lisp:remove-if (lambda (n) (memq n *magic-hash-boxes*)) names))
   ;; a pattern synonym bundled with the type (Seq(Empty)): its builder
   (setf names (map (lambda (n)
-		     (if (and (not (assq n (cdr group)))
-			      (assq (pattern-builder-name n) (cdr group)))
-			 (pattern-builder-name n)
-			 n))
+		     (cond ((assq n (cdr group)) n)
+			   ((assq (pattern-builder-name n) (cdr group))
+			    (pattern-builder-name n))
+			   (else
+			    ;; DuplicateRecordFields: f is this type's f%T
+			    (or (renamed-field-name n group) n))))
 		   names))
   (check-duplicates names entity)
   (when (not (haskell98?))
@@ -283,7 +295,10 @@
 	       (bundle-pattern-synonyms
 		entity
 		(let* ((group (gather-algdata-group name def))
-		       (names (entity-datatype-constructors entity))
+		       (names (map (lambda (n)
+				     (if (assq n (cdr group)) n (or (renamed-field-name n group) n)))
+				   (entity-datatype-constructors entity)))
+		       (_ (setf (entity-datatype-constructors entity) names))
 		       (real (lisp:remove-if-not
 			      (lambda (n) (assq n (cdr group))) names)))
 		  (if (memq '|..| names)
@@ -341,7 +356,8 @@
       group
       (let ((extra '()))
 	(dolist (n (entity-datatype-constructors entity))
-	  (when (and (not (eq? n '|..|)) (not (assq n (cdr group))))
+	  (when (and (not (eq? n '|..|)) (not (assq n (cdr group)))
+		     (not (renamed-field-name n group)))
 	    (let* ((b (pattern-builder-name n))
 		   (def (resolve-toplevel-name b)))
 	      (if (var? def)

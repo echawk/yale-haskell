@@ -244,21 +244,33 @@
 	    (advance-char) (advance-char) (emit-token '\)))
 	   ((record-dot-here?)
 	    (lex-record-dot))
-	   ;; OverloadedLabels: #foo is (GHC.OverloadedLabels.fromLabel @"foo")
+	   ((hash-line-here?)
+	    ;; #!, or # n "file" as a C preprocessor leaves it
+	    (skip-to-line-end)
+	    (lex-one-token))
+	   ;; OverloadedLabels: #foo is (GHC.OverloadedLabels.fromLabel @"foo"),
+	   ;; and so are #Foo, #3 and #"any text" (GHC 9.6)
 	   ((and (char=? *char* #\#)
-		 (or (char-lower-case? *peek-char*) (char=? *peek-char* #\_))
-		 (not (and (char? *char-before-token*)
-			   (or (char-alphabetic? *char-before-token*)
-			       (char-numeric? *char-before-token*)
-			       (memv *char-before-token* '(#\_ #\' #\))))))
+		 (or (label-char? *peek-char*) (char=? *peek-char* #\"))
 		 (language-extension? "OverloadedLabels"))
 	    (advance-char)
-	    (let ((name (list->string (scan-var-con))))
+	    (let ((name (if (char=? *char* #\")
+			    (begin (advance-char) (list->string (gather-string-chars)))
+			    (scan-label))))
+	     (if (and (eqv? *start-col* 0) (char=? *char* #\space)
+		      (memv *peek-char* '(#\0 #\1 #\2 #\3 #\4 #\5 #\6 #\7 #\8 #\9))
+		      (string=? name "line"))
+		 (begin (skip-to-line-end) (lex-one-token))
+	     (if (and (eqv? *start-col* 0) (char=? *char* #\space) (string=? name "pragma"))
+		 (begin (skip-to-line-end) (lex-one-token))
+	     (begin
 	      (emit-token '\()
-	      (emit-token 'varid "GHC.OverloadedLabels.fromLabel")
+	      (emit-token 'varid (if (language-extension? "RebindableSyntax")
+				     "fromLabel"
+				     "GHC.OverloadedLabels.fromLabel"))
 	      (emit-token '@)
 	      (emit-token 'string name)
-	      (emit-token '\))))
+	      (emit-token '\)))))))
 	   ;; ImplicitParams: ?x is one token
 	   ((and (char=? *char* #\?)
 		 (or (char-lower-case? *peek-char*) (char=? *peek-char* #\_))
@@ -292,26 +304,7 @@
 	    (lex-varsym))))
     (digit (let ((before *char-before-token*))
 	     (lex-numeric)
-	     ;; MagicHash: 1#, 2.0## are the literals 1, 2.0, and -1# is
-	     ;; one negative literal when the - is a prefix (after a space
-	     ;; or an opening bracket) right before the digits
-	     (when (and (char=? *char* #\#) (language-extension? "MagicHash"))
-	       (do () ((not (char=? *char* #\#))) (advance-char))
-	       ;; ExtendedLiterals: 42#Int8, 0xff#Word: the type's name
-	       ;; is dropped (unboxed types are the boxed ones here)
-	       (when (and (char-upper-case? *char*)
-			  (language-extension? "ExtendedLiterals"))
-		 (do () ((not (or (char-alphabetic? *char*) (char-numeric? *char*))))
-		   (advance-char)))
-	       (let ((num  (car *tokens*))
-		     (prev (and (pair? (cdr *tokens*)) (cadr *tokens*))))
-		 (when (and (eqv? before #\-)
-			    *minus-was-prefix?*
-			    (pair? prev) (eq? (car prev) 'varsym)
-			    (equal? (cadr prev) "-")
-			    (memq (car num) '(integer float)))
-		   (setf (cadr num) (- (cadr num)))
-		   (setf *tokens* (cons num (cddr *tokens*))))))))
+	     (lex-magic-hash-suffix before)))
     (#\' (if (name-quote-here?)
 	     ;; TemplateHaskell: 'f, 'C, '(:) and ''T are names (Name values);
 	     ;; in a type, the parser reads the tick as DataKinds' promotion
@@ -493,6 +486,16 @@
 ;;; a language name (GHC2021, GHC2024, Haskell2010, Haskell98) stands for
 ;;; its extensions and is kept too; NoE turns E off.
 
+;;; The extensions a file starts with, an installed package's or the
+;;; command line's.
+(define *starting-language-extensions* '())
+
+(define (start-language-extensions names)
+  (setf *starting-language-extensions* '())
+  (setf *language-extensions* '())
+  (add-language-extensions names)
+  (setf *starting-language-extensions* *language-extensions*))
+
 (define (add-language-extensions names)
   (dolist (name names)
     (let ((off  (no-extension-name name)))
@@ -503,13 +506,37 @@
 			       :test (function string=?)))
 	    ;; (NoMonoLocalBinds kept: it overrides TypeFamilies' and GADTs'
 	    ;; implied MonoLocalBinds, type-decl.mumble's mono-local-binds-module?)
-	    (when (mem-string off '("MonoLocalBinds" "FieldSelectors" "StarIsType"))
+	    (when (mem-string off '("MonoLocalBinds" "FieldSelectors" "StarIsType" "ImplicitPrelude"
+				    "MonomorphismRestriction"))
 	      (push name (dynamic *language-extensions*))))
 	  (begin
 	    (when (string=? name "MonoLocalBinds")
 	      (setf (dynamic *language-extensions*)
 		    (lisp:remove "NoMonoLocalBinds" (dynamic *language-extensions*)
 				 :test (function string=?))))
+	    (when (string=? name "MonomorphismRestriction")
+	      (setf (dynamic *language-extensions*)
+		    (lisp:remove "NoMonomorphismRestriction" (dynamic *language-extensions*)
+				 :test (function string=?))))
+	    (when (string=? name "ImplicitPrelude")
+	      (setf (dynamic *language-extensions*)
+		    (lisp:remove "NoImplicitPrelude" (dynamic *language-extensions*)
+				 :test (function string=?))))
+	    (when (string=? name "RebindableSyntax")
+	      (add-language-extensions '("NoImplicitPrelude")))
+	    (when (and (not (null? (language-standard-extensions name)))
+		       (pair? *starting-language-extensions*)
+		       (lisp:tailp *starting-language-extensions* (dynamic *language-extensions*)))
+	      ;; the file's language in place of the default one
+	      (let ((old (lisp:mapcan (lambda (n)
+					(let ((es (language-standard-extensions n)))
+					  (if (null? es) '() (cons n (lisp:copy-list es)))))
+				      *starting-language-extensions*)))
+		(setf (dynamic *language-extensions*)
+		      (append (lisp:ldiff (dynamic *language-extensions*)
+					  *starting-language-extensions*)
+			      (lisp:remove-if (lambda (n) (mem-string n old))
+					      *starting-language-extensions*)))))
 	    (add-language-extensions (language-standard-extensions name))
 	    ;; (its old name)
 	    (when (string=? name "DoRec")
@@ -777,6 +804,33 @@
 (define (scan-symbol)
   (scan-list-of (symbol #\:)))
 
+(define (label-char? c)
+  (and (char? c)
+       (or (char-alphabetic? c) (char-numeric? c) (memv c '(#\_ #\')))
+       '#t))
+
+(define (scan-label)
+  (let ((chars '()))
+    (do ()
+	((not (and (not *at-eof?*)
+		   (or (label-char? *char*)
+		       (and (char=? *char* #\.) (label-char? *peek-char*))))))
+      (push *char* chars)
+      (advance-char))
+    (list->string (reverse chars))))
+
+;;; Whether a line begins here with #! or # and a line number.
+(define (hash-line-here?)
+  (and (char=? *char* #\#)
+       (eqv? *start-col* 0)
+       (or (char=? *peek-char* #\!)
+	   (and (char=? *peek-char* #\space) (char? (peek-char-2))
+		(char-numeric? (peek-char-2))))))
+
+(define (skip-to-line-end)
+  (do () ((or *at-eof?* (char=? *char* #\newline)))
+    (advance-char)))
+
 (define (scan-var-con)
   (let ((name (scan-list-of (large small digit #\' #\_))))
     ;; MagicHash (GHC): I#, Int#, x# are names; not the # of a pragma's
@@ -1019,6 +1073,15 @@
 	 (advance-char)
 	 (lex-comment-rest))))
 
+;;; The number of a character or string escape (\o16), whose digits _ does
+;;; not separate, even with NumericUnderscores.
+(define (lex-escape-number radix)
+  (let ((n 0))
+    (do ((d (char->digit *char* radix) (char->digit *char* radix)))
+	((not d) n)
+      (setf n (+ (* n radix) d))
+      (advance-char))))
+
 (define (lex-integer radix)
   (lex-integer-1 radix 0))
 
@@ -1068,7 +1131,13 @@
 		      ((#\x #\X) 16)
 		      ((#\o #\O) 8)
 		      ;; BinaryLiterals (GHC)
-		      ((#\b #\B) (and (haskell98?) 2))
+		      ((#\b #\B) (and (haskell98?)
+				      ;; (not in a file that names the older
+				      ;; language: 0b1 is 0 b1 there)
+				      (or (language-extension? "BinaryLiterals")
+					  (not (or (language-extension? "Haskell2010")
+						   (language-extension? "Haskell98"))))
+				      2))
 		      (else '#f)))))
     (if (and radix
 	     (or (char->digit (peek-char-2) radix)
@@ -1283,6 +1352,28 @@
 
 (define *minus-was-prefix?* '#f)   ; the last - lexed came after a space
 
+(define (lex-magic-hash-suffix before)
+  ;; MagicHash: 1#, 2.0## are the literals 1, 2.0, and -1# is
+  ;; one negative literal when the - is a prefix (after a space
+  ;; or an opening bracket) right before the digits
+  (when (and (char=? *char* #\#) (language-extension? "MagicHash"))
+    (do () ((not (char=? *char* #\#))) (advance-char))
+    ;; ExtendedLiterals: 42#Int8, 0xff#Word: the type's name
+    ;; is dropped (unboxed types are the boxed ones here)
+    (when (and (char-upper-case? *char*)
+			  (language-extension? "ExtendedLiterals"))
+		 (do () ((not (or (char-alphabetic? *char*) (char-numeric? *char*))))
+		   (advance-char)))
+    (let ((num  (car *tokens*))
+		     (prev (and (pair? (cdr *tokens*)) (cadr *tokens*))))
+		 (when (and (eqv? before #\-)
+			    *minus-was-prefix?*
+			    (pair? prev) (eq? (car prev) 'varsym)
+			    (equal? (cadr prev) "-")
+			    (memq (car num) '(integer float)))
+		   (setf (cadr num) (- (cadr num)))
+		   (setf *tokens* (cons num (cddr *tokens*)))))))
+
 (define (negative-literal-here?)
   (and (or (language-extension? "NegativeLiterals")
 	   (language-extension? "LexicalNegation"))
@@ -1290,12 +1381,17 @@
 	   (char-whitespace? *char-before-token*)
 	   (memv *char-before-token* '(#\( #\[ #\, #\;)))))
 
+;;; (-0 and -0.0 are negate 0 and negate 0.0, as GHC has them: negative
+;;; zeros)
 (define (lex-negative-literal)
   (advance-char)
+  (emit-token 'tight-minus)
   (lex-numeric)
+  (lex-magic-hash-suffix '#f)
   (let ((tok  (car *tokens*)))
-    (when (memq (car tok) '(integer float))
-      (setf (cadr tok) (- (cadr tok))))))
+    (when (not (eqv? (cadr tok) 0))
+      (setf (cadr tok) (- (cadr tok)))
+      (setf *tokens* (cons tok (cddr *tokens*))))))
 
 ;;; HexFloatLiterals (GHC): 0x1.8p1, 0xFp-2; the value is exact, a
 ;;; float token n/d * 10^0.
@@ -1316,7 +1412,11 @@
       (do () ((not (char->digit *char* 16)))
 	(setf num (+ (* num 16) (char->digit *char* 16)))
 	(setf den (* den 16))
-	(advance-char)))
+	(advance-char)
+	(skip-digit-separator 16)
+	;; 0x0.F_p4
+	(when (and (char=? *char* #\_) (memv *peek-char* '(#\p #\P)))
+	  (advance-char))))
     (when (memv *char* '(#\p #\P))
       (advance-char)
       (let ((sign 1))
@@ -1328,8 +1428,16 @@
 	      (setf den (* den (expt 2 e)))))))
     (emit-token 'float num den 0)))
 
+;;; 1_e+23
+(define (skip-exponent-separator)
+  (when (and (char=? *char* #\_) (language-extension? "NumericUnderscores")
+	     (or (memv *peek-char* '(#\e #\E))
+		 (and (char=? *peek-char* #\_) (memv (peek-char-2) '(#\e #\E)))))
+    (do () ((not (char=? *char* #\_))) (advance-char))))
+
 (define (lex-decimal)
   (let ((int-part (lex-integer 10)))
+    (skip-exponent-separator)
     (cond ((and (char=? *char* #\.)
 		(char->digit *peek-char* 10))
 	   (lex-float int-part))
@@ -1351,6 +1459,7 @@
 (define (lex-float int-part)
   (advance-char)
   (multiple-value-bind (numerator denominator) (lex-fraction int-part 1)
+    (skip-exponent-separator)
     (lex-float-tail numerator denominator)))
 
 (define (lex-float-tail numerator denominator)
@@ -1448,8 +1557,8 @@
 		     (char=? (peek-char-2) #\"))))
       (cond ((char=? *char* #\\)
 	     (let ((ch (lex-escaped-char '#t)))
-	       (when (not (eq? ch 'null))
-		 (push (cons 'escaped ch) line))))
+	       ;; (\& and a string gap too end the line's indentation)
+	       (push (cons 'escaped ch) line)))
 	    ((char=? *char* #\newline)
 	     (advance-char)
 	     (push (reverse line) lines)
@@ -1464,7 +1573,10 @@
     (emit-token 'string (multiline-string-text (reverse lines)))))
 
 (define (multiline-string-text lines)
-  (let* ((blank? (lambda (l) (every (lambda (c) (and (char? c) (char-whitespace? c))) l)))
+ (if (and (pair? lines) (null? (cdr lines)))
+     (list->string (multiline-chars (car lines)))
+  (let* ((lines (cons (car lines) (map (function expand-leading-tabs) (cdr lines))))
+	 (blank? (lambda (l) (every (lambda (c) (and (char? c) (char-whitespace? c))) l)))
 	 (indent (lambda (l) (do ((n 0 (1+ n)) (l l (cdr l)))
 				 ((or (null? l) (not (char? (car l)))
 				      (not (char=? (car l) #\space)))
@@ -1490,10 +1602,25 @@
 		    lines))
 	 (chars '()))
     (do ((ls lines (cdr ls))) ((null? ls))
-      (dolist (c (car ls))
-	(push (if (char? c) c (cdr c)) chars))
+      (dolist (c (multiline-chars (car ls)))
+	(push c chars))
       (when (pair? (cdr ls)) (push #\newline chars)))
-    (list->string (reverse chars))))
+    (list->string (reverse chars)))))
+
+(define (multiline-chars line)
+  (lisp:remove 'null (map (lambda (c) (if (char? c) c (cdr c))) line)))
+
+;;; A line's leading tabs as spaces, to stops of 8.
+(define (expand-leading-tabs line)
+  (let ((n 0) (l line) (tab? '#f))
+    (do () ((not (and (pair? l) (char? (car l)) (memv (car l) '(#\space #\tab)))))
+      (if (char=? (car l) #\tab)
+	  (begin (setf tab? '#t) (setf n (* 8 (1+ (quotient n 8)))))
+	  (incf n))
+      (setf l (cdr l)))
+    (if tab?
+	(append (string->list (make-string n #\space)) l)
+	line)))
 
 (define (gather-string-chars)
   (char-case *char*
@@ -1587,18 +1714,18 @@
     (large
      (convert-stupid-control-character-names))
     (digit
-     (convert-num-to-char (lex-integer 10)))
+     (convert-num-to-char (lex-escape-number 10)))
     (#\o
      (advance-char)
      (cond ((char->digit *char* 8)
-	    (convert-num-to-char (lex-integer 8)))
+	    (convert-num-to-char (lex-escape-number 8)))
 	   (else
 	    (signal-missing-octal-digits)
 	    '#\?)))
     (#\x
      (advance-char)
      (cond ((char->digit *char* 16)
-	    (convert-num-to-char (lex-integer 16)))
+	    (convert-num-to-char (lex-escape-number 16)))
 	   (else
 	    (signal-missing-hex-digits)
 	    `#\?)))

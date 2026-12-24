@@ -61,8 +61,13 @@ from 3.3-3.6 below:
   applications and sections as written; a splice in a method or a local
   function sees the local variables by name; reify gives method contexts,
   and infix, existential and GADT constructors; a name shows with the module
-  GHC 9.4 gives it (GHC.Types.Int).  Not yet: quotes of pattern synonyms,
-  foreign imports and data families;
+  that defines it in GHC 9.14 (GHC.Internal.Types.Int).  Quotes also take data families and
+  their instances, foreign imports, implicit parameters and promoted
+  constructors, lists and literals; a declaration splice may be written
+  without $( ); reifyFixity, lookupValueName and lookupTypeName know the
+  module's own names; unresolved operators (uInfixE, uInfixP, uInfixT) take
+  their fixities where they are spliced.  Not yet: quotes of pattern
+  synonyms;
 - addTopDecls adds declarations to the module (their newName names
   printed with their uniques, so two splices' do not clash), and
   addModFinalizer's actions run once the splice has.

@@ -736,8 +736,7 @@
 			    ;; as the parser starts (parser-driver.mumble): an
 			    ;; installed package's extensions, so their implicit
 			    ;; imports are seen (MagicHash's GHC.Exts)
-			    (setf *language-extensions* '())
-			    (add-language-extensions (file-language-extensions file))
+			    (start-language-extensions (file-language-extensions file))
 			    (let ((tokens (lex-file-quietly file ext)))
 			      ;; the imports some extensions add (parser/
 			      ;; module-parser.mumble's wrapup-module)

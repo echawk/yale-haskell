@@ -113,10 +113,24 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   contexts, fixities and deriving clauses; expression quotes of record
   construction, update and type applications; splices that name local
   variables; `reify` of method contexts and of infix, existential and GADT
-  constructors.  **Changed text:** `show ''Int` is `GHC.Types.Int`, as in
-  GHC 9.4, and likewise for the other names of base.
+  constructors.  **Changed text:** `show ''Bool` is `GHC.Internal.Types.Bool`,
+  the module that defines it in GHC 9.14, and likewise for base's other
+  names.
 - **Typeable:** a dictionary taken from a superclass knows its type's
   arguments (`typeOf [1::Int]` through `Data` gave `[]`, not `[Int]`).
+- **Prelude and rebinding:** NoImplicitPrelude; RebindableSyntax for literals
+  in patterns, n+k, negation, labels, lists and strings as well; `rec` and
+  `mdo` in a QualifiedDo block; NoMonomorphismRestriction.  A program may
+  use the names of the compiler's own Prelude that base's does not export
+  (`Complex`, `:+`, `rangeSize`, a type `Ix`).
+- **More records and classes:** fields that several types have in import and
+  export lists; selectors of GADT fields; nested updates `e {f.g = v}`;
+  labels `#Foo`, `#3`, `#"a b"`; GADT syntax in `data instance`; classes
+  named by an operator (`class a :=> b`); a class variable that only an
+  instance's context or head mentions.
+- **Template Haskell, more quotes:** data families, foreign imports, implicit
+  parameters, promoted constructors and literals; splices written without
+  `$( )`; unresolved operators; `reifyFixity`; `recover`.
 - **Syntax:** `proc` commands: `case`, `\x ->`, `rec`, `(| e c |)`; list
   patterns and ranges with OverloadedLists; RebindableSyntax's `do` and
   numeric literals; ExtendedDefaultRules; `1__000`.

@@ -244,7 +244,8 @@
 	       (gadt-coerce-rhs-list (alt-rhs-list object)))
 	     (dynamic-let ((*gadt-soft-vars*
 			    (if (dynamic *gadt-match*)
-				(append (gadt-pattern-vars (list (alt-pat object)))
+				(append (gadt-pattern-vars
+					 (cons (alt-pat object) (enclosing-argument-patterns)))
 					(dynamic *gadt-soft-vars*))
 				(dynamic *gadt-soft-vars*)))
 			   (*gadt-soft-uses* (dynamic *gadt-soft-uses*))
