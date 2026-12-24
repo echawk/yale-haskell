@@ -67,8 +67,49 @@
 			      (body type)))))))
 (define *splice-fragment* '#f)   ; the fragment running a splice (reify.mumble)
 
+;;; The names bound locally in the declaration a splice is in: SPLICE ->
+;;; list of symbols.  All of that declaration's, whether they scope over
+;;; the splice or not: a name of the splice's code is resolved where it
+;;; goes, so one bound elsewhere only is still the global one.
+
+(define *splice-local-names* (make-table))
+
+(define (note-splice-locals mod)
+  (when (not (null? (module-splices mod)))
+    (setf *splice-local-names* (make-table))
+    (dolist (d (module-decls mod))
+      (when (valdef? d)
+	(note-splice-locals/ast (valdef-definitions d))))
+    (dolist (i (module-instances mod))
+      (dolist (d (instance-decl-decls i))
+	(note-splice-locals/ast d)))
+    (dolist (c (module-classes mod))
+      (dolist (d (class-decl-decls c))
+	(note-splice-locals/ast d)))))
+
+(define (note-splice-locals/ast x)
+  (let ((names '())
+	(splices '()))
+    (lisp:labels
+      ((walk (x)
+	 (cond ((pair? x)
+		(do ((l x (cdr l))) ((not (pair? l)))
+		  (walk (car l))))
+	       ((not (struct? x)) '#f)
+	       ((or (is-type? 'def x) (is-type? 'source-pointer x)) '#f)
+	       (else
+		(cond ((var-pat? x) (push (var-ref-name (var-pat-var x)) names))
+		      ((is-type? 'as-pat x) (push (var-ref-name (as-pat-var x)) names))
+		      ((is-type? 'splice x) (push x splices)))
+		(dolist (sd (td-slots (struct-type-descriptor x)))
+		  (walk (funcall (lisp:symbol-function (sd-getter sd)) x)))))))
+      (walk x))
+    (dolist (s splices)
+      (setf (table-entry *splice-local-names* s) names))))
+
 (define (expand-splices mods)
   (dolist (m mods)
+    (note-splice-locals m)
     (dolist (s (module-splices m))
       (setf (splice-expansion s)
 	    (parse-splice-text (run-splice s m (splice-kind s)) m (source-file-of s)
@@ -93,6 +134,7 @@
 				  (dynamic *printers*)
 				  '()))
 		  (*splice-parent* mod)
+		  (*splice-locals* (or (table-entry *splice-local-names* s) '()))
 		  (*splice-fragment* frag)
 		  (*current-splice* s))
       (eval (modules->lisp-code (list frag)))

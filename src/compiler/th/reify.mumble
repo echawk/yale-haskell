@@ -282,24 +282,90 @@
 		(let ((name (symbol->string (tycon-name ty))))
 		  (cond ((string=? name "Arrow") "(arrow)")
 			((string=? name "List") "(list)")
+			((reify-own-type? (tycon-name ty))
+			 (lisp:format lisp:nil "(con ~A)"
+				 (same-module-name (dynamic *splice-parent*) "tc"
+						   (remove-con-prefix/maybe name))))
 			(else (lisp:format lisp:nil "(con (s ~S))"
-				      (if (has-con-prefix? name)
-					  (remove-con-prefix name)
-					  name)))))
+				      (remove-con-prefix/maybe name)))))
 		(reify-tycon def))
 	    (map (function reify-ast-type) (tycon-args ty)))))
-	((forall-type? ty) (reify-ast-type (forall-type-type ty)))
+	((forall-type? ty)
+	 (reify-ast-forall (forall-type-tyvars ty) (forall-type-context ty)
+			   (forall-type-mcontext ty) (reify-ast-type (forall-type-type ty))))
 	(else "(var \"t\")")))
+
+;;; TYPE (described) under a forall and a context, if it has either.
+(define (reify-ast-forall tyvars context mcontext type)
+  (if (and (null? tyvars) (null? context) (null? mcontext))
+      type
+      (lisp:format lisp:nil "(forall (~{~S~^ ~}) (~{~A~^ ~}~{ ~A~}) ~A)"
+	      (map (function symbol->string) tyvars)
+	      (map (function reify-ast-context) context)
+	      (map (lambda (c)
+		     (if (eq? (class-ref-name (mp-context-class c)) '|%TypeEq|)
+			 (reify-apply "(equality)" (map (function reify-ast-type) (mp-context-types c)))
+			 (reify-apply (lisp:format lisp:nil "(con ~A)"
+					      (reify-class-name (class-ref-name (mp-context-class c))))
+				      (map (function reify-ast-type) (mp-context-types c)))))
+		   mcontext)
+	      type)))
+
+(define (reify-ast-context c)
+  (let ((v (context-tyvar c)))
+    (lisp:format lisp:nil "(app (con ~A) ~A)"
+	    (reify-class-name (class-ref-name (context-class c)))
+	    (if (symbol? v) (lisp:format lisp:nil "(var ~S)" (symbol->string v)) (reify-ast-type v)))))
+
+;;; A class's name, as parsed: the module's own, one it imports, or as
+;;; written.
+(define (reify-class-name name)
+  (let ((frag (dynamic *splice-fragment*)))
+    (if (reify-own-type? name)
+	(same-module-name (dynamic *splice-parent*) "tc"
+			  (remove-con-prefix/maybe (symbol->string name)))
+	(let ((def (and frag (walk-modules (list frag)
+			       (lambda () (resolve-toplevel-name name))))))
+	  (if (and def (class? def))
+	      (reify-name def "tc")
+	      (lisp:format lisp:nil "(s ~S)" (remove-con-prefix/maybe (symbol->string name))))))))
+
+;;; A signature's type.  A signature with no forall of its own binds its
+;;; variables: those not in BOUND (a method's class's) are quantified, as
+;;; GHC gives them.
+(define (reify-ast-signature sig bound)
+  (let* ((type (signature-type sig))
+	 (tyvars (if (null? (signature-foralls sig))
+		     (lisp:remove-if (lambda (v) (memq v bound))
+				     (lisp:remove-duplicates (ast-tyvar-names type) :from-end '#t))
+		     (signature-foralls sig))))
+    (reify-ast-forall tyvars (signature-context sig) (signature-mcontext sig)
+		      (reify-ast-type type))))
 
 ;;; An unresolved type constructor of the splicing module's declarations,
 ;;; through the module's imports when it can be (pandoc-types' Meta's
 ;;; M.Map Text MetaValue, which aeson's deriveJSON then reifies as
-;;; Data.Map's Map), else unresolved: a type of the module itself.
+;;; Data.Map's Map; Int, which must equal ''Int), else unresolved: a type
+;;; of the module itself.
+;;; Is NAME (as parsed, unqualified) a type or class of the module whose
+;;; splice runs?
+(define (reify-own-type? name)
+  (let ((mod (dynamic *splice-parent*))
+	(own? (lambda (n)
+		(string=? (remove-con-prefix/maybe (symbol->string n))
+			  (remove-con-prefix/maybe (symbol->string name))))))
+    (and mod
+	 (or (lisp:some (lambda (dd) (funcall own? (tycon-name (data-decl-simple dd))))
+			(module-algdatas mod))
+	     (lisp:some (lambda (sd) (funcall own? (tycon-name (synonym-decl-simple sd))))
+			(module-synonyms mod))
+	     (lisp:some (lambda (cd) (funcall own? (class-ref-name (class-decl-class cd))))
+			(module-classes mod))))))
+
 (define (reify-resolve-tycon ty)
   (let ((def (tycon-def ty)))
     (if (and (or (eq? def *undefined-def*) (not def))
-	     ;; (a qualified name: an unqualified one stays as written)
-	     (lisp:find #\. (symbol->string (tycon-name ty))))
+	     (not (reify-own-type? (tycon-name ty))))
 	(let* ((frag (dynamic *splice-fragment*))
 	       (r (and frag
 		       (walk-modules (list frag)
@@ -353,7 +419,7 @@
 									(signdecl-vars x)))))
 						  (module-decls mod))))
 					 (if sd
-					     (reify-ast-type (signature-type (signdecl-signature sd)))
+					     (reify-ast-signature (signdecl-signature sd) '())
 					     "(var \"t\")")))))
 			(module-decls mod)))
 	(and (not (string=? ns "v")) (not (string=? ns "tc"))
@@ -379,16 +445,18 @@
 		     (list (class-decl-class-var cd))
 		     (class-decl-class-vars cd)))
 	    (map (lambda (c)
-		   (lisp:format lisp:nil "(s ~S)"
-			   (remove-con-prefix/maybe
-			    (symbol->string (class-ref-name (context-class c))))))
+		   (reify-class-name (class-ref-name (context-class c))))
 		 (class-decl-super-classes cd))
 	    (lisp:mapcan (lambda (d)
 			   (if (signdecl? d)
 			       (map (lambda (v)
 				      (lisp:format lisp:nil "(~A ~A)"
 					      (same-module-name mod "v" (symbol->string (var-ref-name v)))
-					      (reify-ast-type (signature-type (signdecl-signature d)))))
+					      (reify-ast-signature
+						(signdecl-signature d)
+						(if (null? (class-decl-class-vars cd))
+						    (list (class-decl-class-var cd))
+						    (class-decl-class-vars cd)))))
 				    (signdecl-vars d))
 			       '()))
 			 (class-decl-decls cd))
@@ -430,18 +498,37 @@
 				     (lisp:some (lambda (a) (eq? (annotation-value-name a) '|STRICT|))
 						(tuple-2-2 tt))))
 		     (constr-types c))))
-    (if (null? (constr-field-labels c))
-	(lisp:format lisp:nil "(normal ~A~{ ~A~})" name types)
-	(lisp:format lisp:nil "(rec ~A~{ ~A~})" name
-		(map (lambda (l ty)
-		       (lisp:format lisp:nil "((g v ~S ~S) ~A)" (symbol->string (module-name mod))
-			       (symbol->string l) ty))
-		     (constr-field-labels c) types)))))
+    (reify-constr-forall
+     c
+     (cond ((not (null? (constr-field-labels c)))
+	    (lisp:format lisp:nil "(rec ~A~{ ~A~})" name
+		    (map (lambda (l ty)
+			   (lisp:format lisp:nil "((g v ~S ~S) ~A)" (symbol->string (module-name mod))
+				   (symbol->string l) ty))
+			 (constr-field-labels c) types)))
+	   ((and (con-ref-infix? (constr-constructor c)) (not (constr-gadt-result c)))
+	    (lisp:format lisp:nil "(infix ~A~{ ~A~})" name types))
+	   (else
+	    (lisp:format lisp:nil "(normal ~A~{ ~A~})" name types))))))
+
+;;; An existential constructor's forall and context, a GADT one's result.
+(define (reify-constr-forall c con)
+  (let ((con (if (constr-gadt-result c)
+		 (lisp:format lisp:nil "(gadt ~A ~A)" con (reify-ast-type (constr-gadt-result c)))
+		 con)))
+    (if (and (null? (constr-exist-tyvars c)) (null? (constr-exist-context c)))
+	con
+	(lisp:format lisp:nil "(forallc (~{~S~^ ~}) (~{~A~^ ~}) ~A)"
+		(map (function symbol->string) (constr-exist-tyvars c))
+		(map (function reify-ast-context) (constr-exist-context c))
+		con))))
 
 ;;; A constructor's type from its declaration: its fields -> T a ...
 (define (reify-constr-type dd c)
   (let* ((simple (data-decl-simple dd))
-	 (result (reify-apply (lisp:format lisp:nil "(con (s ~S))" (simple-occ simple))
+	 (result (reify-apply (lisp:format lisp:nil "(con ~A)"
+					   (same-module-name (dynamic *splice-parent*) "tc"
+							     (simple-occ simple)))
 			      (map (lambda (v) (lisp:format lisp:nil "(var ~S)" (symbol->string v)))
 				   (simple-tyvar-list simple))))
 	 (type result))

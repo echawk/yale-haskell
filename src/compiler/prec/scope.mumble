@@ -137,6 +137,8 @@
 
 (define (lookup-name-1 name env whole-env)
   (if (null? env)
+      (if (and (dynamic *scoping-quote?*) (memq name (dynamic *splice-locals*)))
+	  (splice-local-def name)
       (begin
 	(let ((clash  (name-clash name)))
 	  (when clash
@@ -144,7 +146,7 @@
 	(setf *unresolved-name-env* whole-env)
 	(let ((def (lookup-toplevel-name name)))
 	  (setf *unresolved-name-env* '())
-	  def))
+	  def)))
       (let ((info  (assq name (car env))))
 	(if info
 	    (cdr info)
@@ -192,6 +194,16 @@
 
 (define *splice-parent* '#f)
 
+;;; The variables bound locally around the splice being run, f x = $(g [| x |])
+;;; (th/splices.mumble's note-splice-locals): a quote in it may name them.
+;;; Such a name is mkName's, which the scope phase resolves where the
+;;; splice's code goes.
+
+(define *splice-locals* '())
+
+(define (splice-local-def name)
+  (make var (name name) (module '|%quoted|) (unit '|%quoted|)))
+
 (define (defined-in-module? name mod)
   (or (lisp:some (lambda (d)
 		   (and (valdef? d)
@@ -200,9 +212,18 @@
 		 (module-decls mod))
       (lisp:some (lambda (dd)
 		   (lisp:some (lambda (c)
-				(eq? (con-ref-name (constr-constructor c)) name))
+				(or (eq? (con-ref-name (constr-constructor c)) name)
+				    (memq name (constr-field-labels c))))
 			      (data-decl-constrs dd)))
-		 (module-algdatas mod))))
+		 (module-algdatas mod))
+      ;; a class's method
+      (lisp:some (lambda (cd)
+		   (lisp:some (lambda (d)
+				(and (signdecl? d)
+				     (lisp:some (lambda (v) (eq? (var-ref-name v) name))
+						(signdecl-vars d))))
+			      (class-decl-decls cd)))
+		 (module-classes mod))))
 
 ;;; Does MOD define NAME, a type or class (KIND #\t), a constructor (#\d)
 ;;; or a variable?
@@ -226,8 +247,25 @@
 
 (define (splice-parent-def name mod)
   (if (has-con-prefix? (symbol->string name))
-      (make con (name name) (module (module-name mod)) (unit (module-name mod)))
+      (stand-in-con name (module-name mod)
+		    (lisp:some (lambda (dd)
+				 (lisp:find-if (lambda (c)
+						 (eq? (con-ref-name (constr-constructor c)) name))
+					       (data-decl-constrs dd)))
+			       (module-algdatas mod)))
       (make var (name name) (module (module-name mod)) (unit (module-name mod)))))
+
+;;; A constructor known by its declaration only (or #f): a quote's.
+(define (stand-in-con name modu constr)
+  (let ((con (make con (name name) (module modu) (unit modu))))
+    (when constr
+      (setf (con-arity con) (length (constr-types constr)))
+      (setf (con-field-labels con)
+	    (map (lambda (l)
+		   (make var (name l) (module modu) (unit modu)
+			 (field-alg (make algdata (name name) (module modu) (unit modu)))))
+		 (constr-field-labels constr))))
+    con))
 
 (define (signal-stage-restriction name)
   (phase-error 'stage-restriction
@@ -446,8 +484,11 @@
 
 (define-walker-method scope signdecl (object env)
   (let ((signature  (signdecl-signature object)))
-    (resolve-signature signature)
-    (let ((gtype (signature->gtype signature)))
+    ;; (a quote's signature is quoted as written: it may name types the
+    ;; quote itself, or the module whose splice runs, defines)
+    (when (not (dynamic *scoping-quote?*))
+      (resolve-signature signature))
+    (let ((gtype (if (dynamic *scoping-quote?*) '#f (signature->gtype signature))))
       (dolist (v (signdecl-vars object))
 	(when (eq? (var-ref-var v) *undefined-def*)
 	      (setf (var-ref-var v)
@@ -489,7 +530,8 @@
 (define-walker-method scope type-app (object env)
   ;; the type may be a partial application (@MV.MVector, of kind
   ;; * -> * -> *), as a class argument may
-  (resolve-type-1 (type-app-type object) '() '#t)
+  (when (not (dynamic *scoping-quote?*))
+    (resolve-type-1 (type-app-type object) '() '#t))
   (setf (type-app-exp object) (scope-ast-1 (type-app-exp object) env))
   object)
 
@@ -499,7 +541,8 @@
   object)
 
 (define-walker-method scope exp-sign (object env)
-  (resolve-signature (exp-sign-signature object))
+  (when (not (dynamic *scoping-quote?*))
+    (resolve-signature (exp-sign-signature object)))
   (setf (exp-sign-exp object) (scope-ast-1 (exp-sign-exp object) env))
   object)
 
@@ -1113,15 +1156,52 @@
 ;;;   C {f = p, ...}   = C _ ... p ... _   (a pattern)
 ;;; Field names are top-level names; local variables do not hide them.
 
+;;; In a quote they stay as written, with their fields' values scoped
+;;; (th/quote.mumble).
+
 (define-walker-method scope record-con (object env)
-  (scope-ast-1 (desugar-record-con object env) env))
+  (if (dynamic *scoping-quote?*)
+      (let ((con (lookup-constructor-name (con-ref-name (record-con-con object)))))
+	(setf (con-ref-con (record-con-con object)) con)
+	(when (record-wildcard? (record-con-fields object))
+	  (setf (record-con-fields object)
+		(quoted-wildcard-fields (record-con-fields object) con env)))
+	(setf (record-con-fields object) (scope-quoted-fields (record-con-fields object) env))
+	object)
+      (scope-ast-1 (desugar-record-con object env) env)))
+
+(define (scope-quoted-fields fields env)
+  (map (lambda (b) (tuple (tuple-2-1 b) (scope-ast-1 (tuple-2-2 b) env))) fields))
+
+;;; C {f = e, ..} in a quote: the other fields that local variables name.
+(define (quoted-wildcard-fields fields con env)
+  (let ((fields (lisp:remove '|..| fields :key (function tuple-2-1))))
+    (append
+     fields
+     (if (con? con)
+	 (lisp:mapcan
+	  (lambda (label)
+	    (let ((name (and label (field-original-name label))))
+	      (if (and name
+		       (lisp:some (lambda (frame) (assq name frame)) env)
+		       (not (lisp:some (lambda (b) (eq? (var-ref-name (tuple-2-1 b)) name))
+				       fields)))
+		  (list (tuple (**var name) (**var name)))
+		  '())))
+	  (con-field-labels con))
+	 '()))))
 
 (define-walker-method scope record-update (object env)
+ (if (dynamic *scoping-quote?*)
+  (begin
+    (setf (record-update-exp object) (scope-ast-1 (record-update-exp object) env))
+    (setf (record-update-fields object) (scope-quoted-fields (record-update-fields object) env))
+    object)
   (let ((decls (shared-update-binds object)))
     (scope-ast-1 (if (null? decls)
 		     (desugar-record-update object)
 		     (**let decls (desugar-record-update object)))
-		 env)))
+		 env))))
 
 (define (desugar-record-con object env)
   (let ((fields (record-synonym-fields (con-ref-name (record-con-con object)))))
@@ -1532,12 +1612,15 @@
 	 (text  (substring string 9 (string-length string)))
 	 (name  (string->symbol text))
 	 (parent (and (dynamic *splice-parent*)
+		      (not (memq name (dynamic *splice-locals*)))
 		      (not (lisp:some (lambda (frame) (assq name frame)) env))
 		      (parent-defines? kind name (dynamic *splice-parent*))))
 	 (def   (cond (parent 'parent)
 		      ((char=? kind #\t) (name-quote-type text))
 		      ((char=? kind #\d) (name-quote-con text))
-		      (else (lookup-name name env)))))
+		      (else
+		       (dynamic-let ((*scoping-quote?* '#t))
+			 (lookup-name name env))))))
     (cond ((eq? def 'parent)
 	   ;; in a splice, a name the module running it defines (th/splices)
 	   (**app (**var/def (th-def (cond ((char=? kind #\t) '|mkNameG_tc|)
@@ -1552,7 +1635,8 @@
 		  (**string "main") (**string "GHC.Internal.Types") (**string "~")))
 	  ((eq? def *undefined-def*) (**string text))   ; reported already
 	  ((and (char=? kind #\v)
-		(lisp:some (lambda (frame) (assq name frame)) env))
+		(or (eq? (def-module def) '|%quoted|)
+		    (lisp:some (lambda (frame) (assq name frame)) env)))
 	   ;; a local variable (GHC: a level error)
 	   (**app (**var/def (th-def '|mkName|)) (**string text)))
 	  (else

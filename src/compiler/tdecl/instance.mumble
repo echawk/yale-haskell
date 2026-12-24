@@ -701,7 +701,13 @@
 						  ;; as the type checker finds it among
 						  ;; S's instances for the constructor
 						  (and (not (null? (instance-head-args inst)))
-						       (several-instances? algdata c)))
+						       (several-instances? algdata c))
+						  ;; Typeable (T a) wants Typeable a, from
+						  ;; the instance's context (instance
+						  ;; Exception e => Exception (Wrap e))
+						  (and (typeable-class? c)
+						       (or (not (null? (instance-tyvars inst)))
+							   (not (null? (instance-head-args inst))))))
 					      (catch-all-super-dict c))
 					     (else
 					      (get-class-dict algdata c))))

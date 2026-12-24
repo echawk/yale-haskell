@@ -3413,7 +3413,24 @@ sexpCon (SList (SAtom "rec" : n : fs)) =
   do { n' <- sexpName n; fs' <- mapM field fs; return (RecC n' fs') }
   where field (SList [f, t]) = do { f' <- sexpName f; (b, t') <- sexpField t; return (f', b, t') }
         field _ = Nothing
+sexpCon (SList [SAtom "infix", n, a, b]) =
+  do { n' <- sexpName n; a' <- sexpField a; b' <- sexpField b; return (InfixC a' n' b') }
+sexpCon (SList [SAtom "forallc", SList tvs, SList ps, c]) =
+  do { vs <- mapM sexpSTv tvs; ps' <- mapM sexpType ps; c' <- sexpCon c
+     ; return (ForallC vs ps' c') }
+sexpCon (SList [SAtom "gadt", c, t]) =
+  do { c' <- sexpCon c; t' <- sexpType t
+     ; case c' of
+         NormalC n fs -> return (GadtC [n] fs t')
+         RecC n fs    -> return (RecGadtC [n] fs t')
+         ForallC vs ps (NormalC n fs) -> return (ForallC vs ps (GadtC [n] fs t'))
+         ForallC vs ps (RecC n fs)    -> return (ForallC vs ps (RecGadtC [n] fs t'))
+         _            -> Nothing }
 sexpCon _ = Nothing
+
+sexpSTv :: SExp -> Maybe (TyVarBndr Specificity)
+sexpSTv (SStr v) = Just (PlainTV (mkName v) SpecifiedSpec)
+sexpSTv _ = Nothing
 
 -- a field's type, (strict t) when it has a bang
 sexpField :: SExp -> Maybe (Bang, Type)
@@ -3440,11 +3457,10 @@ sexpType (SList [SAtom "con", n]) = fmap ConT (sexpName n)
 sexpType (SList [SAtom "var", SStr v]) = Just (VarT (mkName v))
 sexpType (SList [SAtom "app", a, b]) = do { a' <- sexpType a; b' <- sexpType b; return (AppT a' b') }
 sexpType (SList [SAtom "arrow"]) = Just ArrowT
+sexpType (SList [SAtom "equality"]) = Just EqualityT
 sexpType (SList [SAtom "list"]) = Just ListT
 sexpType (SList [SAtom "tuple", SAtom k]) = Just (TupleT (read k))
 sexpType (SList [SAtom "forall", SList tvs, SList ps, t]) =
-  do { vs <- mapM tv tvs; ps' <- mapM sexpType ps; t' <- sexpType t
+  do { vs <- mapM sexpSTv tvs; ps' <- mapM sexpType ps; t' <- sexpType t
      ; return (ForallT vs ps' t') }
-  where tv (SStr v) = Just (PlainTV (mkName v) SpecifiedSpec)
-        tv _ = Nothing
 sexpType _ = Nothing

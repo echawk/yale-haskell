@@ -424,7 +424,8 @@
 
 (define (naked-splice-ahead?)
   (let ((col *current-col*)
-	(depth 0)
+	;; (the first token is not in the stream: (+.) a b = ..)
+	(depth (if (memq *token* '(\( \[)) 1 0))
 	(result '#t))
     (do ((ts *token-stream* (cdr ts)))
 	((null? ts) result)

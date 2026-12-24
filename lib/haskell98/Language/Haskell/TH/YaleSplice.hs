@@ -28,16 +28,16 @@ yaleTypedSplice :: Quote m => Code m a -> m Exp
 yaleTypedSplice = unTypeCode
 
 spliceExpText :: Q Exp -> String
-spliceExpText q = unsafePerformIO (fmap (pprint . everywhere builtinName) (unQ q >>= finalized))
+spliceExpText q = unsafePerformIO (fmap (pprint . yaleNames) (unQ q >>= finalized))
 
 splicePatText :: Q Pat -> String
-splicePatText q = unsafePerformIO (fmap (pprint . everywhere builtinName) (unQ q >>= finalized))
+splicePatText q = unsafePerformIO (fmap (pprint . yaleNames) (unQ q >>= finalized))
 
 spliceTypeText :: Q Type -> String
-spliceTypeText q = unsafePerformIO (fmap (pprint . everywhere builtinName) (unQ q >>= finalized))
+spliceTypeText q = unsafePerformIO (fmap (pprint . yaleNames) (unQ q >>= finalized))
 
 spliceDecsText :: Q [Dec] -> String
-spliceDecsText q = unsafePerformIO (fmap (pprint . everywhere builtinName) (unQ q >>= finalized))
+spliceDecsText q = unsafePerformIO (fmap (pprint . yaleNames) (unQ q >>= finalized))
 
 -- the finalizers addModFinalizer left, run once the splice has (and any
 -- they leave in turn)
@@ -52,7 +52,10 @@ finalized x = do
 spliceTopDeclsText :: String -> String
 spliceTopDeclsText text = unsafePerformIO $ do
   ds <- atomicModifyIORef' yaleTopDecls (\ds -> (length text `seq` [], ds))
-  return (if null ds then "" else pprint (everywhere builtinName ds))
+  return (if null ds then "" else pprint (yaleNames ds))
+
+yaleNames :: Data a => a -> a
+yaleNames = everywhere (splitClauses . builtinName)
 
 everywhere :: (forall a. Data a => a -> a) -> (forall a. Data a => a -> a)
 everywhere f x = f (gmapT (everywhere f) x)
@@ -63,6 +66,16 @@ builtinName x = case cast x of
                Just y  -> y
                Nothing -> x
   Nothing -> x
+
+-- a function's clauses as declarations of their own: pprint prints those of
+-- a let one below the other, which in braces need a semicolon between
+splitClauses :: forall a. Data a => a -> a
+splitClauses x = case cast x of
+  Just (FunD f cs@(_ : _ : _) : ds) ->
+    case cast ([ FunD f [c] | c <- cs ] ++ ds) of
+      Just y  -> y
+      Nothing -> x
+  _ -> x
 
 unqualifyBuiltin :: Name -> Name
 unqualifyBuiltin n@(Name occ (NameG _ _ m))

@@ -103,7 +103,7 @@
     (if (or (eq? def *undefined-def*) (dynamic *quote-mkname?*)
 	    (memq def (dynamic *quote-mkname-defs*)))
 	;; a pattern quote's: mkName's, by name
-	(thf '|mkName| (**string (identifier-text (var-ref-name vr))))
+	(thf '|mkName| (**string (binder-text (var-ref-name vr))))
 	(let ((v (quoted-def-var def)))
 	  ;; the quote's code starts with v <- newName "x"
 	  (when (not (memq def (dynamic *quote-declared*)))
@@ -130,6 +130,13 @@
 	  (setf (string-ref s i) #\_))))
     s))
 
+;;; An operator stays one.
+(define (binder-text sym)
+  (let ((s (symbol->string sym)))
+    (if (lisp:every (lambda (c) (lisp:find c "!#$%&*+./<=>?@\\^|-~:")) s)
+	s
+	(identifier-text sym))))
+
 (define (outer-local? def)
   (in-frames? def (dynamic *quote-env*)))
 
@@ -148,7 +155,7 @@
   (cond ((var-ref? e)
 	 (let ((def (var-ref-var e)))
 	   (cond ((memq def (dynamic *quote-mkname-defs*))
-		  (thc '|VarE| (thf '|mkName| (**string (identifier-text (def-name def))))))
+		  (thc '|VarE| (thf '|mkName| (**string (binder-text (def-name def))))))
 		 ((or (table-entry *quote-binder-names* def)
 		      (enclosing-quote-binder? def))
 		  (thc '|VarE| (**var/def (quoted-def-var def))))
@@ -204,12 +211,24 @@
 	   (thc '|CompE|
 		(hlist (append stmts
 			       (list (thc '|NoBindS| (quote-exp (list-comp-exp e)))))))))
+	;; (section-l is (op x), section-r (x op): exp-structs.mumble)
 	((is-type? 'section-l e)
 	 (let ((x (quote-exp (section-l-exp e))))
-	   (thc '|InfixE| (hjust x) (quote-exp (section-l-op e)) (hnothing))))
+	   (thc '|InfixE| (hnothing) (quote-exp (section-l-op e)) (hjust x))))
 	((is-type? 'section-r e)
 	 (let ((x (quote-exp (section-r-exp e))))
-	   (thc '|InfixE| (hnothing) (quote-exp (section-r-op e)) (hjust x))))
+	   (thc '|InfixE| (hjust x) (quote-exp (section-r-op e)) (hnothing))))
+	((is-type? 'record-con e)
+	 (let ((name (con-ref-name (record-con-con e))))
+	   (thc '|RecConE| (let ((def (con-ref-con (record-con-con e))))
+			     (if (con? def) (global-th-name def 'con) (mkname-exp name)))
+		(quote-fields (record-con-fields e) (function quote-exp)))))
+	((is-type? 'record-update e)
+	 (let ((x (quote-exp (record-update-exp e))))
+	   (thc '|RecUpdE| x (quote-fields (record-update-fields e) (function quote-exp)))))
+	((type-app? e)
+	 (let ((x (quote-exp (type-app-exp e))))
+	   (thc '|AppTypeE| x (quote-syn-type (type-app-type e)))))
 	((is-type? 'splice e)
 	 (quote-bind (splice-exp e)))
 	(else
@@ -238,6 +257,24 @@
 		     (let ((c (string-ref s (if (char=? (string-ref s 0) #\;) 1 0))))
 		       (not (or (char-alphabetic? c) (char=? c #\_) (char=? c #\()
 				(char=? c #\[))))))))))
+
+;;; A record's fields: [(name, item)].
+(define (quote-fields fields quote-item)
+  (hlist (map (lambda (b)
+		(let ((item (funcall quote-item (tuple-2-2 b))))
+		  (**tuple (quote-field-name (var-ref-name (tuple-2-1 b))) item)))
+	      fields)))
+
+;;; A field's name: global, or as written when nothing here defines it (the
+;;; quote's own declarations').
+(define (quote-field-name name)
+  (let* ((parent (dynamic *splice-parent*))
+	 (def (or (resolve-toplevel-name name)
+		  (and parent (defined-in-module? name parent)
+		       (splice-parent-def name parent)))))
+    (if (and (var? def) (not (eq? def *undefined-def*)))
+	(global-th-name def 'var)
+	(mkname-exp name))))
 
 (define (quote-lit c)
   (cond ((is-type? 'integer-const c) (thc '|IntegerL| (**int (integer-const-value c))))
@@ -341,11 +378,10 @@
 	 (env2 (add-local-declarations decls env))
 	 (decls (scope-ast/decl-list decls env2))
 	 (own '()))
-    (when (or (not (null? (module-type-equations mod)))
-	      (not (null? (module-pattern-synonyms mod)))
+    (when (or (not (null? (module-pattern-synonyms mod)))
 	      (not (null? (module-foreign-imports mod))))
       (phase-error 'quote-unsupported
-	"A type family, pattern synonym or foreign import is not supported inside~%~
+	"A pattern synonym or foreign import is not supported inside~%~
          a Template Haskell quote yet."))
     (dolist (d decls)
       (when (valdef? d)
@@ -353,8 +389,16 @@
 	  (push (var-ref-var v) own))))
     (dynamic-let ((*quote-mkname-defs* (append own (dynamic *quote-mkname-defs*))))
       (hlist (append (map (function quote-data-decl) (module-algdatas mod))
-		     (map (function quote-synonym-decl) (module-synonyms mod))
+		     (lisp:mapcan (lambda (sd)
+				    (cond ((not (synonym-decl-family? sd))
+					   (list (quote-synonym-decl sd)))
+					  ((associated-family?
+					    (tycon-name (synonym-decl-simple sd)))
+					   '())
+					  (else (list (quote-family-decl sd)))))
+				  (module-synonyms mod))
 		     (map (lambda (c) (quote-class-decl c env2)) (module-classes mod))
+		     (map (function quote-type-equation) (module-type-equations mod))
 		     (map (lambda (i) (quote-instance-decl i env2)) (module-instances mod))
 		     (map (function quote-standalone-deriving)
 			  (module-standalone-derivings mod))
@@ -397,12 +441,13 @@
 		    (arity (length (simple-tyvar-list (synonym-decl-simple sd))))
 		    (args (simple-tyvar-list (synonym-decl-simple sd)))
 		    (body '#f)))
-	  ((lisp:some (lambda (dd)
-			(lisp:some (lambda (k) (eq? (con-ref-name (constr-constructor k)) name))
-				   (data-decl-constrs dd)))
-		      (module-algdatas mod))
-	   (make con (name name) (module '|%quoted|) (unit '|%quoted|)))
-	  (else '#f))))
+	  (else
+	   (let ((k (lisp:some (lambda (dd)
+				 (lisp:find-if
+				  (lambda (k) (eq? (con-ref-name (constr-constructor k)) name))
+				  (data-decl-constrs dd)))
+			       (module-algdatas mod))))
+	     (and k (stand-in-con name '|%quoted| k)))))))
 
 (define (plain-occ sym)
   (let ((s (symbol->string sym)))
@@ -471,7 +516,9 @@
   (let* ((simple (data-decl-simple dd))
 	 (name (mkname-exp (tycon-name simple)))
 	 (tvs (quote-tyvar-binders (simple-tyvar-list simple)))
-	 (cons (map (function quote-constr) (data-decl-constrs dd)))
+	 ;; one in GADT syntax: all are
+	 (gadt? (lisp:some (function constr-gadt-result) (data-decl-constrs dd)))
+	 (cons (map (lambda (c) (quote-constr c (and gadt? simple))) (data-decl-constrs dd)))
 	 (derivs (hlist (quote-derivings dd)))
 	 (context (quote-context (data-decl-context dd))))
     (if (and (data-decl-newtype? dd) (not (null? cons)))
@@ -497,29 +544,37 @@
 	((eq? s 'stock) (thc '|StockStrategy|))
 	(else (thc '|ViaStrategy| (quote-syn-type s)))))
 
-(define (quote-constr c)
-  (when (constr-gadt-result c)
-    (signal-quote-unsupported c))
+;;; GADT-RESULT: the data type's head, in GADT syntax, for a constructor
+;;; whose result is that; else #f.
+(define (quote-constr c gadt-result)
   (let* ((name (mkname-exp (con-ref-name (constr-constructor c))))
 	 (types (map (lambda (tt) (**tuple (quote-bang tt) (quote-syn-type (tuple-2-1 tt))))
 		     (constr-types c)))
-	 (con (cond ((not (null? (constr-field-labels c)))
-		     (thc '|RecC| name
-			  (hlist (map (lambda (l tt)
-					(**tuple (thf '|mkName| (**string (symbol->string l)))
-						 (quote-bang tt)
-						 (quote-syn-type (tuple-2-1 tt))))
-				      (constr-field-labels c) (constr-types c)))))
+	 (fields (if (null? (constr-field-labels c))
+		     '()
+		     (map (lambda (l tt)
+			    (**tuple (thf '|mkName| (**string (symbol->string l)))
+				     (quote-bang tt)
+				     (quote-syn-type (tuple-2-1 tt))))
+			  (constr-field-labels c) (constr-types c))))
+	 (con (cond (gadt-result
+		     (let ((result (quote-syn-type (or (constr-gadt-result c) gadt-result))))
+		       (if (null? fields)
+			   (thc '|GadtC| (hlist (list name)) (hlist types) result)
+			   (thc '|RecGadtC| (hlist (list name)) (hlist fields) result))))
+		    ((not (null? fields)) (thc '|RecC| name (hlist fields)))
 		    ((con-ref-infix? (constr-constructor c))
 		     (thc '|InfixC| (car types) name (cadr types)))
 		    (else (thc '|NormalC| name (hlist types))))))
-    (if (and (null? (constr-exist-tyvars c)) (null? (constr-exist-context c)))
+    (if (and (or gadt-result (null? (constr-exist-tyvars c)))
+	     (null? (constr-exist-context c)))
 	con
 	(thc '|ForallC|
+	     ;; (a GADT's constructor quantifies its variables itself)
 	     (hlist (map (lambda (v)
 			   (thc '|PlainTV| (thf '|mkName| (**string (symbol->string v)))
 				(thc '|SpecifiedSpec|)))
-			 (constr-exist-tyvars c)))
+			 (if gadt-result '() (constr-exist-tyvars c))))
 	     (quote-context (constr-exist-context c))
 	     con))))
 
@@ -568,8 +623,6 @@
 ;;; A class: its methods' names are mkName's, as the quote's other
 ;;; binders are.
 (define (quote-class-decl c env)
-  (when (not (null? (class-decl-families c)))
-    (signal-quote-unsupported c))
   (let ((vars (if (null? (class-decl-class-vars c))
 		  (list (class-decl-class-var c))
 		  (class-decl-class-vars c))))
@@ -581,17 +634,60 @@
 		       (thc '|FunDep| (hlist (map (function mkname-exp) (tuple-2-1 f)))
 			    (hlist (map (function mkname-exp) (tuple-2-2 f)))))
 		     (class-decl-fundeps c)))
-	 (hlist (lisp:mapcan (lambda (d)
-			       (cond ((signdecl? d) (quote-own-signdecl d))
-				     ((valdef? d) (list (quote-method d env)))
-				     (else '())))
-			     (class-decl-decls c))))))
+	 (hlist (append
+		 (lisp:mapcan (lambda (sd)
+				(if (memq (tycon-name (synonym-decl-simple sd))
+					  (class-decl-families c))
+				    (list (quote-family-decl sd))
+				    '()))
+			      (module-synonyms (dynamic *quote-decs-module*)))
+		 (lisp:mapcan (lambda (d)
+				(cond ((signdecl? d) (quote-own-signdecl d))
+				      ((valdef? d) (list (quote-method d env)))
+				      (else '())))
+			      (class-decl-decls c)))))))
+
+;;; type family F a b: an open one (a closed one's equations follow it as
+;;; instances).
+(define (quote-family-decl sd)
+  (when (eq? (synonym-decl-family? sd) 'data)
+    (signal-quote-unsupported (synonym-decl-simple sd)))
+  (thc '|OpenTypeFamilyD|
+       (thc '|TypeFamilyHead| (mkname-exp (tycon-name (synonym-decl-simple sd)))
+	    (quote-tyvar-binders (simple-tyvar-list (synonym-decl-simple sd)))
+	    (thc '|NoSig|) (hnothing))))
+
+;;; F t1 .. tn = t, of a type family.
+(define (quote-type-equation e)
+  (let ((lhs (quote-syn-type (tuple-2-1 e))))
+    (thc '|TySynInstD| (thc '|TySynEqn| (hnothing) lhs (quote-syn-type (tuple-2-2 e))))))
+
+;;; The class whose associated type NAME is, among the quote's.
+(define (associated-family? name)
+  (lisp:some (lambda (c) (memq name (class-decl-families c)))
+	     (module-classes (dynamic *quote-decs-module*))))
 
 ;;; deriving instance C a => D (T a)
+;;; as the parser keeps it (module-parser.mumble's *standalone-derivings*)
 (define (quote-standalone-deriving d)
-  (declare (ignore d))
-  (phase-error 'quote-unsupported
-    "A standalone deriving is not supported inside a Template Haskell quote yet."))
+  (let* ((class (thc '|ConT| (quote-class-name (tuple-2-1 d))))
+	 (what (tuple-2-2 d))
+	 (con (lambda (target)
+		(thc '|ConT| (if (symbol? target)
+				 (quote-class-name (make class-ref (name target)
+							 (class *undefined-def*)))
+				 (global-th-name target 'tc))))))
+    (cond ((not (pair? what))
+	   (thc '|StandaloneDerivD| (hnothing) (hlist '()) (thc '|AppT| class (funcall con what))))
+	  ((eq? (car what) '%stand)
+	   (thc '|StandaloneDerivD| (hnothing)
+		(quote-context (list-ref what 3) (list-ref what 4))
+		(thc '|AppT| class
+		     (quote-type-app (funcall con (cadr what)) (list-ref what 2)))))
+	  (else
+	   (phase-error 'quote-unsupported
+	     "A standalone deriving with a strategy is not supported inside a Template~%~
+              Haskell quote yet.")))))
 
 (define (quote-fixity-decl d)
   (let ((f (fixity-decl-fixity d)))
