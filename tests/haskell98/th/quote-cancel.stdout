@@ -19,4 +19,4 @@ Just 12
  'r',
  'i',
  'n',
- 'g'] GHC.Internal.Types.++ "!"
+ 'g'] GHC.Internal.Base.++ "!"

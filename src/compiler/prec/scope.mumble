@@ -277,7 +277,7 @@
   (mlet (((occ modname) (split-qualified-name name)))
     (cond ((eq? modname '#f) '#f)
 	  ((string-starts? "GHC.Internal." (symbol->string modname))
-	   (table-entry *core-symbols* occ))
+	   (ghc-internal-def occ))
 	  (else
 	   (let ((m (table-entry *modules* modname)))
 	     (and m (table-entry (module-symbol-table m) occ)))))))

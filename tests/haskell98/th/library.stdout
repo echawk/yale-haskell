@@ -11,9 +11,9 @@ let z = 5
  in if z > 3 then "big" else 's'
 Main.Rgb 1 2 3
 [Main.Red]
-Main.P 3 (PreludeCore.Just ['q'])
+Main.P 3 (GHC.Internal.Maybe.Just ['q'])
 GHC.Internal.Tuple.(,,) 'c' 2.5 GHC.Internal.Tuple.()
-PreludeCore.Left 3
+GHC.Internal.Data.Either.Left 3
 "hi"
 Main.P 1 PreludeCore.Nothing
 (False,"v",Data.Map.insert,Just "Data.Map")

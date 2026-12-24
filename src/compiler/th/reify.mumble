@@ -85,7 +85,11 @@
 			    '(|PreludeModern| |Prelude| |PreludeCore|)))))
 	  ((string-starts? "GHC.Internal." modname)
 	   (or (reify-builtin occ)
-	       (reify-find keys *core-symbols*)))
+	       (reify-find keys *core-symbols*)
+	       (lisp:some (lambda (k)
+			    (let ((d (ghc-internal-def k)))
+			      (and d (not (eq? d *undefined-def*)) d)))
+			  keys)))
 	  (else
 	   (let ((m (table-entry *modules* (string->symbol modname))))
 	     (or (and m (reify-find keys (module-symbol-table m)))

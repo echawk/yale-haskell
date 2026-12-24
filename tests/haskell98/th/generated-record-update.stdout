@@ -1,0 +1,5 @@
+1
+Foo {_bar = 1, _baz = "a!"}
+Foo 0 1
+Maybe 1 Nothing0 Just12
+Functor True
