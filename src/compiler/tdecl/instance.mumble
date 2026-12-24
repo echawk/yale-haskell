@@ -119,8 +119,10 @@
  (recover-errors '#f
   (remember-context inst-decl
     (with-slots instance-decl (context class types decls mcontext newtype-derived?
-			       head-equalities?) inst-decl
+			       head-equalities? general-types) inst-decl
       (dolist (ty types)
+	(resolve-type-1 ty '() '#t))
+      (dolist (ty general-types)
 	(resolve-type-1 ty '() '#t))
       (resolve-class class)
       (let* ((class-def (class-ref-class class))
@@ -145,6 +147,7 @@
 	    (signal-multiple-mp-instance class-def)))
 	(let ((inst (new-mp-instance class-def types tyvars)))
 	  (setf (instance-head-equalities? inst) head-equalities?)
+	  (setf (instance-general-types inst) general-types)
 	  (setf (instance-context inst) context)
 	  ;; with the superclasses its dictionary's signature gives
 	  ;; (util/signature.mumble's instance-mcontext-with-mp-supers):
@@ -701,7 +704,13 @@
 						  ;; as the type checker finds it among
 						  ;; S's instances for the constructor
 						  (and (not (null? (instance-head-args inst)))
-						       (several-instances? algdata c)))
+						       (several-instances? algdata c))
+						  ;; Typeable (T a) wants Typeable a, from
+						  ;; the instance's context (instance
+						  ;; Exception e => Exception (Wrap e))
+						  (and (typeable-class? c)
+						       (or (not (null? (instance-tyvars inst)))
+							   (not (null? (instance-head-args inst))))))
 					      (catch-all-super-dict c))
 					     (else
 					      (get-class-dict algdata c))))

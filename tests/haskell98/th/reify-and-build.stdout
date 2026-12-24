@@ -1,0 +1,10 @@
+(6,"InfixL")
+(5,"InfixR")
+3
+123
+("T",2,[("T1",1),("T2",2)])
+"Main"
+"recovered"
+5
+"one"
+4

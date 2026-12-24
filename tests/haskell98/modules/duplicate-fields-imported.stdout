@@ -1,0 +1,7 @@
+("p",5,"inner",[3,3])
+"p"
+P {name = "z", age = 3}
+P {name = "y", age = 4}
+Q {name = 5, sub = P {name = "inner", age = 5}, size = 1}
+4
+Own {name = [1,2], inner = P {name = "p", age = 100}}

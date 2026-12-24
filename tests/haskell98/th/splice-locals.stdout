@@ -1,0 +1,5 @@
+((3,3),(5,5),[(1,1),(2,2)])
+("qw","qw")
+5
+ <Int>:*: <Bool>;forall 1( <Show> v)E v;Rr1Bang NoSourceUnpackedness SourceStrict <Int>;
+k1::(( -> v) <Int>);k2:: forall1( <Show> v).(( -> v)(( -> v)( [] v)));

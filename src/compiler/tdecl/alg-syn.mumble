@@ -159,13 +159,57 @@
 			   (algdata-constrs alg))))
     (when (and con (con-gadt? con) (eq? (var-signature field) '#f))
       (let ((ty (list-ref (con-types con) (field-position field con))))
-	(when (and (null? (ast-tyvar-names ty))
-		   (not (forall-type? ty)))
-	  (setf (var-signature field)
-		(ast->gtype '()
-		  (**arrow-type/l
-		   (list (**tycon/def alg (map (function **tyvar) (algdata-tyvars alg)))
-			 ty)))))))))
+	(cond ((forall-type? ty))
+	      ((null? (ast-tyvar-names ty))
+	       (setf (var-signature field) (field-selector-type alg ty)))
+	      ((and (null? (con-existential con)) (gtype? (con-signature con)))
+	       ;; (woo :: W [a] -> a, of MkW :: {woo :: a} -> W [a])
+	       (let ((sig (gadt-field-selector-type con (field-position field con))))
+		 (when sig
+		   (setf (var-signature field) sig)))))))))
+
+;;; T a1 .. an -> TY, a selector's type.
+(define (field-selector-type alg ty)
+  (ast->gtype '()
+    (**arrow-type/l
+     (list (**tycon/def alg (map (function **tyvar) (algdata-tyvars alg)))
+	   ty))))
+
+;;; The selector FIELD's type, given as its signature when it has not been
+;;; type checked yet (HasField's: type/mp-classes.mumble); #f for a
+;;; polymorphic field's, or an existential's.
+(define (known-field-type alg field)
+  (or (var-signature field)
+      (var-type field)
+      (let ((con (lisp:find-if (lambda (c) (field-position field c))
+			       (algdata-constrs alg))))
+	(if (and con (con-gadt? con) (null? (con-existential con)))
+	    (gadt-field-selector-type con (field-position field con))
+	(and con (null? (con-existential con)) (not (con-gadt? con))
+	     (let ((ty (list-ref (con-types con) (field-position field con))))
+	       (and (not (forall-type? ty))
+		    (every (lambda (v) (memq v (algdata-tyvars alg))) (ast-tyvar-names ty))
+		    (begin
+		      (setf (var-signature field) (field-selector-type alg ty))
+		      (var-signature field)))))))))
+
+;;; W [a] -> a, for woo of MkW :: {woo :: a} -> W [a].
+(define (gadt-field-selector-type con i)
+  (let* ((sig (con-signature con))
+	 (type (gtype-type sig))
+	 (field '#f)
+	 (n 0))
+    (do () ((not (and (ntycon? type) (eq? (ntycon-tycon type) (core-symbol "Arrow"))
+		      (< n (con-arity con)))))
+      (when (eqv? n i) (setf field (car (ntycon-args type))))
+      (incf n)
+      (setf type (cadr (ntycon-args type))))
+    (and field (not (gtype? field))
+	 (null? (gtype-mcontext sig))
+	 (let ((g (**gtype (gtype-context sig)
+			   (**ntycon (core-symbol "Arrow") (list type field)))))
+	   (setf (gtype-tyvar-names g) (gtype-tyvar-names sig))
+	   g))))
 
 (define (algdata-field-vars alg)
   (let ((fields '()))

@@ -1,3 +1,3 @@
-[Main.f,PreludeList.map,Data.Map.Internal.insert,GHC.Internal.Types.+,Main.MkT,Main.:+:,PreludeCore.Just,GHC.Internal.Types.True,GHC.Internal.Types.:,GHC.Internal.Types.[],GHC.Internal.Tuple.(),GHC.Internal.Tuple.(,),GHC.Internal.Tuple.(,,)]
-[Main.T,Main.C,PreludeCore.Maybe,GHC.Internal.Types.Int,GHC.Internal.Types.List,GHC.Internal.Tuple.Unit,GHC.Internal.Tuple.Tuple2,Data.Map.Internal.Map,GHC.Internal.Types.Show]
-(Main.cm,"f",Just "PreludeCore",'c','\n',True,False)
+[Main.f,GHC.Internal.Base.map,Data.Map.Internal.insert,GHC.Internal.Num.+,Main.MkT,Main.:+:,GHC.Internal.Maybe.Just,GHC.Internal.Types.True,GHC.Internal.Types.:,GHC.Internal.Types.[],GHC.Internal.Tuple.(),GHC.Internal.Tuple.(,),GHC.Internal.Tuple.(,,)]
+[Main.T,Main.C,GHC.Internal.Maybe.Maybe,GHC.Internal.Types.Int,GHC.Internal.Types.List,GHC.Internal.Tuple.Unit,GHC.Internal.Tuple.Tuple2,Data.Map.Internal.Map,GHC.Internal.Show.Show]
+(Main.cm,"f",Just "GHC.Internal.Maybe",'c','\n',True,False)

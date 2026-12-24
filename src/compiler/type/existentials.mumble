@@ -127,13 +127,23 @@
      ;; p x -> q x and the match refining xs)
      (lambda (v)
        (let ((ty (var-type v)))
+	 (and ty
 	 (lisp:some (lambda (tv) (memq tv refined))
-		    (ntype-free-tyvars (if (gtype? ty) (gtype-type ty) ty)))))
+		    (ntype-free-tyvars (if (gtype? ty) (gtype-type ty) ty))))))
      (lisp:mapcan (lambda (p)
 		    (if (pattern-has-gadt-con? p)
 			'()
 			(map (function var-ref-var) (collect-pattern-vars p))))
 		  pats))))
+
+;;; The argument patterns of the declaration being checked: a case in it may
+;;; refine their types (f :: a -> Vector n a, n refined by the alternative).
+(define (enclosing-argument-patterns)
+  (let ((decl (and (pair? (dynamic *enclosing-decls*)) (car (dynamic *enclosing-decls*)))))
+    (if (valdef? decl)
+	(lisp:mapcan (lambda (def) (append (single-fun-def-args def) '()))
+		     (valdef-definitions decl))
+	'())))
 
 ;;; Whether a clause's guards (a view pattern's, a pattern synonym's)
 ;;; match a GADT constructor, and its declaration has a signature.
@@ -264,11 +274,9 @@
 
 (define *gadt-refinements* '())
 
-;;; (scrutinee . the constructor's result) of the GADT constructors the
-;;; clause matched: a type family application stuck at a scrutinee's index
-;;; variable reduces at the constructor's index there (Hoopl's project
-;;; Closed: Fact x f, x C there, is FactBase f).
-(define *gadt-index-refinements* '())
+;;; A type family application stuck at a scrutinee's index variable, at the
+;;; index of the constructor matched there (*gadt-index-refinements*,
+;;; util/constructors.mumble).
 
 (define (gadt-refined-family-reduction type)
   (let ((env '()))

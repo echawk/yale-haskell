@@ -97,8 +97,9 @@
   (with-ast-block (xp)
     (write-tyconid (entity-name object) xp)
     (write-whitespace xp)
+    ;; (a field's name has no constructor prefix)
     (write-delimited-list (entity-datatype-constructors object) xp
-			  (function write-conid) "," "(" ")")))
+			  (function write-varid-conid) "," "(" ")")))
 
 
 (define-ast-printer renaming (object xp)

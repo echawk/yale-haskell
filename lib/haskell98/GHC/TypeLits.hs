@@ -3,18 +3,23 @@
 -- PreludeCore's TypeSymbol, TypeNat and TypeChar over binary digits
 -- (parser/type-parser.mumble), with KnownSymbol, KnownNat and KnownChar
 -- instances.
-{-# LANGUAGE FlexibleInstances, ExistentialQuantification, TypeFamilies, TypeOperators, DataKinds, PolyKinds, RankNTypes, ScopedTypeVariables #-}
+{-# LANGUAGE FlexibleInstances, ExistentialQuantification, TypeFamilies, TypeOperators, DataKinds, PolyKinds, RankNTypes, ScopedTypeVariables, NoStarIsType #-}
 module GHC.TypeLits (
     Symbol, Nat, Natural, KnownNat(natSing), natVal, natVal', SNat, fromSNat,
     KnownSymbol(symbolSing), symbolVal, symbolVal', SSymbol, fromSSymbol,
     withKnownNat, withSomeSNat, withKnownSymbol, withSomeSSymbol,
     KnownChar(charSing), charVal, SChar, fromSChar,
-    ErrorMessage(..), TypeError, type (+), type (-), type (<=?), type (<=), Div, Mod, CmpNat
+    ErrorMessage(..), TypeError, type (+), type (*), type (^), type (-), type (<=?), type (<=), Div, Mod, Log2, CmpNat,
+    AppendSymbol, CmpSymbol, CmpChar, ConsSymbol, UnconsSymbol, CharToNat, NatToChar,
+    SomeNat(..), someNatVal, sameNat, SomeSymbol(..), someSymbolVal, sameSymbol
   ) where
 
 import Numeric.Natural (Natural)
 import Unsafe.Coerce (unsafeCoerce)
-import GHC.TypeNats (Nat, KnownNat(natSing), SNat, fromSNat, withKnownNat, withSomeSNat, KnownBits(bitsValue), BitsValue(..), type (+), type (-), type (<=?), type (<=), Div, Mod, CmpNat)
+import GHC.TypeNats (Nat, KnownNat(natSing), SNat, fromSNat, withKnownNat, withSomeSNat, KnownBits(bitsValue), BitsValue(..), type (+), type (*), type (^), type (-), type (<=?), type (<=), Div, Mod, Log2, CmpNat, SomeNat(..), sameNat)
+import qualified GHC.TypeNats as N
+import Data.Proxy (Proxy(..))
+import Data.Type.Equality ((:~:)(..))
 import PreludeCore (TypeSymbol, TypeChar, PromotedNil, PromotedCons)
 
 data Symbol
@@ -52,6 +57,45 @@ symbolVal :: KnownSymbol n => proxy n -> String
 symbolVal p = fromSSymbol (sing p)
   where sing :: KnownSymbol n => proxy n -> SSymbol n
         sing _ = symbolSing
+
+-- Computed by the compiler (util/type-utils.mumble's reduce-type-lits-app).
+type family AppendSymbol (a :: Symbol) (b :: Symbol) :: Symbol
+type family CmpSymbol (a :: Symbol) (b :: Symbol) :: Ordering
+type family CmpChar (a :: Char) (b :: Char) :: Ordering
+type family ConsSymbol (a :: Char) (b :: Symbol) :: Symbol
+type family UnconsSymbol (a :: Symbol) :: Maybe (Char, Symbol)
+type family CharToNat (c :: Char) :: Nat
+type family NatToChar (n :: Nat) :: Char
+
+someNatVal :: Integer -> Maybe SomeNat
+someNatVal n
+  | n >= 0    = Just (N.someNatVal (fromInteger n))
+  | otherwise = Nothing
+
+-- A string known only at run time.
+data SomeSymbol = forall n. KnownSymbol n => SomeSymbol (Proxy n)
+
+someSymbolVal :: String -> SomeSymbol
+someSymbolVal s = withSomeSSymbol s (\ss -> withKnownSymbol ss (SomeSymbol (proxyOf ss)))
+  where proxyOf :: SSymbol s -> Proxy s
+        proxyOf _ = Proxy
+
+someSymbolString :: SomeSymbol -> String
+someSymbolString (SomeSymbol p) = symbolVal p
+
+instance Eq SomeSymbol where
+  a == b = someSymbolString a == someSymbolString b
+instance Ord SomeSymbol where
+  compare a b = compare (someSymbolString a) (someSymbolString b)
+instance Show SomeSymbol where
+  showsPrec p s = showsPrec p (someSymbolString s)
+instance Read SomeSymbol where
+  readsPrec p xs = [ (someSymbolVal a, ys) | (a, ys) <- readsPrec p xs ]
+
+sameSymbol :: (KnownSymbol a, KnownSymbol b) => proxy1 a -> proxy2 b -> Maybe (a :~: b)
+sameSymbol x y
+  | symbolVal x == symbolVal y = Just (unsafeCoerce Refl)
+  | otherwise                  = Nothing
 
 newtype SChar c = UnsafeSChar Char
 

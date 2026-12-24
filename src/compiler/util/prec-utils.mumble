@@ -41,10 +41,7 @@
 
 ;;; Return the fixity info for a reference to a var or con.
 ;;; If it doesn't have an explicit fixity, use the default of
-;;; left associativity and precedence 9.
-
-(define default-fixity
-  (make fixity (associativity 'l) (precedence 9)))
+;;; left associativity and precedence 9 (top/symbol-table.mumble).
 
 (define (operator-fixity fn)
   (if (is-type? 'save-old-exp fn)

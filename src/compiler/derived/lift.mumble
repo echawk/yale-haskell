@@ -47,6 +47,107 @@
 ;;; GHC.Internal.Types.True, ...); converting a name back
 ;;; (src/compiler/th/) maps these to Yale Haskell's.
 
+;;; GHC's modules for the Prelude's other names, by occurrence.  A name
+;;; not here is GHC.Internal.Types'.
+
+(define *ghc-name-modules*
+  '(("GHC.Internal.Classes"
+     "Eq" "Ord" "==" "/=" "<" "<=" ">" ">=" "compare" "max" "min" "&&"
+     "||" "not")
+    ("GHC.Internal.Base"
+     "String" "Functor" "fmap" "<$" "Applicative" "pure" "<*>" "*>" "<*"
+     "liftA2" "Monad" ">>=" ">>" "return" "Semigroup" "<>" "sconcat"
+     "stimes" "Monoid" "mempty" "mappend" "mconcat" "Alternative" "empty"
+     "<|>" "some" "many" "MonadPlus" "mzero" "mplus" "NonEmpty" ":|" "."
+     "id" "const" "flip" "$" "$!" "map" "++" "otherwise" "asTypeOf"
+     "until" "ord" "when" "=<<" "liftA" "liftA3" "liftM" "liftM2" "ap")
+    ("GHC.Internal.Maybe"
+     "Maybe" "Nothing" "Just")
+    ("GHC.Internal.Show"
+     "Show" "ShowS" "show" "showsPrec" "showList" "shows" "showString"
+     "showParen" "showChar")
+    ("GHC.Internal.Read"
+     "Read" "readsPrec" "readList" "readParen" "lex")
+    ("GHC.Internal.Text.Read" "reads"
+     "read" "readMaybe" "readEither")
+    ("GHC.Internal.Num"
+     "Num" "+" "-" "*" "negate" "abs" "signum" "fromInteger" "subtract")
+    ("GHC.Internal.Bignum.Integer"
+     "Integer")
+    ("GHC.Internal.Bignum.Natural"
+     "Natural")
+    ("GHC.Internal.Real"
+     "Real" "Integral" "Fractional" "RealFrac" "Ratio" "Rational" ":%"
+     "%" "numerator" "denominator" "div" "mod" "quot" "rem" "divMod"
+     "quotRem" "toInteger" "/" "recip" "fromRational" "toRational"
+     "truncate" "round" "ceiling" "floor" "properFraction" "fromIntegral"
+     "realToFrac" "even" "odd" "gcd" "lcm" "^" "^^")
+    ("GHC.Internal.Float"
+     "Floating" "RealFloat" "pi" "exp" "log" "sqrt" "sin" "cos" "tan"
+     "asin" "acos" "atan" "sinh" "cosh" "tanh" "asinh" "acosh" "atanh"
+     "**" "logBase" "atan2" "isNaN" "isInfinite" "floatDigits"
+     "decodeFloat" "encodeFloat")
+    ("GHC.Internal.Enum"
+     "Enum" "Bounded" "succ" "pred" "toEnum" "fromEnum" "enumFrom"
+     "enumFromThen" "enumFromTo" "enumFromThenTo" "minBound" "maxBound")
+    ("GHC.Internal.Ix"
+     "Ix" "range" "index" "inRange" "rangeSize")
+    ("GHC.Internal.Err"
+     "error" "undefined" "errorWithoutStackTrace")
+    ("GHC.Internal.Data.Either"
+     "Either" "Left" "Right" "either" "lefts" "rights" "partitionEithers")
+    ("GHC.Internal.Data.Maybe"
+     "maybe" "fromMaybe" "isJust" "isNothing" "fromJust" "catMaybes"
+     "mapMaybe" "listToMaybe" "maybeToList")
+    ("GHC.Internal.Data.Tuple"
+     "fst" "snd" "curry" "uncurry" "swap")
+    ("GHC.Internal.Data.Functor"
+     "<$>" "<&>" "$>" "void")
+    ("GHC.Internal.List"
+     "head" "tail" "last" "init" "!!" "reverse" "filter" "zip" "zip3"
+     "zipWith" "zipWith3" "unzip" "unzip3" "take" "drop" "splitAt"
+     "takeWhile" "dropWhile" "span" "break" "lookup" "iterate" "repeat"
+     "replicate" "cycle" "scanl" "scanl1" "scanr" "scanr1")
+    ("GHC.Internal.Data.Foldable"
+     "Foldable" "foldr" "foldl" "foldr1" "foldl1" "foldMap" "null"
+     "length" "elem" "sum" "product" "maximum" "minimum" "concat"
+     "concatMap" "and" "or" "any" "all" "mapM_" "sequence_" "forM_"
+     "for_" "traverse_" "notElem" "toList")
+    ("GHC.Internal.Data.Traversable"
+     "Traversable" "traverse" "sequenceA" "mapM" "sequence" "forM" "for")
+    ("GHC.Internal.Data.OldList"
+     "lines" "unlines" "words" "unwords")
+    ("GHC.Internal.Control.Monad.Fail"
+     "MonadFail" "fail")
+    ("GHC.Internal.System.IO"
+     "putStrLn" "print" "putStr" "putChar" "getLine" "getChar"
+     "getContents" "interact" "readFile" "writeFile" "appendFile"
+     "readLn" "readIO")
+    ("GHC.Internal.IO"
+     "FilePath")
+    ("GHC.Internal.IO.Exception"
+     "IOException" "IOError" "ioError" "userError")))
+
+(define *ghc-name-table* '#f)
+
+(define (ghc-name-module occ)
+  (when (not *ghc-name-table*)
+    (setf *ghc-name-table* (make-table))
+    (dolist (m *ghc-name-modules*)
+      (dolist (o (cdr m))
+	(setf (table-entry *ghc-name-table* (string->symbol o)) (car m)))))
+  (table-entry *ghc-name-table* (string->symbol occ)))
+
+;;; The definition that GHC.Internal.M.OCC, printed by th-global-name, is
+;;; (OCC a symbol, with the constructor prefix if it has one), or #f.
+(define (ghc-internal-def occ)
+  (or (table-entry *core-symbols* occ)
+      (table-entry *prelude-core-symbols* occ)
+      (lisp:some (lambda (mname)
+		   (let ((m (table-entry *modules* mname)))
+		     (and m (table-entry (module-symbol-table m) occ))))
+		 '(|PreludeModern| |Prelude| |PreludeCore|))))
+
 (define (th-global-name def)
   (let* ((s     (symbol->string (def-name def)))
 	 (name  (if (and (> (string-length s) 0) (char=? (string-ref s 0) #\;))
@@ -69,6 +170,11 @@
 	  ((eq? def (core-symbol "Arrow"))
 	   (values "GHC.Internal.Types" "->"))
 	  ((char=? (string-ref (symbol->string (def-module def)) 0) #\*)
-	   (values "GHC.Internal.Types" name))
+	   (values (or (ghc-name-module name) "GHC.Internal.Types") name))
+	  ;; the Prelude's, when GHC's name for it leads back to it
+	  ((and (ghc-name-module name)
+		(string-starts? "Prelude" (symbol->string (def-module def)))
+		(eq? (ghc-internal-def (def-name def)) def))
+	   (values (ghc-name-module name) name))
 	  (else
 	   (values (symbol->string (def-module def)) name)))))

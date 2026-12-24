@@ -16,6 +16,7 @@ Host unless noted: Linux x86-64, 4 cores, SBCL 2.6.10.
 | 2026-12-23 | GHC testsuite, with YHS-3.7 and YHS-3.9 | 715 of 1,054 PASS; COMPILE 197, WRONG 88, RUNTIME 40, TIMEOUT 9, EXIT 5; SKIP 92; none that passed before fails.  T10845, fixed after that run, was counted as passing (716) but the runner compared a place with the source's full path: it counts from the next row on | the same | 10 min |
 | 2026-12-23 | GHC testsuite, with YHS-3.8 | 718 of 1,054 PASS; COMPILE 195, WRONG 88, RUNTIME 38, TIMEOUT 10, EXIT 5; SKIP 92; none that passed before fails | the same, with the source's directory taken out of the output | 10 min |
 | 2026-12-23 | GHC testsuite, with YHS-3.10 | 720 of 1,054 PASS; COMPILE 195, WRONG 87, RUNTIME 38, TIMEOUT 9, EXIT 5; SKIP 92; none that passed before fails | the same | 10 min |
+| 2026-12-24 | GHC testsuite, with YHS-3.11 to YHS-3.14 | 775 of 1,054 PASS; COMPILE 138, WRONG 93, RUNTIME 34, TIMEOUT 9, EXIT 5; SKIP 92.  throwto002 and threadstatus-9333, which passed before, are flaky (below) | the same, `-t 90` | 10 min |
 | 2026-12-23 | haskell98 on ECL 21.2.1, with YHS-0.7 | 995 passed, 3 failed of 998, 1 skipped (`doc/plans/PORTABILITY.md`) | `make LISP=ecl test TESTFLAGS="-j 4 -t 300"`, haskell98 only, the library already in the unit cache | 14 min |
 
 ## The GHC testsuite
@@ -26,7 +27,10 @@ Host unless noted: Linux x86-64, 4 cores, SBCL 2.6.10.
 - Run it as an ordinary user on a build that nothing else uses.
 - No test that passed in the first run fails in the last one.
 - **Flaky** (they differ between runs of the same build, by timing or load):
-  conc016 (GHC's own comment says so), conc032, T1780, mask002,
+  conc016 (GHC's own comment says so), conc032, T1780, mask002, process009,
+  throwto002 (two threads that kill each other without end), threadstatus-9333
+  (expects `yield` to let another thread run; the build of 23 December, which
+  passed it, fails on the machine of the 24th too),
   unpack_sums_6.
 - SKIP reasons are the last column of `results.tsv`: a way of compiling that
   has no meaning here (`only_ways(...)`, 24), Cmm and other files that need

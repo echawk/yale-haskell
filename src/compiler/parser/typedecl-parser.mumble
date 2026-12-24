@@ -52,8 +52,7 @@
 
 (define *special-derivings* '())
 
-;;; The type families of constraints declared (by name).
-(define *constraint-families* '())
+
 
 ;;; InstanceSigs with a forall: (tuple instance-class-ref (tuple method
 ;;; signature)), tdecl/instance.mumble's instance-method-renaming
@@ -166,7 +165,35 @@
 	(signal-invalid-syntax "a GADT constructor's result type"))
       (cons '() (tuple-2-1 t+a)))))))
 
+;;; A data instance's left-hand side, F t1 .. tn, while its constructors
+;;; are parsed in GADT syntax: their results F u1 .. un are those of its own
+;;; type, F:n at what its variables match.
+(define *gadt-instance-lhs* '#f)
+
+(define (gadt-instance-result lhs simple result)
+  (let ((env '()))
+    (letrec ((match (lambda (p ty)
+		      (cond ((tyvar? p)
+			     (when (not (assq (tyvar-name p) env))
+			       (push (tuple (tyvar-name p) ty) env)))
+			    ((and (tycon? p) (tycon? ty)
+				  (eqv? (length (tycon-args p)) (length (tycon-args ty))))
+			     (dolist2 (a (tycon-args p)) (b (tycon-args ty))
+			       (funcall match a b)))))))
+      (funcall match lhs result))
+    (make tycon (name (tycon-name simple)) (def *undefined-def*)
+	  (args (map (lambda (v)
+		       (let ((b (assq (tyvar-name v) env)))
+			 (if b (tuple-2-2 b) v)))
+		     (tycon-args simple))))))
+
 (define (make-gadt-constr con simple context fields result)
+  (when (and (dynamic *gadt-instance-lhs*)
+	     (tycon? result)
+	     (eq? (tycon-name result) (tycon-name (dynamic *gadt-instance-lhs*)))
+	     (eqv? (length (tycon-args result))
+		   (length (tycon-args (dynamic *gadt-instance-lhs*)))))
+    (setf result (gadt-instance-result (dynamic *gadt-instance-lhs*) simple result)))
   (when (not (and (tycon? result)
 		  (eq? (tycon-name result) (tycon-name simple))
 		  (eqv? (length (tycon-args result)) (length (tycon-args simple)))))
@@ -603,14 +630,37 @@
 			     (fundeps fundeps)
 			     (mp-super-classes mp-supers)
 			     (equalities *class-context-equalities*))))
+	 ((no-advance satisfies nullary-class-end?)
+	  ;; a class with no parameters (GHC's MultiParamTypeClasses): two
+	  ;; hidden ones, which the class alone decides (| -> a b), () in
+	  ;; its instance and wherever it is a constraint
+	  ;; (util/signature.mumble's expand-constraint-synonyms)
+	  (make class-decl (class class) (super-classes supers)
+		(class-var '|%n1|)
+		(decls (dynamic-let ((*parsing-class-vars* '()))
+			 (remove-inline-annotations (parse-where-decls))))
+		(families '())
+		(class-vars '(|%n1| |%n2|))
+		(fundeps (list (tuple '() '(|%n1| |%n2|))))
+		(mp-super-classes mp-supers)
+		(equalities '())))
 	 (else
 	  (signal-missing-token "<tyvar>" "class declaration")))))
      (else (signal-missing-token "<tycon>" "class declaration"))))))
 
+(define (nullary-class-end?)
+  (and (haskell98?) (memq *token* '(|where| \; \} $\} eof))))
+
+(define (nullary-class-types)
+  (list (**tycon/def (core-symbol "UnitType") '())
+	(**tycon/def (core-symbol "UnitType") '())))
+
 ;;; An infix class head, class .. => (f `Compose` g) x, or the instance
 ;;; head instance .. => (Maybe `Pair` []) Int (sop-core): the tokens made
 ;;; Compose (f) (g) x, the head written prefix, its operands parenthesized.
+;;; (TypeOperators: class a :=> b and instance Int ## [a] too)
 (define (rewrite-infix-class-head)
+  (rewrite-operator-class-head)
   (when (eq-token? '\()
     (let ((toks '())
 	  (rest *token-stream*)
@@ -636,6 +686,38 @@
 	      (setf *token-stream*
 		    (append (parenthesized-operand left) (parenthesized-operand right) rest))
 	      (advance-token-1 (car c) (cdr c)))))))))
+
+(define (rewrite-operator-class-head)
+  (let ((toks (list (cons *token* *token-args*)))
+	(rest *token-stream*)
+	(depth (if (memq *token* '(\( \[)) 1 0))
+	(left '#f)
+	(op '#f)
+	(done? '#f))
+    (do () ((or done? (null? rest)))
+      (let* ((tok (car rest))
+	     (type (car tok)))
+	(cond ((and (eqv? depth 0) (memq type '(|where| \; \| |=| eof line $\} close-quote)))
+	       (setf done? '#t))
+	      (else
+	       (setf rest (cdr rest))
+	       (cond ((eq? type 'col))
+		     ((and (not op) (eqv? depth 0) (memq type '(varsym consym))
+			   (not (mem-string (cadr tok) '("~" "." "!" ":" "=>"))))
+		      (setf op tok)
+		      (setf left (reverse toks))
+		      (setf toks '()))
+		     (else
+		      (when (memq type '(\( \[)) (incf depth))
+		      (when (memq type '(\) \])) (decf depth))
+		      (push tok toks)))))))
+    (when (and op (pair? toks))
+      (setf *token-stream*
+	    (append (parenthesized-operand left) (parenthesized-operand (reverse toks)) rest))
+      (advance-token-1 'conid
+		       (list (if (eq? (car op) 'varsym)
+				 (string-append "type%" (cadr op))
+				 (cadr op)))))))
 
 ;;; An operand's tokens, in parentheses unless it is one token (a class
 ;;; head's operands are its variables: f, not (f), which reads as a kind
@@ -737,16 +819,22 @@
 	     (_ (when paren-head?
 		  (require-token \) (signal-missing-token "`)'" "instance head"))))
 	     (simple '#f)
+	     (general-types '())
 	     (head-equalities? (and (not (null? equalities)) (not (null? (cdr types))))))
 	;; equality constraints (instance a ~ Char => IsString [a])
 	(when (and (not (null? equalities)) (not (null? types)))
 	  (mlet (((c m ts) (apply-equalities/instance equalities contexts mcontexts types)))
 	    (setf contexts c)
 	    (setf mcontexts m)
+	    (when (and head-equalities?
+		       (lisp:some (function equality-gives-type?) types ts))
+	      (setf general-types types))
 	    (setf types ts)))
-	(setf simple (if (null? (cdr types)) (car types) '#f))
 	(when (null? types)
-	  (signal-missing-token "<type>" "instance declaration"))
+	  (if (nullary-class-end?)
+	      (setf types (nullary-class-types))
+	      (signal-missing-token "<type>" "instance declaration")))
+	(setf simple (if (null? (cdr types)) (car types) '#f))
 	(when (not interface?)
 	   (setf decls (dynamic-let ((*in-instance-body?* '#t)
 				     (*instance-class-qualifier*
@@ -807,8 +895,23 @@
 	                    (simple (or simple (car types))) (decls decls)
 			    (types (if simple '() types))
 			    (mcontext mcontexts)
-			    (head-equalities? head-equalities?))))
+			    (head-equalities? head-equalities?)
+			    (general-types general-types))))
      (else (signal-missing-token "<tycon>" "instance declaration"))))))
+
+;;; Whether NEW, an instance head's type OLD after its context's
+;;; equalities, has a type that is not a variable where OLD has one.
+(define (equality-gives-type? old new)
+  (cond ((tyvar? old) (not (tyvar? new)))
+	((and (tycon? old) (tycon? new)
+	      (eqv? (length (tycon-args old)) (length (tycon-args new))))
+	 (lisp:some (function equality-gives-type?) (tycon-args old) (tycon-args new)))
+	((and (tyapp? old) (tyapp? new)
+	      (eqv? (length (tyapp-args old)) (length (tyapp-args new))))
+	 (or (equality-gives-type? (tyapp-fun old) (tyapp-fun new))
+	     (lisp:some (function equality-gives-type?) (tyapp-args old) (tyapp-args new))))
+	(else '#f)))
+
 ;;; TypeFamilies (GHC), type/families.mumble.  The declarations go on
 ;;; these lists, which wrapup-module (module-parser.mumble) moves into the
 ;;; module: a family is a synonym-decl with family? set; an equation is
@@ -904,12 +1007,10 @@
     extra))
 
 ;;; The arrows of a kind: * -> * -> *, Type -> Type, (k -> Type) -> k.
-;;; (*kind-result-constraint?*: whether the kind's result is Constraint)
-(define *kind-result-constraint?* '#f)
 
 (define (parse-kind-arrows)
   (let ((n 0) (depth 0) (last '#f))
-    (do () ((or (memq *token* '(\; \} $\} eof |where| =))
+    (do () ((or (memq *token* '(\; \} $\} eof |where| = close-quote))
 		(and (eqv? depth 0) (eq-token? '\))))
 	    (setf *kind-result-constraint?* (equal? last "Constraint"))
 	    n)
@@ -959,7 +1060,16 @@
 ;;; data instance F t1 ... tn = constrs [deriving], newtype instance ...
 (define (parse-data-instance newtype?)
   (when (eq-token? '|instance|) (advance-token))
-  (let* ((lhs (parse-btype))
+  (let* ((lhs (let ((lhs (parse-btype)))
+		;; data instance F Int :: Type -> Type where ..
+		(when (eq-token? '\:\:)
+		  (advance-token)
+		  (dotimes (i (parse-kind-arrows))
+		    (setf (tycon-args lhs)
+			  (append (tycon-args lhs)
+				  (list (make tyvar (name (string->symbol
+							   (format '#f "k%~A" (1+ i))))))))))
+		lhs))
 	 ;; F:n by F's unqualified name (data instance U.Vector Bit, bitvec):
 	 ;; a family's instances are found by that prefix (locate-entity)
 	 (name (string->symbol
@@ -973,8 +1083,17 @@
 	 (simple (make tycon (name name) (def *undefined-def*)
 		       (args (map (lambda (v) (make tyvar (name v))) vars)))))
     (setf *special-derivings* '())
-    (require-token = (signal-missing-token "`='" "data instance"))
-    (let* ((constrs (parse-constrs))
+    (let* ((constrs (if (at-gadt-where?)
+			(begin
+			  (advance-token)
+			  (dynamic-let ((*gadt-instance-lhs* lhs))
+			    (start-layout
+			     (lambda (in-layout?) (parse-gadt-constrs simple in-layout?)))))
+			(token-case
+			 (= (parse-constrs))
+			 ((no-advance |deriving|) '())
+			 ;; (data instance F Int, without constructors)
+			 (else '()))))
 	   (deriving (parse-optional-deriving))
 	   (decl (make data-decl (context '()) (simple simple) (constrs constrs)
 		       (deriving deriving)

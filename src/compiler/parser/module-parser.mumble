@@ -159,8 +159,14 @@
     (parse-pattern-synonym)
     (terminate-topdecl mod-ast in-layout? 'topdecl))
    ;; StandaloneKindSignatures (GHC): type T :: kind, ignored (kinds
-   ;; are inferred)
+   ;; are inferred) but for a result Constraint, which makes T, if a type
+   ;; family, one of constraints
    ((no-advance satisfies at-standalone-kind-signature?)
+    (advance-token)
+    (let ((name (and (eq-token? 'conid) (string->symbol (car *token-args*)))))
+      (parse-kind-arrows)
+      (when (and name *kind-result-constraint?*)
+	(push name *constraint-families*)))
     (skip-to-decl-end)
     (terminate-topdecl mod-ast in-layout? 'topdecl))
    ;; TypeFamilies (GHC): type family, type instance, data family,
@@ -370,8 +376,10 @@
 
 (define (at-standalone-kind-signature?)
   (and (haskell98?) (eq-token? '|type|)
-       (memq (peek-1-type) '(conid \())
-       (eq? (peek-2-type) '\:\:)))
+       (or (and (eq? (peek-1-type) 'conid) (eq? (peek-2-type) '\:\:))
+	   ;; type (:+:) :: kind
+	   (and (eq? (peek-1-type) '\() (memq (peek-2-type) '(consym varsym))
+		(eq? (peek-toks 3 *token-stream*) '\:\:)))))
 
 ;;; Skips the rest of a declaration: up to the `;' or `}' ending it.
 
@@ -419,12 +427,14 @@
 	   (eq-token? 'splice-var)
 	   ;; (or an expression starting with a bracket: Agda's
 	   ;; [] <$ mapM_ (qAddDependentFile . dataPath) dataFiles)
+	   (eq-token? '|do|)
 	   (and (or (eq-token? 'varid) (eq-token? '\[) (eq-token? '\())
 		(naked-splice-ahead?))))))
 
 (define (naked-splice-ahead?)
   (let ((col *current-col*)
-	(depth 0)
+	;; (the first token is not in the stream: (+.) a b = ..)
+	(depth (if (memq *token* '(\( \[)) 1 0))
 	(result '#t))
     (do ((ts *token-stream* (cdr ts)))
 	((null? ts) result)
@@ -512,15 +522,14 @@
   (when (or (language-extension? "DuplicateRecordFields")
 	    (language-extension? "NoFieldSelectors"))
     (add-duplicate-record-fields mod-ast))
-  ;; GHC.Records' HasField "f" T a for each field of a type, solved as GHC
-  ;; does, in a module that imports GHC.Records
+  ;; GHC.Records' getField is e.f, and a use of a field that several types
+  ;; have (prec/scope.mumble's field-getter)
   (when (and (not (eq? (module-name mod-ast) '|GHC.Records|))
-	     (lisp:some (lambda (i) (eq? (import-decl-module-name i) '|GHC.Records|))
-			(module-imports mod-ast)))
+	     (or (language-extension? "OverloadedRecordDot")
+		 (not (null? (module-duplicate-fields mod-ast)))))
     (push (make import-decl (module-name '|GHC.Records|) (mode 'all)
 		(specs '()) (renamings '()) (qualified? '#t) (as-name '#f))
-	  (module-imports mod-ast))
-    (add-has-field-instances mod-ast))
+	  (module-imports mod-ast)))
   ;; MagicHash: Addr# literals call GHC.Exts.addrLit# (lexer.mumble)
   (when (and (language-extension? "MagicHash")
 	     ;; GHC.Exts and the primops it re-exports (they need no literals)
@@ -973,10 +982,11 @@
 ;;; DuplicateRecordFields (GHC): a field name used by several types of
 ;;; the module is renamed f%T in each type T (its selector).  A record
 ;;; construction, pattern or update finds the field through the
-;;; constructor (prec/scope.mumble's resolve-field-bindings), and a use
-;;; of f as a function (OverloadedRecordDot's e.f) is getField%f of the
-;;; generated class HasField%f r a | r -> a, which has an instance for
-;;; each T.
+;;; constructor (prec/scope.mumble's resolve-field-bindings); a use of f as
+;;; a function is GHC.Records' getField @"f" (type/mp-classes.mumble solves
+;;; HasField "f" T a); an update that its fields' names do not decide,
+;;; e {f = v}, is setField%f e v of the generated class SetField%f r a |
+;;; r -> a, which has an instance for each T.
 
 (define (add-duplicate-record-fields mod-ast)
   (let ((owners '()))   ; (field . data-decls)
@@ -988,83 +998,59 @@
 	  (if e (setf (cdr e) (cons d (cdr e))) (push (list label d) owners)))))
     (dolist (e owners)
       ;; (NoFieldSelectors: every field is renamed, so none is a function
-      ;; of its own name; e.f still works through the generated class)
+      ;; of its own name; e.f still works through HasField)
       (when (or (pair? (cddr e)) (language-extension? "NoFieldSelectors"))
 	(let ((field (car e)))
 	  (push field (module-duplicate-fields mod-ast))
-	  (push (has-field-class field) (module-classes mod-ast))
+	  (push (set-field-class field) (module-classes mod-ast))
 	  (dolist (d (cdr e))
 	    (let ((tname (tycon-name (data-decl-simple d))))
-	      (push (has-field-instance field d) (module-instances mod-ast))
+	      (push (set-field-instance field d) (module-instances mod-ast))
 	      (dolist (c (data-decl-constrs d))
 		(setf (constr-field-labels c)
 		      (map (lambda (l) (if (eq? l field) (renamed-field field tname) l))
 			   (constr-field-labels c)))))))))))
 
-;;; instance HasField "f" (T a ..) ft where getField = f, for each field f
-;;; of each type T of the module (f%T when DuplicateRecordFields or
-;;; NoFieldSelectors renamed it).
-(define (add-has-field-instances mod-ast)
-  (dolist (d (module-algdatas mod-ast))
-    (let ((simple (data-decl-simple d))
-	  (done '()))
-      (dolist (c (data-decl-constrs d))
-	(dolist (label (constr-field-labels c))
-	  (when (and label (not (memq label done)))
-	    (push label done)
-	    (let* ((s (symbol->string label))
-		   (pct (lisp:position #\% s))
-		   (field (if pct (substring s 0 pct) s))
-		   (head (make tycon (name (tycon-name simple)) (def *undefined-def*)
-			       (args (map (lambda (v) (make tyvar (name (tyvar-name v))))
-					  (tycon-args simple)))))
-		   (ftype (field-type-of label d)))
-	      (when ftype
-		(push (make instance-decl (context '())
-			    (class (make class-ref (name '|GHC.Records.HasField|)
-					 (class *undefined-def*)))
-			    (simple head)
-			    (decls (list (**define '|getField| '()
-						   (generated-var-ref label))))
-			    (types (list (symbol-literal-type field) head ftype))
-			    (mcontext '()))
-		      (module-instances mod-ast))))))))))
-
 (define (renamed-field field tname)
-  (string->symbol (format '#f "~A%~A" field tname)))
+  (string->symbol (string-append (symbol->string field) "%" (symbol->string tname))))
 
-(define (has-field-class-name field)
-  (string->symbol (format '#f "HasField%~A" field)))
+(define (set-field-class-name field)
+  (string->symbol (format '#f "SetField%~A" field)))
 
-(define (has-field-getter field)
-  (string->symbol (format '#f "getField%~A" field)))
+(define (field-setter field)
+  (string->symbol (format '#f "setField%~A" field)))
 
-(define (has-field-class field)
-  (make class-decl
-	(class (make class-ref (name (has-field-class-name field)) (class *undefined-def*)))
-	(super-classes '())
-	(class-var '|r|)
-	(decls (list (make signdecl
-			   (vars (list (generated-var-ref (has-field-getter field))))
-			   (signature (make signature (context '())
-					    (type (**tycon/def (core-symbol "Arrow")
-							       (list (make tyvar (name '|r|))
-								     (make tyvar (name '|a|))))))))))
-	(class-vars '(|r| |a|))
-	(fundeps (list (tuple '(|r|) '(|a|))))))
+(define (set-field-class field)
+  (let ((arrow (lambda (a b) (**tycon/def (core-symbol "Arrow") (list a b))))
+	(r (lambda () (make tyvar (name '|r|)))))
+    (make class-decl
+	  (class (make class-ref (name (set-field-class-name field)) (class *undefined-def*)))
+	  (super-classes '())
+	  (class-var '|r|)
+	  (decls (list (make signdecl
+			     (vars (list (generated-var-ref (field-setter field))))
+			     (signature (make signature (context '())
+					      (type (funcall arrow (funcall r)
+							     (funcall arrow (make tyvar (name '|a|))
+								      (funcall r)))))))))
+	  (class-vars '(|r| |a|))
+	  (fundeps (list (tuple '(|r|) '(|a|)))))))
 
-(define (has-field-instance field d)
+(define (set-field-instance field d)
   (let* ((simple (data-decl-simple d))
 	 (head (make tycon (name (tycon-name simple)) (def *undefined-def*)
 		     (args (map (lambda (v) (make tyvar (name (tyvar-name v))))
 				(tycon-args simple)))))
 	 (ftype (field-type-of field d)))
     (make instance-decl (context '())
-	  (class (make class-ref (name (has-field-class-name field)) (class *undefined-def*)))
+	  (class (make class-ref (name (set-field-class-name field)) (class *undefined-def*)))
 	  (simple head)
-	  (decls (list (**define (has-field-getter field) '()
-				 (generated-var-ref
-				  (renamed-field field (tycon-name simple))))))
+	  (decls (list (**define (field-setter field) '(|r%| |v%|)
+				 (make record-update
+				       (exp (generated-var-ref '|r%|))
+				       (fields (list (tuple (generated-var-ref
+							     (renamed-field field (tycon-name simple)))
+							    (generated-var-ref '|v%|))))))))
 	  (types (list head ftype))
 	  (mcontext '()))))
 

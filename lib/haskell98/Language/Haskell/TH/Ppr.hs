@@ -1,11 +1,12 @@
-{-# LANGUAGE LambdaCase, FlexibleInstances #-}
+{-# LANGUAGE LambdaCase, FlexibleInstances, ViewPatterns #-}
 -- Language.Haskell.TH.Ppr (template-haskell 2.24.0.0).
 --
 -- From GHC's sources, BSD licence (Language/Haskell/LICENSE.template-haskell),
 -- (c) The University Court of the University of Glasgow:
 --   ghc-boot-th 9.14.1's GHC/Boot/TH/Ppr.hs
 -- Changes for Yale Haskell:
---   - the imports.
+--   - the imports;
+--   - pprInfixT's operators that YaleSplice marked.
 module Language.Haskell.TH.Ppr where
     -- All of the exports from this module should
     -- be "public" functions.  The main module TH
@@ -887,6 +888,8 @@ pprParendType = pprType appPrec
 
 pprInfixT :: Precedence -> Type -> Doc
 pprInfixT p = \case
+  UInfixT x (unmarked -> Just n) y ->
+    parensIf (p >= unopPrec) (chained x <+> pprName' Infix n <+> chained y)
   InfixT x n y          -> with x n y ""  opPrec
   UInfixT x n y         -> with x n y ""  unopPrec
   PromotedInfixT x n y  -> with x n y "'" opPrec
@@ -897,6 +900,11 @@ pprInfixT p = \case
       parensIf
         (p >= p')
         (pprType opPrec x <+> text prefix <> pprName' Infix n <+> pprType opPrec y)
+    -- (Yale Haskell's: an operator that YaleSplice marked)
+    chained t@(UInfixT _ (unmarked -> Just _) _) = pprType noPrec t
+    chained t = pprType opPrec t
+    unmarked (Name (OccName ('\1' : o)) f) = Just (Name (OccName o) f)
+    unmarked _ = Nothing
 
 instance Ppr Type where
     ppr = pprType noPrec

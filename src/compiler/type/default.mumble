@@ -60,13 +60,28 @@
 	      ((and strings? (is-string-class? class)))
 	      ((not (eq? (class-kind class) 'standard))
 	       (setf non-standard? '#t))))
-      (cond ((or non-standard? (not numeric?))
+      (cond ((and (extended-default-rules? module)
+		  (or numeric? (lisp:some (function interactive-class?) classes)))
+	     ;; ExtendedDefaultRules (GHC): () and [] too, before the
+	     ;; module's, for any classes with one of these among them
+	     (find-default-type type classes classes
+			(append (list (**ntycon (core-symbol "UnitType") '())
+				      (**ntycon (core-symbol "List") '()))
+				(tuple-2-2 (assq module *default-decls*)))))
+	    ((or non-standard? (not numeric?))
 	     (signal-ambiguous-type type classes def)
 	     '#f)
 	    (else
 	     (find-default-type type classes classes
 			(append (tuple-2-2 (assq module *default-decls*))
 				(if strings? (list *string-type*) '()))))))))))
+
+(define (extended-default-rules? module)
+  (let ((m (table-entry *modules* module)))
+    (and m (mem-string "ExtendedDefaultRules" (module-extensions m)))))
+
+(define (interactive-class? class)
+  (memq (def-name class) '(|Show| |Eq| |Ord| |Foldable| |Traversable|)))
 
 (define (is-string-class? class)
   (eq? (def-name class) '|IsString|))

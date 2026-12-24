@@ -1,0 +1,4 @@
+1 :& "a" :& True :& HNil
+(True,False,3,["1","\"a\"","True"])
+321
+["'c'","Just 2.5"]

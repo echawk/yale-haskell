@@ -46,7 +46,11 @@
      ((no-advance satisfies at-qualified-do?)
       (let ((q (qualified-do-word? (car *token-args*))))
 	(advance-token)
-	(parse-possible-app (parse-do q))))
+	(parse-possible-app (dynamic-let ((*rec-qualifier* q)) (parse-do q)))))
+     ((no-advance satisfies at-qualified-mdo?)
+      (let ((q (qualified-mdo-word? (car *token-args*))))
+	(advance-token)
+	(parse-possible-app (dynamic-let ((*rec-qualifier* q)) (parse-mdo)))))
      ;; RecursiveDo (GHC): mdo
      ((no-advance satisfies at-mdo?)
       (advance-token)
@@ -439,12 +443,9 @@
 		     ;; scope (RebindableSyntax, as GHC requires)
 		     (let ((acc exp))
 		       (dolist (f fields)
-			 (setf acc (**app (make type-app
-						(exp (generated-var-ref '|setField|))
-						(type (symbol-literal-type
-						       (symbol->string
-							(var-ref-name (tuple-2-1 f))))))
-					  (tuple-2-2 f) acc)))
+			 (setf acc (overloaded-field-update
+				    acc (field-path (symbol->string (var-ref-name (tuple-2-1 f))))
+				    (tuple-2-2 f))))
 		       acc)
 		     (make record-update (exp exp) (fields fields))))))))
       (if (eq? *token* 'record-dot)
@@ -475,10 +476,23 @@
 	(token-case
 	 (var
 	  (let ((field (var->ast)))
+	    ;; e {f.g = v} (OverloadedRecordUpdate): the names, a space
+	    ;; between them
+	    (when (and (eq? *token* 'record-dot) (language-extension? "OverloadedRecordUpdate"))
+	      (setf field (generated-var-ref (var-ref-name field)))
+	      (do () ((not (eq? *token* 'record-dot)))
+		(setf (var-ref-name field)
+		      (string->symbol (string-append (symbol->string (var-ref-name field)) " "
+						     (car *token-args*))))
+		(advance-token)))
 	    (if (and (haskell98?) (not (eq-token? '=)))
 		(push (tuple field
 			     (funcall make-pun
-				      (unqualified-name (var-ref-name field))))
+				      (let* ((s (symbol->string (var-ref-name field)))
+					     (i (lisp:position #\space s :from-end '#t)))
+					(if i
+					    (string->symbol (substring s (1+ i) (string-length s)))
+					    (unqualified-name (var-ref-name field))))))
 		      bindings)
 		(begin
 		  (require-token = (signal-missing-token eq-name what))
@@ -514,7 +528,10 @@
 		    (lambda (x) (**app (arrow-con "Right") x)))))
     ;; LexicalNegation: -x, tight, is negate x (lexer.mumble)
     (tight-minus
-     (make app (fn (**var/def (core-symbol "negate"))) (arg (parse-aexp))))
+     (make app (fn (if (language-extension? "RebindableSyntax")
+		       (generated-var-ref '|negate|)
+		       (**var/def (core-symbol "negate"))))
+	   (arg (parse-aexp))))
     (con (magic-hash-con (con->ast)))
     (literal (overloaded-string (literal->ast)))
     ((no-advance ipvar)
@@ -559,6 +576,15 @@
     (\(
      (token-case
        (\) (**con/def (core-symbol "UnitConstructor")))
+       ;; Arrows: a control operator and its commands, (| e c1 .. cn |)
+       ((no-advance satisfies at-command-form?)
+	(advance-token)
+	(let ((parts '()))
+	  (do () ((eq-token? '\|))
+	    (push (parse-aexp) parts))
+	  (advance-token)
+	  (require-token \) (signal-missing-token "`|)'" "a control operator's commands"))
+	  (command-form-exp (reverse parts))))
        ;; OverloadedRecordDot: (.f) is f, (.f.g) is g . f
        ((no-advance record-dot-section)
 	(let ((fields (list (record-dot-field (car *token-args*)))))
@@ -597,27 +623,28 @@
 	       (token-case
 		 (\] (overloaded-list (make list-exp (exps (list exp exp2)))))
 		 (\.\. (token-case
-			 (\] (make sequence-then (from exp) (then exp2)))
+			 (\] (overloaded-list (make sequence-then (from exp) (then exp2))))
 			 (else
 			   (let ((exp3 (parse-exp)))
 			     (require-token
 			       \]
 			       (signal-missing-token
 				 "`]'" "sequence expression"))
-			     (make sequence-then-to (from exp) (then exp2)
-				                    (to exp3))))))
+			     (overloaded-list
+			      (make sequence-then-to (from exp) (then exp2)
+				    (to exp3)))))))
 		 (else
 		  (overloaded-list
 		   (make list-exp
 			 (exps `(,exp ,exp2 ,@(parse-exp-list)))))))))
 	 (\.\. (token-case
-		 (\] (make sequence (from exp)))
+		 (\] (overloaded-list (make sequence (from exp))))
 		 (else
 		  (let ((exp2 (parse-exp)))
 		    (require-token
 		      \]
 		      (signal-missing-token "`]'" "sequence expression"))
-		    (make sequence-to (from exp) (to exp2))))))
+		    (overloaded-list (make sequence-to (from exp) (to exp2)))))))
 	 (\] (overloaded-list (make list-exp (exps (list exp)))))
 	 (\| (parse-list-comp exp))
 	 (else
@@ -715,6 +742,18 @@
 	 (char=? (string-ref s (- n 3)) #\.)
 	 (string=? (substring s (- n 2) n) "do")
 	 (substring s 0 (- n 3)))))
+
+(define (qualified-mdo-word? s)
+  (let ((n (string-length s)))
+    (and (> n 4)
+	 (string=? (substring s (- n 4) n) ".mdo")
+	 (substring s 0 (- n 4)))))
+
+(define (at-qualified-mdo?)
+  (and (eq? *token* 'varid)
+       (language-extension? "QualifiedDo")
+       (language-extension? "RecursiveDo")
+       (qualified-mdo-word? (car *token-args*))))
 
 ;;; UnboxedSums (GHC): (# a | b #) is an ordinary sum, Either a b; with
 ;;; n alternatives, Either a (Either b ..).  After the (#: the bars
@@ -1117,8 +1156,12 @@
 (define (overloaded-string exp)
   (if (and (is-type? 'string-const exp)
 	   (language-extension? "OverloadedStrings"))
-      (make app (fn (generated-var-ref '|Data.String.fromString|)) (arg exp))
+      (make app (fn (rebindable-var '|fromString| '|Data.String.fromString|)) (arg exp))
       exp))
+
+;;; NAME, the one in scope, with RebindableSyntax; else GLOBAL.
+(define (rebindable-var name global)
+  (generated-var-ref (if (language-extension? "RebindableSyntax") name global)))
 
 ;;; MagicHash (GHC): the boxing constructors I#, D#, F#, C#, W# are the
 ;;; identity (an Int# is an Int here; GHC.Exts), in expressions and,
@@ -1145,14 +1188,45 @@
 	    (body (generated-var-ref '|box%|)))
       exp))
 
+;;; e {f = v}, or e {f.g = v}: e's f with its g made v.
+(define (overloaded-field-update e path v)
+  (let ((set (lambda (v e)
+	       (**app (make type-app
+			    (exp (generated-var-ref '|setField|))
+			    (type (symbol-literal-type (car path))))
+		      v e))))
+    (if (null? (cdr path))
+	(funcall set v e)
+	(let ((r (string->symbol (format '#f "r%~A" (length path)))))
+	  (**app (make lambda (pats (list (make var-pat (var (generated-var-ref r)))))
+		       (body (funcall set
+				      (overloaded-field-update
+				       (**app (make type-app
+						    (exp (generated-var-ref '|getField|))
+						    (type (symbol-literal-type (car path))))
+					      (generated-var-ref r))
+				       (cdr path) v)
+				      (generated-var-ref r))))
+		 e)))))
+
+(define (field-path s)
+  (let ((i (lisp:position #\space s)))
+    (if i
+	(cons (substring s 0 i) (field-path (substring s (1+ i) (string-length s))))
+	(list s))))
+
 ;;; OverloadedLists (GHC): a list literal is GHC.IsList.fromList [...]
 ;;; (the module gets an implicit qualified import of GHC.IsList,
-;;; module-parser.mumble).  Ranges and comprehensions stay lists.
+;;; module-parser.mumble).  Comprehensions stay lists.
 
 (define (overloaded-list exp)
-  (if (language-extension? "OverloadedLists")
-      (make app (fn (generated-var-ref '|GHC.IsList.fromList|)) (arg exp))
-      exp))
+  (cond ((not (language-extension? "OverloadedLists")) exp)
+	((is-type? 'list-exp exp)
+	 (**app (rebindable-var '|fromListN| '|GHC.IsList.fromListN|)
+		(**int (length (list-exp-exps exp)))
+		exp))
+	(else
+	 (make app (fn (rebindable-var '|fromList| '|GHC.IsList.fromList|)) (arg exp)))))
 
 ;;; RecursiveDo (GHC).  rec ss, the variables vs bound in ss, is
 ;;;   vs <- Control.Monad.Fix.mfix (\~vs -> do { ss; return vs })
@@ -1173,22 +1247,32 @@
    (save-parser-context
     (let ((stmts (start-layout (function parse-stmts))))
       (if (null? (cdr stmts))
-	  (make do-exp (stmts stmts))
+	  (make do-exp (stmts stmts) (qualifier (dynamic *rec-qualifier*)))
 	  (make do-exp
+		(qualifier (dynamic *rec-qualifier*))
 		(stmts (list (build-rec-stmt (lisp:butlast stmts))
 			     (car (last stmts))))))))))
+
+;;; (QualifiedDo: M.do's rec and M.mdo use M's mfix and return)
+(define *rec-qualifier* '#f)
+
+(define (rec-operator name default)
+  (if (dynamic *rec-qualifier*)
+      (generated-var-ref (string->symbol (string-append (dynamic *rec-qualifier*) "." name)))
+      default))
 
 (define (build-rec-stmt stmts)
   (let ((names (rec-bound-names stmts)))
     (make qual-generator
 	  (pat (make irr-pat (pattern (names->tuple-pat names))))
-	  (exp (**app (generated-var-ref '|Control.Monad.Fix.mfix|)
+	  (exp (**app (rec-operator "mfix" (generated-var-ref '|Control.Monad.Fix.mfix|))
 		      (make lambda
 			    (pats (list (make irr-pat (pattern (names->tuple-pat names)))))
 			    (body (make do-exp
+					(qualifier (dynamic *rec-qualifier*))
 					(stmts (append stmts
 						       (list (make qual-filter
-								   (exp (**app (**var/def (core-symbol "return"))
+								   (exp (**app (rec-operator "return" (**var/def (core-symbol "return")))
 									       (names->tuple-exp names)))))))))))))))
 
 (define (rec-bound-names stmts)
@@ -1208,7 +1292,7 @@
 (define (record-dot-field name)
   (string->symbol (string-append "%dot." name)))
 ;;; Arrows (GHC): proc p -> cmd, translated here into the Arrow class's
-;;; combinators (Paterson's translation, without rec and banana brackets).
+;;; combinators (Paterson's translation).
 ;;; The command is parsed as an expression -- f -< e is then an infix use
 ;;; of the operator -<, do and if are as in expressions -- and taken
 ;;; apart.  T(p, cmd) is an arrow from the type of p:
@@ -1222,8 +1306,24 @@
 ;;;   T(p, let ds in c)        = likewise
 ;;;   T(p, if e then c1 else c2) = arr (\x@p -> if e then Left x else Right x)
 ;;;                              >>> (T(p, c1) ||| T(p, c2))
+;;;   T(p, case e of { pi | gi -> ci }) = the same with the choice of ci,
+;;;                              the variables vi of pi beside the input:
+;;;                              arr (\x@p -> case e of pi | gi -> INi (vi, x))
+;;;                              >>> (T((v1, p), c1) ||| (T((v2, p), c2) ||| ..))
+;;;   T(p, do { rec { ss }; ss' }) = the rec's variables vs fed back by loop:
+;;;                              vs <- loop (T((p, ~vs), do { ss; returnA -<
+;;;                              (vs, vs) }))
+;;; A control operator's commands, (| e c1 .. cn |) or c1 `op` c2, take
+;;; the environment and a stack of arguments, (x, (a1, (a2, ()))):
+;;;   T(p, (| e c1 .. cn |))   = arr (\x@p -> (x, ())) >>> e S(p, c1) .. S(p, cn)
+;;;   S(p, \q1 q2 -> c)       = T((p, (q1, (q2, _))), c)
+;;;   T(p, (| e c1 .. cn |) e1) = arr (\x@p -> (x, (e1, ()))) >>> e S(p, c1) ..
+;;;   T(p, (\q -> c) e1)      = arr (\x@p -> (e1, x)) >>> T((q, p), c)
 ;;; The combinators are Control.Arrow's whatever the module imports
 ;;; (%arrow.NAME, resolved by prec/scope.mumble).
+
+(define (at-command-form?)
+  (and (eq-token? '\|) (language-extension? "Arrows")))
 
 (define (at-proc?)
   (and (at-varid-named? "proc")
@@ -1292,9 +1392,209 @@
 	((is-type? 'let cmd)
 	 (translate-command-let pat (let-decls cmd)
 				(lambda (p) (translate-command p (let-body cmd)))))
-	(else
-	 (parser-error 'arrow-command
-	   "This command is not supported in proc notation (only -<, -<<, do, let and if)."))))
+	((and (is-type? 'case cmd) (pair? (case-alts cmd)))
+	 (translate-command-case pat cmd))
+	((command-form cmd)
+	 (let* ((form (command-form cmd))
+		(args (tuple-2-2 form)))
+	   (arrow-compose
+	    (arrow-arr-as pat
+	      (lambda (x)
+		(let ((stack (**con/def (core-symbol "UnitConstructor"))))
+		  (dolist (a (reverse args))
+		    (setf stack (**tuple a stack)))
+		  (**tuple x stack))))
+	    (**app/l (car (tuple-2-1 form))
+		     (map (lambda (c) (translate-stacked-command pat c))
+			  (cdr (tuple-2-1 form)))))))
+	((and (is-type? 'app cmd) (is-type? 'lambda (command-head cmd)))
+	 ;; (\q1 .. qn -> c) e1 .. en
+	 (let* ((lam (command-head cmd))
+		(args (command-arguments cmd))
+		(n (min (length args) (length (lambda-pats lam))))
+		(qs (list-head (lambda-pats lam) n)))
+	   (when (not (eqv? (length args) (length (lambda-pats lam))))
+	     (signal-unsupported-command))
+	   (arrow-compose
+	    (arrow-arr-as pat (lambda (x) (**tuple (**tuple/l args) x)))
+	    (translate-command (**pcon/tuple (list (**tuple-pat qs)
+						   (shadow-pattern pat qs)))
+			       (lambda-body lam)))))
+	((and (is-type? 'pp-exp-list cmd) (null? (cdr (pp-exp-list-exps cmd))))
+	 (translate-command pat (car (pp-exp-list-exps cmd))))
+	((and (is-type? 'pp-exp-list cmd) (command-operator-application cmd))
+	 (translate-command pat (command-operator-application cmd)))
+	(else (signal-unsupported-command))))
+
+(define (signal-unsupported-command)
+  (parser-error 'arrow-command
+    "This is not a command (proc notation has f -< e, f -<< e, do, let, if, case,~%~
+     (| e c .. |), an operator between commands, and \\p -> c applied)."))
+
+;;; c1 op c2 op c3 (one operator, taken as left-associative): the control
+;;; operator op's form; #f for anything else.
+(define (command-operator-application cmd)
+  (let* ((exps (pp-exp-list-exps cmd))
+	 (op (and (pair? (cdr exps)) (cadr exps))))
+    (and op (eqv? (lisp:mod (length exps) 2) 1)
+	 (is-type? 'var-ref op) (var-ref-infix? op)
+	 (let ((result (car exps)) (ok '#t))
+	   (do ((l (cdr exps) (cddr l))) ((null? l))
+	     (if (and (is-type? 'var-ref (car l)) (eq? (var-ref-name (car l)) (var-ref-name op)))
+		 (setf result (command-form-exp (list (generated-var-ref (var-ref-name op))
+						      result (cadr l))))
+		 (setf ok '#f)))
+	   (and ok result)))))
+
+;;; (| e c1 .. cn |): the application of %command-form to e, c1, .., cn.
+(define (command-form-exp parts)
+  (**app/l (generated-var-ref '|%command-form|) (list (make list-exp (exps parts)))))
+
+;;; For a control operator's form, perhaps applied: (tuple parts arguments).
+(define (command-form cmd)
+  (let ((head (command-head cmd))
+	(args (command-arguments cmd)))
+    (and (is-type? 'var-ref head) (eq? (var-ref-name head) '|%command-form|)
+	 (tuple (list-exp-exps (car args)) (cdr args)))))
+
+(define (command-head cmd)
+  (if (is-type? 'app cmd) (command-head (app-fn cmd)) cmd))
+(define (command-arguments cmd)
+  (if (is-type? 'app cmd)
+      (append (command-arguments (app-fn cmd)) (list (app-arg cmd)))
+      '()))
+
+;;; A control operator's argument: a command whose input is (x, stack).
+(define (translate-stacked-command pat cmd)
+  (let ((cmd (if (and (is-type? 'pp-exp-list cmd) (null? (cdr (pp-exp-list-exps cmd))))
+		 (car (pp-exp-list-exps cmd))
+		 cmd)))
+    (if (is-type? 'lambda cmd)
+	(let ((stack (make wildcard-pat))
+	      (qs (lambda-pats cmd)))
+	  (dolist (q (reverse qs))
+	    (setf stack (**pcon/tuple (list q stack))))
+	  (translate-command (**pcon/tuple (list (shadow-pattern pat qs) stack))
+			     (lambda-body cmd)))
+	(translate-command (**pcon/tuple (list pat (make wildcard-pat))) cmd))))
+
+;;; PAT, but for the variables that NEW's patterns bind.
+(define (shadow-pattern pat new)
+  (let ((names (lisp:mapcan (lambda (p) (map (function var-ref-name) (collect-pattern-vars p)))
+			    new)))
+    (shadow-pattern/names pat names)))
+
+(define (shadow-pattern/names pat names)
+  (if (null? names)
+      pat
+      (copy-pattern pat (map (lambda (n) (tuple n (make wildcard-pat))) names))))
+
+;;; case: each right-hand side is a command with its own input.  The
+;;; commands are a balanced choice, Left and Right by its halves.
+(define (translate-command-case pat cmd)
+  (let ((commands '())   ; (pattern . command), latest first
+	(n 0))
+    (dolist (a (case-alts cmd))
+      (incf n (length (alt-rhs-list a))))
+    (let ((i -1)
+	  (x (string->symbol (format '#f "proc%~A" (incf *view-pattern-count*)))))
+      (let ((alts
+	     (map
+	      (lambda (a)
+		(let* ((vars (append
+			      (map (function var-ref-name) (collect-pattern-vars (alt-pat a)))
+			      (decls-bound-names (alt-where-decls a)))))
+		  (make alt (pat (alt-pat a))
+			(where-decls (alt-where-decls a))
+			(rhs-list
+			 (map (lambda (r)
+				(incf i)
+				(let ((vars (append (guard-bound-names (guarded-rhs-guard r))
+						    vars)))
+				  (setf vars (lisp:remove-duplicates vars))
+				  (push (cons (**pcon/tuple
+					       (list (names-pattern vars)
+						     (shadow-pattern/names pat vars)))
+					      (guarded-rhs-rhs r))
+					commands)
+				  (make guarded-rhs (guard (guarded-rhs-guard r))
+					(rhs (choice-injection
+					      i n
+					      (**tuple (names-tuple vars)
+						       (generated-var-ref x)))))))
+			      (alt-rhs-list a))))))
+	      (case-alts cmd))))
+	(arrow-compose
+	 (**app (arrow-ref "arr")
+		(make lambda
+		      (pats (list (make as-pat (var (generated-var-ref x))
+					(pattern (copy-pattern pat '())))))
+		      (body (make case (exp (case-exp cmd)) (alts alts)))))
+	 (choice-of-commands (reverse commands)))))))
+
+(define (names-tuple names)
+  (**tuple/l (map (function generated-var-ref) names)))
+(define (names-pattern names)
+  (**tuple-pat (map (lambda (v) (make var-pat (var (generated-var-ref v)))) names)))
+
+;;; Command I of N's input EXP, as choice-of-commands takes them apart.
+(define (choice-injection i n exp)
+  (if (eqv? n 1)
+      exp
+      (let ((half (quotient n 2)))
+	(if (< i half)
+	    (**app (arrow-con "Left") (choice-injection i half exp))
+	    (**app (arrow-con "Right") (choice-injection (- i half) (- n half) exp))))))
+
+(define (choice-of-commands commands)
+  (if (null? (cdr commands))
+      (translate-command (car (car commands)) (cdr (car commands)))
+      (let ((half (quotient (length commands) 2)))
+	(**app (arrow-ref "|||")
+	       (choice-of-commands (list-head commands half))
+	       (choice-of-commands (list-tail commands half))))))
+
+(define (decls-bound-names decls)
+  (lisp:mapcan (lambda (d)
+		 (if (is-type? 'valdef d)
+		     (map (function var-ref-name) (collect-pattern-vars (valdef-lhs d)))
+		     '()))
+	       decls))
+
+(define (guard-bound-names guard)
+  (if (is-type? 'pattern-guard guard)
+      (lisp:mapcan (lambda (q)
+		     (cond ((is-type? 'qual-generator q)
+			    (map (function var-ref-name)
+				 (collect-pattern-vars (qual-generator-pat q))))
+			   ((is-type? 'qual-let q) (decls-bound-names (qual-let-decls q)))
+			   (else '())))
+		   (pattern-guard-quals guard))
+      '()))
+
+;;; rec in a command do, parsed as vs <- mfix (\~vs -> do { ss; return vs })
+;;; (rec-stmt): its statements, or #f.
+(define (command-rec-stmts s)
+  (let ((e (qual-generator-exp s)))
+    (and (is-type? 'app e) (is-type? 'var-ref (app-fn e))
+	 (eq? (var-ref-name (app-fn e)) '|Control.Monad.Fix.mfix|)
+	 (is-type? 'lambda (app-arg e))
+	 (is-type? 'do-exp (lambda-body (app-arg e)))
+	 (lisp:butlast (do-exp-stmts (lambda-body (app-arg e)))))))
+
+(define (translate-command-rec pat names stmts)
+    (**app (arrow-ref "loop")
+	   (translate-command-stmts
+	    (**pcon/tuple (list (shadow-pattern/names pat names)
+				(make irr-pat (pattern (names-pattern names)))))
+	    (append stmts
+		    (list (make qual-filter
+				(exp (make pp-exp-list
+					   (exps (list (arrow-ref "returnA")
+						       (make var-ref (name '|-<|) (infix? '#t)
+							     (var *undefined-def*))
+						       (**tuple (names-tuple names)
+								(names-tuple names))))))))))))
 
 (define (translate-command-stmts pat stmts)
   (let ((s (car stmts)))
@@ -1304,9 +1604,19 @@
 	       (parser-error 'arrow-command "The last statement of a command do must be a command.")))
 	  ((is-type? 'qual-generator s)
 	   (arrow-compose
-	    (arrow-dup-first (translate-command pat (qual-generator-exp s)))
-	    (translate-command-stmts (**pcon/tuple (list (qual-generator-pat s) pat))
-				     (cdr stmts))))
+	    (arrow-dup-first (let ((rec (command-rec-stmts s)))
+			       (if rec
+				   (let ((names (map (function var-ref-name)
+						     (collect-pattern-vars
+						      (qual-generator-pat s)))))
+				     (setf (qual-generator-pat s)
+					   (make irr-pat (pattern (names-pattern names))))
+				     (translate-command-rec pat names rec))
+				   (translate-command pat (qual-generator-exp s)))))
+	    (translate-command-stmts
+	     (**pcon/tuple (list (qual-generator-pat s)
+				 (shadow-pattern pat (list (qual-generator-pat s)))))
+	     (cdr stmts))))
 	  ((is-type? 'qual-filter s)
 	   (arrow-compose
 	    (arrow-dup-first (translate-command pat (qual-filter-exp s)))
@@ -1332,7 +1642,7 @@
      (funcall rest-fn
 	      (**pcon/tuple (list (**tuple-pat (map (lambda (v) (make var-pat (var (generated-var-ref v))))
 						    vars))
-				  pat))))))
+				  (shadow-pattern/names pat vars)))))))
 
 (define (arrow-tail-position exps)
   (lisp:position-if (lambda (e) (and (is-type? 'var-ref e)

@@ -417,7 +417,10 @@
    ;; the multi-parameter dictionaries (quantified constraints among them)
    ;; given where it was made: a polymorphic argument's context
    ;; (util/constructors.mumble's *local-mp-params*)
-   (given-locals (type list) (default '()))))
+   (given-locals (type list) (default '()))
+   ;; the GADT matches around it (type/existentials.mumble's
+   ;; *gadt-index-refinements*)
+   (gadt-matches (type list) (default '()))))
 
 (define-struct method-placeholder
   (include placeholder)

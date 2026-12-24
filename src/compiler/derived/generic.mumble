@@ -164,7 +164,8 @@
 	  (generic-promoted-type (generic-con '|MetaSel|)
 	    (list (if label
 		      (generic-promoted-type (data-module-def '|PreludeCore| '|Just|)
-			(list (generic-symbol-type (symbol->string (def-name label)))))
+			(list (generic-symbol-type
+			       (symbol->string (field-original-name label)))))
 		      (generic-promoted-type (data-module-def '|PreludeCore| '|Nothing|) '()))
 		  (generic-promoted-type (generic-con '|NoSourceUnpackedness|) '())
 		  (generic-promoted-type

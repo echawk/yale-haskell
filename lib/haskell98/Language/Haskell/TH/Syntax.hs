@@ -344,8 +344,12 @@ class (MonadIO m, MonadFail m) => Quasi m where
 instance Quasi IO where
   qNewName = newNameIO
 
-  qReport True  msg = hPutStrLn stderr ("Template Haskell error: " ++ msg)
-  qReport False msg = hPutStrLn stderr ("Template Haskell error: " ++ msg)
+  -- (held back inside recover: those of an action that fails are dropped)
+  qReport isError msg = do
+    held <- readIORef yaleHeldMessages
+    case held of
+      Just ms -> writeIORef yaleHeldMessages (Just ((isError, msg) : ms))
+      Nothing -> hPutStrLn stderr ("Template Haskell error: " ++ msg)
 
   qLookupName isType s  = do
     r <- primTHQuery (if isType then "lookup-type" else "lookup-value") s
@@ -356,7 +360,15 @@ instance Quasi IO where
       _ -> Nothing
   qReify                = reifyIO
   -- (not looked up yet: as for a name without a fixity declaration)
-  qReifyFixity _        = return Nothing
+  qReifyFixity nm       = do
+    r <- primTHQuery "fixity" (nsOf nm ++ "\n" ++ maybe "" id (nameModule nm) ++ "\n" ++ nameBase nm)
+    return (case words r of
+              [p, a] -> Just (Fixity (read p) (case a of { "l" -> InfixL; "r" -> InfixR; _ -> InfixN }))
+              _ -> Nothing)
+    where nsOf (Name _ (NameG TcClsName _ _)) = "tc"
+          nsOf (Name _ (NameG DataName _ _)) = "d"
+          nsOf (Name _ (NameG VarName _ _)) = "v"
+          nsOf _ = ""
   -- (a variable's or constructor's type, through reify)
   qReifyType n          = do
     i <- reifyIO n
@@ -425,10 +437,19 @@ instance Quasi IO where
           [f', m', l'] -> (f', m', case reads l' of { [(n, "")] -> n; _ -> 1 })
           _ -> ("<splice>", "Main", 1)
     return (Loc f "main" m (l, 1) (l, 1))
-  -- (the handler when the action fails: an exception, as fail and
-  -- reported errors are here)
-  qRecover handler act  = act `Control.Exception.catch` \e ->
-                            const handler (e :: Control.Exception.SomeException)
+  -- (the handler when the action fails, an exception here, or reports an
+  -- error)
+  qRecover handler act  = do
+    outer <- readIORef yaleHeldMessages
+    writeIORef yaleHeldMessages (Just [])
+    r <- fmap Just act `Control.Exception.catch` \e ->
+           const (return Nothing) (e :: Control.Exception.SomeException)
+    ms <- readIORef yaleHeldMessages
+    writeIORef yaleHeldMessages outer
+    let msgs = maybe [] reverse ms
+    case r of
+      Just v | not (any fst msgs) -> mapM_ (uncurry qReport) msgs >> return v
+      _ -> handler
   -- (the compile's directory: MicroCabal compiles in the package's)
   qGetPackageRoot       = return "."
   -- (there is no recompilation checking to tell)
@@ -464,6 +485,10 @@ badIO op = do   { qReport True ("Can't do `" ++ op ++ "' in the IO monad")
 counter :: IORef Uniq
 {-# NOINLINE counter #-}
 counter = unsafePerformIO (newIORef 0)
+
+-- The errors and warnings reported in the recover running, latest first.
+yaleHeldMessages :: IORef (Maybe [(Bool, String)])
+yaleHeldMessages = unsafePerformIO (newIORef Nothing)
 
 -- The declarations addTopDecls adds and the actions addModFinalizer
 -- leaves, taken by the splice runner (Language.Haskell.TH.YaleSplice)
@@ -3413,7 +3438,24 @@ sexpCon (SList (SAtom "rec" : n : fs)) =
   do { n' <- sexpName n; fs' <- mapM field fs; return (RecC n' fs') }
   where field (SList [f, t]) = do { f' <- sexpName f; (b, t') <- sexpField t; return (f', b, t') }
         field _ = Nothing
+sexpCon (SList [SAtom "infix", n, a, b]) =
+  do { n' <- sexpName n; a' <- sexpField a; b' <- sexpField b; return (InfixC a' n' b') }
+sexpCon (SList [SAtom "forallc", SList tvs, SList ps, c]) =
+  do { vs <- mapM sexpSTv tvs; ps' <- mapM sexpType ps; c' <- sexpCon c
+     ; return (ForallC vs ps' c') }
+sexpCon (SList [SAtom "gadt", c, t]) =
+  do { c' <- sexpCon c; t' <- sexpType t
+     ; case c' of
+         NormalC n fs -> return (GadtC [n] fs t')
+         RecC n fs    -> return (RecGadtC [n] fs t')
+         ForallC vs ps (NormalC n fs) -> return (ForallC vs ps (GadtC [n] fs t'))
+         ForallC vs ps (RecC n fs)    -> return (ForallC vs ps (RecGadtC [n] fs t'))
+         _            -> Nothing }
 sexpCon _ = Nothing
+
+sexpSTv :: SExp -> Maybe (TyVarBndr Specificity)
+sexpSTv (SStr v) = Just (PlainTV (mkName v) SpecifiedSpec)
+sexpSTv _ = Nothing
 
 -- a field's type, (strict t) when it has a bang
 sexpField :: SExp -> Maybe (Bang, Type)
@@ -3440,11 +3482,10 @@ sexpType (SList [SAtom "con", n]) = fmap ConT (sexpName n)
 sexpType (SList [SAtom "var", SStr v]) = Just (VarT (mkName v))
 sexpType (SList [SAtom "app", a, b]) = do { a' <- sexpType a; b' <- sexpType b; return (AppT a' b') }
 sexpType (SList [SAtom "arrow"]) = Just ArrowT
+sexpType (SList [SAtom "equality"]) = Just EqualityT
 sexpType (SList [SAtom "list"]) = Just ListT
 sexpType (SList [SAtom "tuple", SAtom k]) = Just (TupleT (read k))
 sexpType (SList [SAtom "forall", SList tvs, SList ps, t]) =
-  do { vs <- mapM tv tvs; ps' <- mapM sexpType ps; t' <- sexpType t
+  do { vs <- mapM sexpSTv tvs; ps' <- mapM sexpType ps; t' <- sexpType t
      ; return (ForallT vs ps' t') }
-  where tv (SStr v) = Just (PlainTV (mkName v) SpecifiedSpec)
-        tv _ = Nothing
 sexpType _ = Nothing

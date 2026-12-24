@@ -241,3 +241,20 @@
     (and env (not (string=? env "")) (not (string=? env "0")))))
 
 (define *not-in-2010-prelude* '(|catch|))
+
+;;; Core names that are not the Prelude's (Ix and its methods, Data.Array's
+;;; Array): a module may define them (Data.Primitive.Array's Array).
+(define *ix-core-names*
+  (quote (|index| |range| |inRange| |rangeSize| |Array| |Ix|
+	  |;:+| |Complex| |Ratio| |IOResult|)))
+
+;;; Names the prelude modules define for the library but the Prelude
+;;; does not give programs: base's Read methods over ReadPrec (Text.Read
+;;; exports them).
+(define *hidden-prelude-names*
+  '(|readPrec| |readListPrec| |ReadPrec| |;MkReadPrec| |<$|))
+
+;;; The type families of constraints declared (by name), and whether the
+;;; kind parsed last ended in Constraint (parser/typedecl-parser.mumble).
+(define *constraint-families* '())
+(define *kind-result-constraint?* '#f)

@@ -242,10 +242,11 @@
   (let ((e (float-const-exponent object))
 	(n (float-const-numerator object))
 	(d (float-const-denominator object)))
-    (make-flic-const
-     (if (> e 0)
-	 (list (* n (expt 10 e)) d)
-	 (list n (* d (expt 10 (- e))))))))
+    ;; (in lowest terms, as fromRational's argument is: 1.5 is 3 % 2)
+    (let ((r (if (> e 0)
+		 (/ (* n (expt 10 e)) d)
+		 (/ n (* d (expt 10 (- e)))))))
+      (make-flic-const (list (lisp:numerator r) (lisp:denominator r))))))
 
 (define-ast-to-flic char-const (object)
   (make-flic-const (char-const-value object)))

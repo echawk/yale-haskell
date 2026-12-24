@@ -292,6 +292,8 @@
 	     ;; type has them in its context, and a type application picks
 	     ;; the instance (name @Int @Bool)
 	     (when (and (not (some (lambda (v) (memq v vars)) class-tyvars))
+			;; (a class with no parameters: parse-class-decl)
+			(not (memq '|%n1| class-tyvars))
 			(not (module-extension? "AllowAmbiguousTypes")))
 	       (signal-class-sig-ignores-type signature))
 	     ;; Note: signature does not include defined class yet

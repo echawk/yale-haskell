@@ -1,10 +1,13 @@
 ["Red","Green","Blue"]
 ["Nothing","Just"]
 ["Age"]
-data Main.P a = Main.P {Main.px :: Int, Main.py :: (Maybe a)}
-data PreludeCore.Either a b
-    = PreludeCore.Left a
-    | PreludeCore.Right b
-Constructor from PreludeCore.Maybe: PreludeCore.Just :: forall a .
-                                                        a -> PreludeCore.Maybe a
-PreludeList.map :: forall a b . (a -> b) -> [a] -> [b]
+data Main.P a
+    = Main.P {Main.px :: GHC.Internal.Types.Int,
+              Main.py :: (GHC.Internal.Maybe.Maybe a)}
+data GHC.Internal.Data.Either.Either a b
+    = GHC.Internal.Data.Either.Left a
+    | GHC.Internal.Data.Either.Right b
+Constructor from GHC.Internal.Maybe.Maybe: GHC.Internal.Maybe.Just :: forall a .
+                                                                      a ->
+                                                                      GHC.Internal.Maybe.Maybe a
+GHC.Internal.Base.map :: forall a b . (a -> b) -> [a] -> [b]

@@ -42,7 +42,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   program's name, and shows the line of the source when the file can be
   read.  **Changed text:** `head{PreludeList}: head []` is now
   `Prelude.head: empty list`, and the like.
-- **GHC's testsuite:** 720 of the 1,054 programs that
+- **GHC's testsuite:** 775 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**
@@ -96,7 +96,45 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   - MonoLocalBinds (with TypeFamilies or GADTs); ConstrainedClassMethods;
     a constraint at a concrete type without an instance is kept as a
     given; instances at a variable application, `C (t a)`.
-- **Syntax:** `\cases`; or-patterns; n+k patterns with NPlusKPatterns;
+  - Constraints over lists of types: a family of constraints named by a
+    standalone kind signature, a constraint a GADT match refines
+    (`showAll :: All Show ts => HList ts -> ..`), and families that repeat
+    a variable (`F a a = ..`).
+  - ImpredicativeTypes: polymorphic values in lists, Maybe and tuples, and
+    patterns that take them out.
+  - Arithmetic, comparison and symbol operations on type literals
+    (`n + 1`, `n * m`, `CmpNat`, `AppendSymbol`), `someNatVal`,
+    `sameNat`; NoStarIsType.
+  - Classes without parameters.
+- **Records:** `r {name = x}` where several types have a `name`, in the
+  module and imported; `e.f` uses an instance of HasField written by hand,
+  so a field can be computed; `(f x).y` and `r{..}.y`.
+- **Template Haskell:** declaration quotes of classes, type families, GADTs,
+  contexts, fixities and deriving clauses; expression quotes of record
+  construction, update and type applications; splices that name local
+  variables; `reify` of method contexts and of infix, existential and GADT
+  constructors.  **Changed text:** `show ''Bool` is `GHC.Internal.Types.Bool`,
+  the module that defines it in GHC 9.14, and likewise for base's other
+  names.
+- **Typeable:** a dictionary taken from a superclass knows its type's
+  arguments (`typeOf [1::Int]` through `Data` gave `[]`, not `[Int]`).
+- **Prelude and rebinding:** NoImplicitPrelude; RebindableSyntax for literals
+  in patterns, n+k, negation, labels, lists and strings as well; `rec` and
+  `mdo` in a QualifiedDo block; NoMonomorphismRestriction.  A program may
+  use the names of the compiler's own Prelude that base's does not export
+  (`Complex`, `:+`, `rangeSize`, a type `Ix`).
+- **More records and classes:** fields that several types have in import and
+  export lists; selectors of GADT fields; nested updates `e {f.g = v}`;
+  labels `#Foo`, `#3`, `#"a b"`; GADT syntax in `data instance`; classes
+  named by an operator (`class a :=> b`); a class variable that only an
+  instance's context or head mentions.
+- **Template Haskell, more quotes:** data families, foreign imports, implicit
+  parameters, promoted constructors and literals; splices written without
+  `$( )`; unresolved operators; `reifyFixity`; `recover`.
+- **Syntax:** `proc` commands: `case`, `\x ->`, `rec`, `(| e c |)`; list
+  patterns and ranges with OverloadedLists; RebindableSyntax's `do` and
+  numeric literals; ExtendedDefaultRules; `1__000`.
+- **More syntax:** `\cases`; or-patterns; n+k patterns with NPlusKPatterns;
   infix type variables; `rec` with Arrows; ApplicativeDo; RebindableSyntax's `if`; UnicodeSyntax;
   MultiWayIf layout; record pattern synonyms (`pattern P{f} = ..`) and
   `P {}`; `x :: t | g = e`; `forall {k}`; naked top-level splices

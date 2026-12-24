@@ -245,23 +245,32 @@
   (make dict-placeholder
 	(class class) (exp '#f) (overloaded-var var)
 	(tyvar tyvar) (enclosing-decls edecls)
-	(given-locals (dynamic *local-mp-params*))))
+	(given-locals (dynamic *local-mp-params*))
+	(gadt-matches (dynamic *gadt-index-refinements*))))
 
 ;;; Multi-parameter dictionaries a polymorphic argument's context gives
 ;;; while it is type checked, as (class types var) (type/polytypes.mumble).
 (define *local-mp-params* '())
 
+;;; (scrutinee . the constructor's result) of the GADT constructors the
+;;; clause matched: a type family application stuck at a scrutinee's index
+;;; variable reduces at the constructor's index there (Hoopl's project
+;;; Closed: Fact x f, x C there, is FactBase f).
+(define *gadt-index-refinements* '())
+
 (define (**mp-placeholder class types method edecls var)
   (make mp-placeholder
 	(class class) (types types) (method method) (exp '#f)
 	(overloaded-var var) (tyvar (car types)) (enclosing-decls edecls)
-	(local-params (dynamic *local-mp-params*))))
+	(local-params (dynamic *local-mp-params*))
+	(gadt-matches (dynamic *gadt-index-refinements*))))
 
 (define (**method-placeholder method tyvar edecls var)
   (make method-placeholder
 	(method method) (exp '#f) (overloaded-var var)
 	(tyvar tyvar) (enclosing-decls edecls)
-	(given-locals (dynamic *local-mp-params*))))
+	(given-locals (dynamic *local-mp-params*))
+	(gadt-matches (dynamic *gadt-index-refinements*))))
 
 ;;; Some less primitive stuff
 

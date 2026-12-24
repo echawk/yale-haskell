@@ -13,6 +13,9 @@
 ;;;      modules.  Incomplete module ast's in the process of compilation
 ;;;      are also added to this table.
 
+;;; An operator's fixity when it has no declaration.
+(define default-fixity
+  (make fixity (associativity 'l) (precedence 9)))
 
 (define (initialize-module-table)
   (setf *modules* (make-table)))
@@ -257,6 +260,7 @@
 ;;; The following routines install top level definitions into the symbol
 ;;; table.
 
+(predefine (prelude-modern-def name))  ; in util/type-utils.mumble
 (predefine (signal-multiple-name-conflict name old-local-name def))
     ; in import-export/ie-errors.mumble
 
@@ -277,6 +281,18 @@
 		(signal-multiple-name-conflict name (local-name def) def))))
 	  ((eq? old-definition def)
 	   'OK)
+	  ;; NoImplicitPrelude: over a Prelude name found for want of another
+	  ((and (prelude-names-last?)
+		(not (def-prelude? def))
+		(not (eq? old-definition (table-entry *symbol-table* name))))
+	   (setf (table-entry *symbol-table* name) def)
+	   ;; (the operator's own fixity: a declaration sets it later)
+	   (cond ((var? def)
+		  (setf (table-entry *fixity-table* name) (or (var-fixity def) default-fixity)))
+		 ((con? def)
+		  (setf (table-entry *fixity-table* name) (or (con-fixity def) default-fixity))))
+	   (when (eq? (local-name def) '#f)
+	     (setf (table-entry *inverted-symbol-table* def) name)))
 	  ((supersedes-prelude-def? name def old-definition)
 	   (setf (table-entry *symbol-table* name) def)
 	   (when (eq? (local-name def) '#f)
@@ -316,6 +332,12 @@
 	   (install-clashing-definition name def old-definition '#t))
 	  ((def-prelude? old-definition)
 	   (signal-core-redefinition name))
+	  ;; (rangeSize, a method of the core class Ix but not itself core)
+	  ((and (haskell98?)
+		(memq name *ix-core-names*)
+		(eq? old-definition (prelude-symbol-entry name)))
+	   (setf (table-entry *symbol-table* name) def)
+	   (setf (table-entry *inverted-symbol-table* def) name))
 	  ((and (module-uses-standard-prelude? *module*)
 		(prelude-symbol-entry name))
 	   (if (haskell98?)
@@ -523,9 +545,6 @@
 ;;; has an index), which then shadows the core one in that module.  (Other
 ;;; uses, as in derived Ix instances, are the core's.)
 
-;;; Core names that are not the Prelude's (Ix's methods, Data.Array's
-;;; Array): a module may define them (Data.Primitive.Array's Array).
-(define *ix-core-names* '(|index| |range| |inRange| |rangeSize| |Array|))
 
 ;;; Whether the module imports the Prelude explicitly and leaves NAME out:
 ;;; import Prelude hiding (name), or import Prelude (...) without it.
@@ -540,16 +559,30 @@
 		imports))))
 
 ;;; Recorded by init-standard-module, before the import phase consumes
-;;; the import declarations.
+;;; the import declarations.  A module that imports the Prelude only
+;;; qualified, or not at all with NoImplicitPrelude, imports no name of it.
 (define (record-prelude-import-specs mod)
-  (setf (module-prelude-import-specs mod)
-	(map (lambda (i)
-	       (cons (import-decl-mode i)
-		     (map (function entity-name) (import-decl-specs i))))
-	     (lisp:remove-if-not
-	      (lambda (i) (and (eq? (import-decl-module-name i) '|Prelude|)
-			       (not (import-decl-qualified? i))))
-	      (module-imports mod)))))
+  (let* ((imports (lisp:remove-if-not
+		   (lambda (i) (eq? (import-decl-module-name i) '|Prelude|))
+		   (module-imports mod)))
+	 (specs (map (lambda (i)
+		       (cons (import-decl-mode i)
+			     (map (function entity-name) (import-decl-specs i))))
+		     (lisp:remove-if (function import-decl-qualified?) imports))))
+    (setf (module-prelude-import-specs mod)
+	  (if (and (null? specs)
+		   (haskell98?)
+		   (or (not (null? imports))
+		       (mem-string "NoImplicitPrelude" (module-extensions mod))))
+	      (list (list 'by-name))
+	      specs))))
+
+;;; NoImplicitPrelude without an import of the Prelude: its names are still
+;;; found (as GHC.Base's would be, which has more of them there than here),
+;;; but after any the module defines or imports.
+(define (prelude-names-last?)
+  (and (module-uses-standard-prelude? *module*)
+       (not (null? (module-prelude-import-specs *module*)))))
 
 (define (own-definition-shadows-core? name)
   (and (haskell98?)
@@ -566,6 +599,9 @@
 ;;; declarations are not told apart from the module's own.
 
 (define *th-global-names?* '#f)
+
+;;; The modules that addTopDecls added declarations to.
+(define *th-top-decl-modules* '())
 
 ;;; While a [d| |] quote's body is scoped (th/quote.mumble), the module of
 ;;; its declarations: a name they define is a stand-in definition of
@@ -584,6 +620,7 @@
 	       ;; splices' types are synonyms of it (th/splices.mumble)
 	       (and (dynamic *module*)
 		    (or (not (null? (module-decl-splices (dynamic *module*))))
+			(memq (dynamic *module*) *th-top-decl-modules*)
 			(lisp:some (lambda (s) (eq? (splice-kind s) 'type))
 				   (module-splices (dynamic *module*))))))
 	   (resolve-th-global-name name))))
@@ -595,8 +632,17 @@
 	   pc)
 	  ((name-clash name)
 	   (resolve-toplevel-name-1 name))
+	  ((prelude-names-last?)
+	   (or (resolve-toplevel-name-1 name)
+	       (prelude-symbol-entry name)
+	       (and (foldable-prelude-module?)
+		    (not (memq name *hidden-prelude-names*))
+		    (prelude-modern-def name))
+	       (resolve-implicit-prelude-qualified name)
+	       pc))
 	  ((module-uses-standard-prelude? *module*)
-	   (let ((res (prelude-symbol-entry name)))
+	   (let ((res (and (not (own-definition-shadows-core? name))
+			   (prelude-symbol-entry name))))
 	     (if (eq? res '#f)
 		 (or (resolve-toplevel-name-1 name)
 		     (resolve-implicit-prelude-qualified name))
@@ -615,11 +661,6 @@
 		 (foldable-prelude-module?)))
        (table-entry *prelude-symbol-table* name)))
 
-;;; Names the prelude modules define for the library but the Prelude
-;;; does not give programs: base's Read methods over ReadPrec (Text.Read
-;;; exports them).
-(define *hidden-prelude-names*
-  '(|readPrec| |readListPrec| |ReadPrec| |;MkReadPrec| |<$|))
 
 ;;; Prelude.x when the Prelude is imported implicitly: its names are not
 ;;; in the module's symbol table (they are looked up in the prelude

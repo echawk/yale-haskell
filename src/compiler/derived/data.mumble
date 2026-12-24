@@ -152,7 +152,7 @@
 			       (**string name)
 			       (**int i)
 			       (**list/l
-				(map (lambda (f) (**string (symbol->string (def-name f))))
+				(map (lambda (f) (**string (symbol->string (field-original-name f))))
 				     (lisp:remove-if-not (function var?)
 							 (con-field-labels con))))
 			       (**con/def

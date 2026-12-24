@@ -1,0 +1,10 @@
+Plus 1 (Times 1 1)
+Plus (Times 1 1) 1
+Plus 1 (Plus 1 1)
+N :+: N :*: N
+(N :+: N) :*: N
+"+"
+":+:"
+('c','c')
+"s"
+1

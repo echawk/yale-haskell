@@ -220,6 +220,7 @@
    ;; its head's repeated variables came from equalities in its context
    ;; (instance (a~b) => Each (a,b) ..): matched as distinct, then equal
    (head-equalities? (type bool) (default '#f))
+   (general-types (type (list type)) (default '()))
    ))
 
 

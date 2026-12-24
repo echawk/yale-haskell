@@ -123,7 +123,10 @@
 
 (define (type-operator-here?)
   (or (and (memq *token* '(consym varsym))
-	   (not (mem-string (car *token-args*) '("." "!" "~" "*" ":")))
+	   (not (mem-string (car *token-args*) '("." "!" "~" ":")))
+	   ;; (NoStarIsType: GHC.TypeLits' multiplication)
+	   (or (not (string=? (car *token-args*) "*"))
+	       (language-extension? "NoStarIsType"))
 	   (not (linear-arrow-here?))
 	   (language-extension? "TypeOperators"))
       ;; a type constructor in backquotes, t1 `C` t2: no extension needed
@@ -261,6 +264,21 @@
     (name-quote
      (token-case
       (\[ (promoted-list (parse-promoted-list-elements)))
+      ((no-advance conid)
+       ;; 'S: the promoted constructor's name keeps its tick, as without
+       ;; TemplateHaskell
+       (setf (car *token-args*) (string-append "'" (car *token-args*)))
+       (parse-atype))
+      ;; '(:) and '(:+:)
+      ((no-advance satisfies at-parenthesized-consym?)
+       (advance-token)
+       (let ((s (car *token-args*)))
+	 (advance-token)
+	 (advance-token)
+	 (if (string=? s ":")
+	     (**tycon/def (core-symbol "PromotedCons") '())
+	     (make tycon (name (string->symbol (string-append "'" s)))
+		   (def *undefined-def*) (args '())))))
       (else (parse-atype))))
     (promoted-tick
      (require-token \[ (signal-missing-token "`['" "type-level list"))
@@ -283,6 +301,9 @@
        (type-literal-char c)))
     (else
      (signal-invalid-syntax "a type"))))
+
+(define (at-parenthesized-consym?)
+  (and (eq? *token* '\() (eq? (peek-1-type) 'consym) (eq? (peek-2-type) '\))))
 
 ;;; A type-level literal is a type of PreludeCore's empty types, so equal
 ;;; literals are equal types without definitions of their own: a natural
@@ -317,6 +338,7 @@
 
 (define (skip-kind-1 depth)
   (token-case
+   ((no-advance close-quote) '#f)
    (\( (skip-kind-1 (1+ depth)))
    (\) (when (> depth 0) (skip-kind-1 (1- depth))))
    (eof (signal-missing-token "`)'" "kind signature"))
@@ -470,11 +492,41 @@
 	    (else (push c single))))
     (values (nreverse single) (nreverse multi))))
 
+;;; Whether an operator (but ~ and <=, above and below) is at the top level
+;;; of the assertion that begins here.
+(define (operator-assertion-ahead?)
+  (and (language-extension? "TypeOperators")
+       (let ((depth (if (memq *token* '(\( \[)) 1 0))
+	     (op '#f)
+	     (rest *token-stream*)
+	     (done? '#f))
+	 (do () ((or done? (null? rest)))
+	   (let ((type (car (car rest))))
+	     (cond ((and (eqv? depth 0) (memq type '(\, \) => -> \:\: eof \; |=|)))
+		    (setf done? '#t))
+		   ((memq type '(\( \[)) (incf depth))
+		   ((memq type '(\) \])) (decf depth))
+		   ((and (eqv? depth 0) (memq type '(varsym consym)))
+		    (if (mem-string (cadr (car rest)) '("~" "<=" "." "!" ":" "*"))
+			(begin (setf op '#f) (setf done? '#t))
+			(setf op '#t))))
+	     (setf rest (cdr rest))))
+	 op)))
+
 (define (parse-contexts)
   (token-case
     (\) '())
     ((no-advance satisfies equality-assertion-ahead?)
      (let ((context (parse-equality-assertion)))
+       (token-case
+	(\, (cons context (parse-contexts)))
+	(\) (list context))
+	(else (signal-missing-token "`)' or `,'" "context")))))
+    ;; TypeOperators: a :=> b, a class's
+    ((no-advance satisfies operator-assertion-ahead?)
+     (let* ((left (parse-btype))
+	    (class (make class-ref (name (type-operator-name)) (class *undefined-def*)))
+	    (context (**mp-context class (list left (parse-btype)))))
        (token-case
 	(\, (cons context (parse-contexts)))
 	(\) (list context))
