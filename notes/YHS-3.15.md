@@ -30,6 +30,9 @@ The type system was the largest group of real gaps after YHS-3.14.  The features
 - `k @Int` where `k` is a parameter of polymorphic type; `F (a -> b) ~ t` inside a context's parentheses; `bar :: C Int => ..` without the instance; a method's own constraint on the class's variable at an instance type; a superclass met by an instance for every type.
 - Errors print `Dict (Show Int)`, `42`, `"ab"`, `'[Int, Bool]` rather than how these are represented.  A class missing at a type variable that was seen only while dictionaries were placed is an ordinary error, not an internal one.
 
+**Two compilers at once, on ECL** (`csys/unit-cache.mumble`)
+- ECL's `probe-file` signals an error when the file goes away meanwhile, and its `open` does not create a file exclusively, so a unit's lock could stop a second process or be taken by both.
+
 ## Acceptance criteria
 | # | Criterion | Met? | Evidence |
 |---|---|---|---|

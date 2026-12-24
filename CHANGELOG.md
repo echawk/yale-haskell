@@ -156,6 +156,8 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   as one unit); `hiding (T(C))` and `hiding (T())` follow GHC; a
   class or type exported with `(..)` keeps a member whose name clashes
   with another import.
+- **ECL:** two compilers started at once on an empty unit cache no longer
+  trip over each other's locks.
 - **Deriving any class:** `deriving anyclass C` for a type with parameters
   gets the context that C's default signatures need (`data T a = ..
   deriving anyclass ToJSON` is `ToJSON a => ToJSON (T a)`), as GHC infers
