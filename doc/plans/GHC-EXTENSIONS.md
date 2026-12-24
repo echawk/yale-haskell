@@ -200,7 +200,8 @@ be accepted.
 - **GADTs**: constructors are typed exactly.  A clause matching a GADT
   is linked to its signature first, and the pattern variables whose
   types the match refines are typed "softly" (their uses are not
-  generalized); other right-hand sides are coerced
+  generalized); other right-hand sides are coerced, at the types the
+  matches around them make equal (`gadt-refinement-env`)
   (`type/existentials.mumble`).  A right-hand side whose type is
   ambiguous without the refinement is defaulted.
 - **TypeFamilies**: open, closed and associated type families, data
@@ -208,7 +209,9 @@ be accepted.
   yet decided is deferred and retried, and dropped if never decided
   (`util/type-utils.mumble`, `type/unify.mumble`).  No overlap or
   termination checks; data families are injective, type families are
-  not assumed to be.  Equalities: `a ~ t` with `a` a variable is
+  not assumed to be.  A class's default for an associated type is an
+  equation of each instance that gives none (`add-default-family-equations`,
+  tdecl/alg-syn.mumble).  Equalities: `a ~ t` with `a` a variable is
   substituted; one with a family application on a side (`SubstArg a ~
   a`, `F a ~ Int`), in a signature or a constraint synonym, is
   PreludeModern's `TypeEquality` constraint, whose wanted instances are
@@ -274,12 +277,17 @@ be accepted.
   default `rnf` evaluates to WHNF (no Generic default); instances for
   base's types and tuples are deep.  Data.Typeable is complete for types
   of kind `*` and their constructors (`typeOf`, `cast`, Data.Dynamic);
-  `Typeable (f a)` for a type variable `f` is not.
+  `Typeable (f a)` for a type variable `f` is not.  Type.Reflection's
+  `App`, `Fun` and `Con` take a type apart; a TypeRep holds no kinds, so
+  `typeRepKind` is missing, and `Proxy * Int` shows as `Proxy Int`.
 
 ### 4. Not supported yet, but realistic
 
 | extension | what it needs | size |
 |---|---|---|
+| a pattern under a field whose type has a constraint (`Sub Dict` with `newtype a :- b = Sub (a => Dict b)`) | the pattern matched against the field's value at the constraint's dictionary; `case` on the field works | small |
+| functional dependencies between a refined constraint and an instance | given `C a b` where a match makes `a` Int, `instance C Int String` to give `b` | medium |
+| partly applied named constraints (`All (All f)`) | a constraint synonym as a type constructor | small |
 | a program's module named like a Haskell 98 library module (`Ix`) | the program's module to hide the library's; now "defined more than once" | small |
 
 ### 5. Not realistic here
@@ -329,6 +337,8 @@ programs hit first are, in order:
 | pragma recording | parser/lexer.mumble (`lex-language-pragma`), parser-driver.mumble, top/globals.mumble (`module-extension?`) |
 | syntax extensions | parser/lexer.mumble, exp-parser.mumble, pattern-parser.mumble, decl-parser.mumble, type-parser.mumble, module-parser.mumble |
 | DerivingVia, anyclass, newtype strategy | derived/derived-instances.mumble (`add-special-derived-instance`) |
+| DeriveAnyClass's inferred context | derived/anyclass.mumble |
+| constraints as types (`Dict (Show a)`, `withDict`) | util/signature.mumble (`constraint-argument`), type/mp-classes.mumble (`constraint-given-component`), lib/haskell98/GHC/Magic/Dict.hs |
 | DefaultSignatures | tdecl/class.mumble (`init-methods`) |
 | GADTs | parser/typedecl-parser.mumble (`make-gadt-constr`), tdecl/alg-syn.mumble, type/existentials.mumble |
 | TypeFamilies | parser/typedecl-parser.mumble, tdecl/alg-syn.mumble (`process-family-equations`), util/type-utils.mumble (reduction), type/unify.mumble (deferral, injectivity) |

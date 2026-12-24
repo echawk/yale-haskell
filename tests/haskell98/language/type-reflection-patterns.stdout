@@ -1,0 +1,10 @@
+Just 3
+Nothing
+function from Maybe of Int to Either of Bool of [] of Char
+(Just 6,Nothing,Just 7)
+"a value of type [Bool]"
+(Maybe,Int)
+Maybe Bool
+Int -> [Char]
+(Either,[Int,Bool])
+(Char,True)

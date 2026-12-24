@@ -105,8 +105,9 @@
     (let* ((cons (parse-gadt-con-names))
 	   (_ (require-token \:\: (signal-missing-token "`::'" "GADT constructor")))
 	   (_ (skip-explicit-forall))
-	   (context (mlet (((single _) (split-contexts (parse-optional-context))))
-		      single))
+	   (contexts (parse-optional-context))
+	   (context (mlet (((single _) (split-contexts contexts))) single))
+	   (mcontext (mlet (((_ mp) (split-contexts contexts))) mp))
 	   ;; or record syntax: C :: { f :: t, ... } -> T b1 .. bn (GHC's
 	   ;; CmmCondBranch)
 	   (record (and (eq? *token* '\{)
@@ -120,7 +121,7 @@
 			       (parse-type-operators (parse-btype)))
 			 (parse-gadt-con-type)))
 	   (constrs (map (lambda (con)
-			   (let ((c (make-gadt-constr con simple context
+			   (let ((c (make-gadt-constr con simple context mcontext
 						      (car args+res) (cdr args+res))))
 			     (when record
 			       (setf (constr-field-labels c) (constr-field-labels record)))
@@ -187,7 +188,7 @@
 			 (if b (tuple-2-2 b) v)))
 		     (tycon-args simple))))))
 
-(define (make-gadt-constr con simple context fields result)
+(define (make-gadt-constr con simple context mcontext fields result)
   (when (and (dynamic *gadt-instance-lhs*)
 	     (tycon? result)
 	     (eq? (tycon-name result) (tycon-name (dynamic *gadt-instance-lhs*)))
@@ -200,7 +201,7 @@
     (parser-error 'gadt-result
       "A GADT constructor's result must be ~A applied to ~A types."
       (tycon-name simple) (length (tycon-args simple))))
-  (if (and (null? context)
+  (if (and (null? context) (null? mcontext)
 	   (every (function tyvar?) (tycon-args result))
 	   (null? (find-duplicates (map (function tyvar-name)
 					(tycon-args result))))
@@ -211,12 +212,13 @@
 			       fields)))
       (make constr (constructor con)
 	    (types (gadt-rename-fields simple fields result)))
-      (or (gadt-existential-constr con simple context fields result)
+      (or (gadt-existential-constr con simple context mcontext fields result)
 	  (make constr (constructor con) (types fields)
 		(exist-tyvars (lisp:remove-duplicates
 			       (lisp:mapcan (lambda (ty) (ast-tyvar-names ty))
 					    (cons result (map (function tuple-2-1) fields)))))
 		(exist-context context)
+		(exist-mcontext mcontext)
 		(gadt-result result)))))
 
 ;;; A GADT constructor whose result is T applied to distinct variables,
@@ -224,14 +226,21 @@
 ;;; existential constructor: K :: C b => b -> (O -> F c) -> T a is forall b
 ;;; c. C b => K b (O -> F c) of T a, typed as one (Agda's
 ;;; ImpliesPragmaOption), not as a GADT match.  #f otherwise.
-(define (gadt-existential-constr con simple context fields result)
+(define (gadt-existential-constr con simple context mcontext fields result)
   (let* ((rvars (map (lambda (a) (and (tyvar? a) (tyvar-name a))) (tycon-args result)))
 	 (fvars (lisp:remove-duplicates
 		 (lisp:mapcan (lambda (f) (ast-tyvar-names (tuple-2-1 f))) fields)))
 	 (exist (lisp:remove-if (lambda (v) (memq v rvars)) fvars)))
     (and (every (function tyvar?) (tycon-args result))
 	 (null? (find-duplicates rvars))
-	 (pair? exist)
+	 ;; (or a constraint alone, Dict :: c => Dict c)
+	 (or (pair? exist) (pair? mcontext))
+	 (every (lambda (c)
+		  (every (lambda (ty)
+			   (every (lambda (v) (or (memq v exist) (memq v rvars)))
+				  (ast-tyvar-names ty)))
+			 (mp-context-types c)))
+		mcontext)
 	 ;; (a context on the result's variables too: given by a match,
 	 ;; existentials.mumble's existential-pcon; NFData opts of Agda's
 	 ;; BackendWithOpts)
@@ -251,7 +260,13 @@
 		  (map (lambda (c)
 			 (make context (class (context-class c))
 			       (tyvar (tuple-2-2 (assq (context-tyvar c) renaming)))))
-		       context)))))))
+		       context))
+		 (exist-mcontext
+		  (map (lambda (c)
+			 (**mp-context (mp-context-class c)
+				       (map (lambda (ty) (rename-type-tyvars ty renaming))
+					    (mp-context-types c))))
+		       mcontext)))))))
 
 (define (ast-tyvar-names type)
   (cond ((tyvar? type) (list (tyvar-name type)))
@@ -341,14 +356,16 @@
 
 (define (parse-constr)
   (let* ((exist (skip-explicit-forall))
-	 (context (if (or (not (null? exist))
-			  (and (haskell98?) (has-optional-context?)))
-		      (mlet (((single _) (split-contexts (parse-optional-context))))
-			single)
-		      '()))
+	 (contexts (if (or (not (null? exist))
+			   (and (haskell98?) (has-optional-context?)))
+		       (parse-optional-context)
+		       '()))
+	 (context (mlet (((single _) (split-contexts contexts))) single))
+	 (mcontext (mlet (((_ mp) (split-contexts contexts))) mp))
 	 (constr (parse-constr-1)))
     (setf (constr-exist-tyvars constr) exist)
     (setf (constr-exist-context constr) context)
+    (setf (constr-exist-mcontext constr) mcontext)
     constr))
 
 (define (parse-constr-1)
@@ -805,6 +822,7 @@
  (save-parser-context
   (mlet (((assertions equalities) (split-equalities (parse-optional-context)))
 	 ((contexts mcontexts) (split-contexts assertions))
+	 (equations-before *family-equations*)
 	 (decls '())
 	 (_ (rewrite-infix-class-head))
 	 ;; a parenthesized head: instance (Show a) => (P [a])
@@ -836,6 +854,7 @@
 	      (signal-missing-token "<type>" "instance declaration")))
 	(setf simple (if (null? (cdr types)) (car types) '#f))
 	(when (not interface?)
+	   (setf equations-before *family-equations*)
 	   (setf decls (dynamic-let ((*in-instance-body?* '#t)
 				     (*instance-class-qualifier*
 				      (name-qualifier (symbol->string (class-ref-name class)))))
@@ -895,6 +914,8 @@
 	                    (simple (or simple (car types))) (decls decls)
 			    (types (if simple '() types))
 			    (mcontext mcontexts)
+			    (families (map (lambda (e) (tycon-name (tuple-2-1 e)))
+					   (lisp:ldiff *family-equations* equations-before)))
 			    (head-equalities? head-equalities?)
 			    (general-types general-types))))
      (else (signal-missing-token "<tycon>" "instance declaration"))))))
@@ -920,7 +941,6 @@
 ;;; F:n vars.
 
 (define *family-decls* '())
-(define *family-equations* '())
 (define *family-data-decls* '())
 (define *family-instance-count* 0)
 (define *family-injective-names* '())   ; parse-family-result-signature's

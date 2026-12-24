@@ -83,6 +83,12 @@
 	     (lambda (def)
 	       (or (eq? def (core-symbol "UnitType"))
 		   (eq? def (core-symbol "List"))
+		   ;; (type-level literals)
+		   (eq? def (core-symbol "TypeNat"))
+		   (eq? def (core-symbol "TypeChar"))
+		   (eq? def (core-symbol "PromotedCons"))
+		   (and (eq? def (core-symbol "TypeSymbol"))
+			(or (tycon? object) (null? (cdr (ntycon-args object)))))
 		   (is-tuple-tycon? def)))))
       (write object xp)
       (begin

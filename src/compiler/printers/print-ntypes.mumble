@@ -14,6 +14,12 @@
 	(write object xp))))
 
 (predefine (ntype-symbol-string type))  ; in type/call-stacks.mumble
+(predefine (ntype-bits ty))              ; in type/mp-classes.mumble
+(predefine (ntype-promoted-string ty))
+(predefine (ntype-type-char ty))
+(predefine (ntype-class-name type))
+(predefine (ntype-promoted-elements type))
+(predefine (write-commaized-list-elements types xp))
 
 ;;; Various type special cases have a magic cookie in the def field.
 
@@ -21,13 +27,63 @@
   (let ((tycon (ntycon-tycon object)))
     (cond ((eq? tycon '#f)
 	   (write-string "<Bogus tycon>" xp))
-	  ;; DataKinds: a type-level string, as the program writes it
+	  ;; ConstraintKinds: a class, alone or applied (Dict (Show a))
+	  ((ntype-class-name object)
+	   (if (null? (cdr (ntycon-args object)))
+	       (write-string (ntype-class-name object) xp)
+	       (with-ast-block (xp)
+		 (write-string (ntype-class-name object) xp)
+		 (write-whitespace xp)
+		 (write-delimited-list (cdr (ntycon-args object)) xp
+				       (function write-atype) "" "" ""))))
+	  ;; DataKinds: a type-level number, character, list
+	  ((and (eq? tycon (core-symbol "TypeNat")) (pair? (ntycon-args object))
+		(ntype-bits (car (ntycon-args object))))
+	   (write (ntype-bits (car (ntycon-args object))) xp))
+	  ((and (eq? tycon (core-symbol "TypeChar")) (ntype-type-char object))
+	   (write-char #\' xp)
+	   (write-char (ntype-type-char object) xp)
+	   (write-char #\' xp))
+	  ((eq? tycon (core-symbol "PromotedNil"))
+	   (write-string "'[]" xp))
+	  ((pair? (ntype-promoted-elements object))
+	   (write-string "'[" xp)
+	   (write-commaized-list-elements (ntype-promoted-elements object) xp)
+	   (write-string "]" xp))
+	  ;; a type-level string, as the program writes it
 	  ((ntype-symbol-string object)
 	   (write-char #\" xp)
 	   (write-string (ntype-symbol-string object) xp)
 	   (write-char #\" xp))
 	  (else
 	   (print-general-tycon tycon (ntycon-args object) object xp)))))
+
+;;; The class that a constraint type's literal, %class:M.C, names; else #f.
+(define (ntype-class-name type)
+  (let ((s (and (eq? (ntycon-tycon type) (core-symbol "TypeSymbol"))
+		(pair? (ntycon-args type))
+		(ntype-promoted-string (car (ntycon-args type))))))
+    (and s (string-starts? "%class:" s)
+	 (substring s (1+ (or (lisp:position #\. s :from-end '#t) 6)) (string-length s)))))
+
+;;; The elements of a type-level list whose end is known, or '().
+(define (ntype-promoted-elements type)
+  (let ((ty (prune type))
+	(res '()))
+    (do () ((not (and (ntycon? ty) (eq? (ntycon-tycon ty) (core-symbol "PromotedCons"))
+		      (eqv? (length (ntycon-args ty)) 2))))
+      (push (car (ntycon-args ty)) res)
+      (setf ty (prune (cadr (ntycon-args ty)))))
+    (if (and (ntycon? ty) (eq? (ntycon-tycon ty) (core-symbol "PromotedNil")))
+	(reverse res)
+	'())))
+
+(define (write-commaized-list-elements types xp)
+  (let ((first? '#t))
+    (dolist (ty types)
+      (when (not first?) (write-string ", " xp))
+      (setf first? '#f)
+      (write ty xp))))
 
 (define-ast-printer ntyapp (object xp)
   (write-type-application (ntyapp-fun object) (ntyapp-args object) xp))

@@ -101,12 +101,26 @@
 
 ;;; A placeholder the type checker left unresolved: an error at the
 ;;; definition it is in (remember-context in cfn-valdef).
+;;; (One at a signature's type variable: the signature lacks its class, and
+;;; a constraint at a type with the variable in it hid that,
+;;; type/mp-classes.mumble's given-at-type-mentioning?.)
 (define (unresolved-placeholder what object)
+  (if (and (ntyvar? (prune (placeholder-tyvar object)))
+	   (class? (placeholder-class object)))
+      (let ((use (placeholder-overloaded-var object)))
+	(remember-context (if (is-type? 'ast-node use) use object)
+	  (phase-error 'missing-constraint
+	    "This needs ~A at a type variable, and the type's signature, or the~%~
+             instance's context, does not give it."
+	    (def-name (placeholder-class object)))))
+      (unresolved-placeholder-1 what object))
+  (cfn-ast-1 (**abort "unresolved placeholder")))
+
+(define (unresolved-placeholder-1 what object)
   (phase-error 'unresolved-placeholder
     "Internal error: the type checker left a ~A placeholder ~S unresolved~%~
      (its type: ~A)."
-    what object (prune (placeholder-tyvar object)))
-  (cfn-ast-1 (**abort "unresolved placeholder")))
+    what object (prune (placeholder-tyvar object))))
 
 (define-walker-method cfn mp-placeholder (object)
   (if (eq? (mp-placeholder-exp object) '#f)

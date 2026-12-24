@@ -42,7 +42,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   program's name, and shows the line of the source when the file can be
   read.  **Changed text:** `head{PreludeList}: head []` is now
   `Prelude.head: empty list`, and the like.
-- **GHC's testsuite:** 775 of the 1,054 programs that
+- **GHC's testsuite:** 794 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**
@@ -106,6 +106,19 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
     (`n + 1`, `n * m`, `CmpNat`, `AppendSymbol`), `someNatVal`,
     `sameNat`; NoStarIsType.
   - Classes without parameters.
+  - A match on `Refl` (or `HRefl`) makes a signature's type variable the
+    known type: `f :: a :~: Int -> a; f Refl = 0`, in clauses, `case`,
+    guards and `do`.
+  - Constraints as types: `Dict (Show a)`, `withDict @(C a) x k`; a
+    constructor may carry any constraint (`C a b =>`, `c a =>`,
+    `(?x :: t) =>`); implicit parameters in a named constraint.
+  - An associated type's default (`type Elem f = Int` in the class) is used
+    by the instances that give none; it was ignored before.
+  - `Type.Reflection`: the patterns `App`, `Fun`, `Con` and `TypeRep`,
+    `withTypeable`, `splitApps`, `decTypeRep`.
+  - Type arguments for a parameter with a polymorphic type (`k @Int`); a
+    constraint without variables that only the caller can solve
+    (`bar :: C Int => ..`); a superclass met by an instance for every type.
 - **Records:** `r {name = x}` where several types have a `name`, in the
   module and imported; `e.f` uses an instance of HasField written by hand,
   so a field can be computed; `(f x).y` and `r{..}.y`.
@@ -143,6 +156,10 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   as one unit); `hiding (T(C))` and `hiding (T())` follow GHC; a
   class or type exported with `(..)` keeps a member whose name clashes
   with another import.
+- **Deriving any class:** `deriving anyclass C` for a type with parameters
+  gets the context that C's default signatures need (`data T a = ..
+  deriving anyclass ToJSON` is `ToJSON a => ToJSON (T a)`), as GHC infers
+  it; it was empty, and the program rejected.
 - **Deriving:** Generic and Generic1 with GHC's `Rep`, `from` and `to`
   (balanced sums and products, metadata, URec for unlifted fields), and
   base's types' instances; newtype deriving of multi-parameter classes,

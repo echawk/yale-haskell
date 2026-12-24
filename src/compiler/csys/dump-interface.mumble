@@ -1384,7 +1384,9 @@
 	       `((setf (con-existential con)
 		       (list ,@(map (lambda (e)
 				      `(cons ,(dump-object (tuple-2-1 e))
-					     ,(tuple-2-2 e)))
+					     ,(if (integer? (tuple-2-2 e))
+						  (tuple-2-2 e)
+						  (cse-ref-code (dump-gtype-list (tuple-2-2 e))))))
 				    (con-existential con))))))
 	 con))))
 
@@ -1407,7 +1409,7 @@
 
 (define (dump-synonym/n syn)
   (with-new-def (dexp syn *number-types-dumped*)
-    (dump-def-slots syn synonym dexp (arity args body family? injective constraints fixity))))
+    (dump-def-slots syn synonym dexp (arity args body family? injective assoc-default constraints fixity))))
 
 (define-walker-method dump class (class)
   (dump-class/n class))

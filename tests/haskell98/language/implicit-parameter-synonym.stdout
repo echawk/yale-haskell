@@ -1,0 +1,3 @@
+  main: start
+    main: Just 'x'
+  main: end

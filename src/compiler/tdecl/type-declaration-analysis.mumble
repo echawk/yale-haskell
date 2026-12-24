@@ -38,7 +38,8 @@
    )
   ;; TypeFamilies: the equations, now that all the types are defined
   (when (not interface?)
-    (walk-modules modules (function process-family-equations)))
+    (walk-modules modules (function process-family-equations))
+    (walk-modules modules (function add-instances-default-equations)))
   ;; (a synonym another group of modules defined, a data family, is no
   ;; node: topsort would never place what refers to it)
   (multiple-value-bind (ty vals) (topsort (synonym-refs-among-nodes *synonym-refs*))

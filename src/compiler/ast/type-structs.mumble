@@ -156,6 +156,7 @@
    ;; forall a. C a => K ... (ExistentialQuantification)
    (exist-tyvars (type (list symbol)) (default '()))
    (exist-context (type (list context)) (default '()))
+   (exist-mcontext (type (list mp-context)) (default '()))
    ;; GADTs: the declared result type, T r1 ... rn (type/gadts.mumble)
    (gadt-result (type t) (default '#f))))
 
@@ -213,6 +214,8 @@
    ;; and multi-parameter constraints in its context
    (types (type (list type)) (default '()))
    (mcontext (type (list mp-context)) (default '()))
+   ;; the associated types its body gives (TypeFamilies), by name
+   (families (type (list symbol)) (default '()))
    ;; StandaloneDeriving of a multi-parameter class at a newtype (deriving
    ;; instance C i (N f)): its methods are the field type's, coerced
    ;; (tdecl/instance.mumble's mp-newtype-method-decls)

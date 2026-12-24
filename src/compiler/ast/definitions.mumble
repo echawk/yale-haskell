@@ -123,8 +123,10 @@
    (field-labels (type (list var)) (default '()))
    ;; ExistentialQuantification: for each hidden dictionary field (the
    ;; first fields), its class and the index of the existential type
-   ;; variable in the signature (type/existentials.mumble)
-   (existential (type (list (tuple class int))) (default '()))
+   ;; variable in the signature, or for another constraint (MonadState s
+   ;; m, a constraint variable's c a) the list of its types there
+   ;; (type/existentials.mumble)
+   (existential (type (list (tuple class t))) (default '()))
    ;; GADTs: a constructor whose declared result type refines the
    ;; type's parameters (type/gadts.mumble)
    (gadt? (type bool) (default '#f))
@@ -155,6 +157,10 @@
    ;; TypeFamilyDependencies: the positions of the parameters its result
    ;; determines (type/unify.mumble's unify-injective-family)
    (injective (type list) (default '()))
+   ;; an associated family's default (class C a where type F a; type F a =
+   ;; t): (arg-asts rhs-ast class-parameter-positions), or '()
+   ;; (tdecl/alg-syn.mumble's add-default-family-equations)
+   (assoc-default (type list) (default '()))
    ;; ConstraintKinds: a synonym for constraints, (class-name . arg-asts)
    ;; for each (util/signature.mumble's expand-constraint-synonyms)
    (constraints (type list) (default '()))

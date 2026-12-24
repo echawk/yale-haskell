@@ -6,6 +6,8 @@
 (define-compilation-unit derived
   (source-filename "$Y2/src/compiler/derived/")
   (require global)
+  (unit anyclass
+    (source-filename "anyclass"))
   (unit derived-instances
     (source-filename "derived-instances.mumble"))
   (unit ast-builders

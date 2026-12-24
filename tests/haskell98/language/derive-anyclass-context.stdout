@@ -1,0 +1,3 @@
+(Pair 1 True)
+(Node (Leaf ) (Pair 1 2) (Node (Leaf ) (None ) (Leaf )))
+(Box (Pair True 3))

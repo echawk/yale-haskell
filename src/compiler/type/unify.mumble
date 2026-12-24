@@ -333,7 +333,22 @@
 					    ;; or a match on a constructor whose
 					    ;; context gives it (existentials.mumble)
 					    (pattern-local-given-classes type))
-				    classes))
+				    classes)
+		  ;; or a constraint variable's constraint at it may, once
+		  ;; its class is known (\(Some a) -> print a)
+		  (local-given-undecided-at? type)
+		  ;; or a constraint given at a type that mentions it may do
+		  ;; without them (fd1 :: Ord a => .. in instance D (Maybe a)
+		  ;; is given Ord (Maybe a)); a dictionary that is wanted at
+		  ;; the variable after all is missed later
+		  (given-at-type-mentioning? type classes)
+		  ;; or it is wanted only inside a polymorphic argument
+		  ;; whose context gives it there (withTypeable r D, D's
+		  ;; type variable the signature's only now)
+		  (every (lambda (c)
+			   (or (context-implies? (ntyvar-context type) (list c))
+			       (pending-placeholder-given? type c)))
+			 classes))
 	      'OK ; no need for context propagation here
 	      (begin 
 		(setf (ntyvar-value (dynamic *instantiated-tyvar*)) '#f)
@@ -436,6 +451,10 @@
 				  (mp-type-equal? (car (tuple-2-2 g)) type)))
 			   (dynamic *given-mp-constraints*)))
 	   'OK)
+	  ;; or by an enclosing definition's, whose argument types were used
+	  ;; before it is checked (bar :: Foo Int => Int -> Int; bar x = op x)
+	  ((and (eq? instance '#f) (enclosing-signature-gives-at? class type))
+	   'OK)
 	  ((eq? instance '#f)
 	   ;; This remove the instantiation which caused the type
 	   ;; error - perhaps stop error propagation & make
@@ -455,6 +474,28 @@
 		    (arg args)
 	     (propagate-contexts/inner arg classes)))))
   'OK)
+
+;;; Whether the signature of a definition being checked gives CLASS at
+;;; TYPE, a type without variables of the signature's.
+(define (enclosing-signature-gives-at? class type)
+  (lisp:some
+   (lambda (decl)
+     (and (is-type? 'valdef decl)
+	  (lisp:some
+	   (lambda (var-ref)
+	     (let ((sig (var-signature (var-ref-var var-ref))))
+	       (and (gtype? sig) (not (null? (gtype-mcontext sig)))
+		    (let ((mps (lisp:nth-value 2 (instantiate-gtype/mp sig))))
+		      (lisp:some
+		       (lambda (g)
+			 (and (class? (tuple-2-1 g))
+			      (or (eq? (tuple-2-1 g) class)
+				  (memq class (class-super* (tuple-2-1 g))))
+			      (pair? (tuple-2-2 g)) (null? (cdr (tuple-2-2 g)))
+			      (mp-type-equal? (car (tuple-2-2 g)) type)))
+		       mps)))))
+	   (collect-pattern-vars (valdef-lhs decl)))))
+   (dynamic *enclosing-decls*)))
 
 ;;; Whether the signature being checked gives CLASS at TYPE, an
 ;;; application of a type variable (Monad (m s): util/signature.mumble's

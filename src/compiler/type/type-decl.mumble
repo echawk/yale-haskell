@@ -437,6 +437,8 @@
  (dynamic-let ((*gadt-match* '#f)
 	       (*deferred-polytype-args* (list '()))
 	       (*gadt-refinements* '())
+	       ;; (the arguments' constructors' constraints)
+	       (*local-mp-params* (dynamic *local-mp-params*))
 	       (*gadt-index-refinements* (dynamic *gadt-index-refinements*))
 	       ;; pattern signatures bind type variables for this clause
 	       (*scoped-tyvars* (dynamic *scoped-tyvars*)))

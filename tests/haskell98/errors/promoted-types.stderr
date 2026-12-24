@@ -1,0 +1,23 @@
+tests/haskell98/errors/promoted-types.hs:10:7: error: [TYPE-ERROR]
+    This does not have the type that the signature of `two' gives it.
+      Expected: Proxy '[]
+      Actual:   Proxy '[Int, Bool]
+    '[Int, Bool] does not match '[].
+   |
+10 | two = one
+   |       ^^^
+tests/haskell98/errors/promoted-types.hs:14:8: error: [TYPE-ERROR]
+    This does not have the type that the signature of `four' gives it.
+      Expected: Proxy "ab"
+      Actual:   Proxy 42
+    42 does not match "ab".
+   |
+14 | four = three
+   |        ^^^^^
+tests/haskell98/errors/promoted-types.hs:18:7: error: [TYPE-ERROR]
+    This does not have the type that the signature of `six' gives it.
+      Expected: Dict (Eq Int)
+      Actual:   Dict (Show Int)
+   |
+18 | six = five
+   |       ^^^^

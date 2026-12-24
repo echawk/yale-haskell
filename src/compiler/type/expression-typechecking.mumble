@@ -7,7 +7,10 @@
 (define-type-checker guarded-rhs
   (if (is-type? 'pattern-guard (guarded-rhs-guard object))
       (with-new-tyvars
-       (dynamic-let ((*gadt-match* '#f))
+       (dynamic-let ((*gadt-match* '#f)
+		     (*gadt-refinements* '())
+		     (*local-mp-params* (dynamic *local-mp-params*))
+		     (*gadt-index-refinements* (dynamic *gadt-index-refinements*)))
 	 (type-check-guard-quals
 	  (pattern-guard-quals (guarded-rhs-guard object)) object)))
       (type-check guarded-rhs rhs rhs-type
@@ -42,7 +45,19 @@
 		       (type-mismatch/fixed object
 			"The pattern and the expression of a pattern guard have different types"
 			qual-exp-type)))))
-	       (type-check-guard-quals (cdr quals) rhs-object))
+	       ;; what a GADT constructor matched here refines, the arguments
+	       ;; have refined in the rest (| Just Refl <- eqT .. = sum xs)
+	       (dynamic-let ((*gadt-soft-vars*
+			      (if (dynamic *gadt-match*)
+				  (append (gadt-pattern-vars (enclosing-argument-patterns))
+					  (dynamic *gadt-soft-vars*))
+				  (dynamic *gadt-soft-vars*)))
+			     (*gadt-soft-uses* (dynamic *gadt-soft-uses*))
+			     (*gadt-soft-decl*
+			      (if (dynamic *gadt-match*)
+				  (car (dynamic *enclosing-decls*))
+				  (dynamic *gadt-soft-decl*))))
+		 (type-check-guard-quals (cdr quals) rhs-object)))
 	      ((is-type? 'qual-filter object)
 	       (type-check qual-filter exp filter-type
 		 (type-unify filter-type *bool-type*
@@ -194,11 +209,31 @@
 
 (define-type-checker lambda
  (with-new-tyvars
+  (dynamic-let ((*local-mp-params* (dynamic *local-mp-params*))
+		(*gadt-match* '#f)
+		(*gadt-refinements* '())
+		(*gadt-index-refinements* (dynamic *gadt-index-refinements*)))
   (fresh-monomorphic-types (length (lambda-pats object)) arg-vars
     (type-check/list lambda pats arg-types
      (unify-list arg-types arg-vars)
+     ;; a GADT constructor matched (do { Refl <- m; .. }), as in `case'
+     (when (dynamic *gadt-match*)
+       (let ((c (make cast (exp (lambda-body object)))))
+	 (push c (dynamic *gadt-casts*))
+	 (setf (lambda-body object) c)))
+     (dynamic-let ((*gadt-soft-vars*
+		    (if (dynamic *gadt-match*)
+			(append (gadt-pattern-vars (append (lambda-pats object)
+							   (enclosing-argument-patterns)))
+				(dynamic *gadt-soft-vars*))
+			(dynamic *gadt-soft-vars*)))
+		   (*gadt-soft-uses* (dynamic *gadt-soft-uses*))
+		   (*gadt-soft-decl*
+		    (if (dynamic *gadt-match*)
+			(car (dynamic *enclosing-decls*))
+			(dynamic *gadt-soft-decl*))))
      (type-check lambda body body-type
-      (return-type object (**arrow/l-2 arg-vars body-type)))))))
+      (return-type object (**arrow/l-2 arg-vars body-type)))))))))
 
 (define-type-checker let
   (type-check/decls let decls
@@ -230,6 +265,7 @@
 	  (recover-type-error ;;; %%% Needs work
 	   (dynamic-let ((*gadt-match* '#f)
 			 (*gadt-refinements* '())
+			 (*local-mp-params* (dynamic *local-mp-params*))
 			 (*gadt-index-refinements* (dynamic *gadt-index-refinements*))
 			 ;; (case m of Just f -> .., m :: Maybe (forall a. ..))
 			 (*polytype-vars* (append (pattern-polytype-vars (alt-pat object) exp-type)
@@ -447,7 +483,8 @@
 	  ;; part by part when the signature is checked, as the clause's
 	  ;; right-hand sides are (existentials.mumble's gadt-soft-unify)
 	  (let ((outer (**ntyvar)))
-	    (push (list object (dynamic *gadt-soft-decl*) type outer)
+	    (push (list object (dynamic *gadt-soft-decl*) type outer
+			(dynamic *gadt-index-refinements*))
 		  (dynamic *gadt-cast-types*))
 	    (return-type object outer))
 	  (return-type object type)))))

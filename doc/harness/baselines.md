@@ -17,6 +17,7 @@ Host unless noted: Linux x86-64, 4 cores, SBCL 2.6.10.
 | 2026-12-23 | GHC testsuite, with YHS-3.8 | 718 of 1,054 PASS; COMPILE 195, WRONG 88, RUNTIME 38, TIMEOUT 10, EXIT 5; SKIP 92; none that passed before fails | the same, with the source's directory taken out of the output | 10 min |
 | 2026-12-23 | GHC testsuite, with YHS-3.10 | 720 of 1,054 PASS; COMPILE 195, WRONG 87, RUNTIME 38, TIMEOUT 9, EXIT 5; SKIP 92; none that passed before fails | the same | 10 min |
 | 2026-12-24 | GHC testsuite, with YHS-3.11 to YHS-3.14 | 775 of 1,054 PASS; COMPILE 138, WRONG 93, RUNTIME 34, TIMEOUT 9, EXIT 5; SKIP 92.  throwto002 and threadstatus-9333, which passed before, are flaky (below) | the same, `-t 90` | 10 min |
+| 2026-12-24 | GHC testsuite, with YHS-3.15 | 794 of 1,054 PASS; COMPILE 117, WRONG 94, RUNTIME 35, TIMEOUT 9, EXIT 5; SKIP 92.  conc016, whose own text calls it non-deterministic, failed in the run and passes alone; throwto002 and threadstatus-9333 pass again | the same | 10 min |
 | 2026-12-23 | haskell98 on ECL 21.2.1, with YHS-0.7 | 995 passed, 3 failed of 998, 1 skipped (`doc/plans/PORTABILITY.md`) | `make LISP=ecl test TESTFLAGS="-j 4 -t 300"`, haskell98 only, the library already in the unit cache | 14 min |
 
 ## The GHC testsuite

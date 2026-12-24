@@ -702,6 +702,18 @@
 ;;; are not otherwise checked; a mismatch shows up as a unification or
 ;;; instance error.
 
+(predefine (class-applications-as-literals ty))  ; in tdecl/alg-syn.mumble
+
+;;; A type constructor's argument, a class applied to types made a type
+;;; as alg-syn.mumble says.
+(define (constraint-argument ty)
+  (if (and (tycon? ty) (pair? (tycon-args ty))
+	   (eq? (tycon-def ty) *undefined-def*)
+	   (or (eq? (tycon-name ty) '|%IP|)
+	       (class? (resolve-toplevel-name (tycon-name ty)))))
+      (class-applications-as-literals ty)
+      ty))
+
 (define (resolve-type-1 type vars partial-ok?)
   (cond ((tyvar? type)
 	 (cons (tyvar-name type) vars))
@@ -726,6 +738,11 @@
 			    (resolve-type-1 (tyapp-fun type) vars '#f)))
 	(else
 	 (resolve-tycon type)
+	 (when (and (haskell98?) (pair? (tycon-args type))
+		    (not (def-prelude? (tycon-def type))))
+	   ;; ConstraintKinds: Dict (Show a), a constraint as an argument
+	   (setf (tycon-args type)
+		 (map (function constraint-argument) (tycon-args type))))
 	 (with-slots tycon (name def args) type
 	   (when (not (eq? def *undefined-def*))
 	     (cond ;; a family: its declared parameters, more when its

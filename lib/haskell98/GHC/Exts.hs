@@ -55,10 +55,11 @@ module GHC.Exts (
     uncheckedShiftRLWord8#, uncheckedShiftRLWord16#, uncheckedShiftRLWord32#,
     uncheckedShiftLWord8#, uncheckedShiftLWord16#, uncheckedShiftLWord32#,
     plusWord8#, plusWord16#, subWord8#, subWord16#, plusInt8#, plusInt16#, subInt8#, subInt16#,
-    Weak#, mkWeak#, mkWeakNoFinalizer#, deRefWeak#, Proxy#, proxy#
+    Weak#, mkWeak#, mkWeakNoFinalizer#, deRefWeak#, Proxy#, proxy#, withDict
   ) where
 
 import GHC.IsList (IsList(..), Item)
+import GHC.Magic.Dict (withDict)
 import Data.Coerce (coerce, Coercible)
 import Data.Kind (Constraint)
 import Data.Proxy (Proxy(Proxy))

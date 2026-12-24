@@ -562,6 +562,10 @@
     (cl:if i (cl:subseq s 0 i) "")))
 (cl:defun prim.typerep-arity (rep) (cl:length (cl:cdr rep)))
 (cl:defun prim.typerep-arg (rep i) (cl:nth i (cl:cdr rep)))
+;;; (Type.Reflection's withTypeable: a dictionary from a TypeRep)
+(cl:defun prim.typerep-con (module name)
+  (cl:list (cl:format cl:nil "~A~A~A" module (cl:code-char 0) name)))
+(cl:defun prim.typerep-app (rep arg) (cl:append rep (cl:list arg)))
 
 ;;; Data.Knob (knob): an in-memory file.  A knob is its contents (a string
 ;;; of bytes as characters, as ByteString's) and the string output streams
