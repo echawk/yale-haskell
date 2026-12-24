@@ -258,3 +258,9 @@
 ;;; kind parsed last ended in Constraint (parser/typedecl-parser.mumble).
 (define *constraint-families* '())
 (define *kind-result-constraint?* '#f)
+
+;;; The family equations parsed, (tuple lhs rhs) each (typedecl-parser
+;;; .mumble, decl-parser.mumble), and the variables of the class whose body
+;;; is being parsed.
+(define *family-equations* '())
+(define *parsing-class-vars* '())

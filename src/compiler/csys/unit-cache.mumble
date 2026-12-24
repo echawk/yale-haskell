@@ -281,7 +281,9 @@
 (define (unit-locked? c)
   (and (unit-in-cache? c)
        (let ((lock  (unit-lock-file c)))
-	 (and (file-exists? lock)
+	 ;; (its writer may remove it while it is looked at: ECL's
+	 ;; probe-file then signals an error)
+	 (and (lisp:ignore-errors (file-exists? lock))
 	      (if (or (> (- (current-date) (or (lisp:ignore-errors (file-write-date lock)) 0))
 			 *unit-lock-stale-seconds*)
 		      (not (unit-lock-writer-alive? lock)))
@@ -312,7 +314,16 @@
 	       (lisp:open lock ':direction ':output ':if-exists '#f
 			  ':if-does-not-exist ':create))))
       (if s
-	  (begin (lisp:format s "~D~%" (host-pid)) (lisp:close s) lock)
+	  (begin
+	    (lisp:format s "~D~%" (host-pid))
+	    (lisp:close s)
+	    ;; SBCL's open makes the file or fails (O_EXCL); ECL's looks for
+	    ;; it first, so two processes may both have made it: it is the
+	    ;; last one's that wrote its id.
+	    #+sbcl lock
+	    #-sbcl (begin
+		     (lisp:sleep 0.05)
+		     (if (eqv? (unit-lock-writer lock) (host-pid)) lock '#f)))
 	  '#f))))
 
 ;;; Compiles unit C (compiler-driver.mumble's COMPILE), or, when it is

@@ -409,7 +409,10 @@
 				  (module-synonyms mod))
 		     (map (lambda (c) (quote-class-decl c env2)) (module-classes mod))
 		     (lisp:mapcan (lambda (e)
-				    (if (data-instance-equation? e mod) '() (list (quote-type-equation e))))
+				    (if (or (pair? (tuple-2-2 e))   ; a class's default
+					    (data-instance-equation? e mod))
+					'()
+					(list (quote-type-equation e))))
 				  (module-type-equations mod))
 		     (map (function quote-foreign-import) (module-foreign-imports mod))
 		     (map (lambda (i) (quote-instance-decl i env2)) (module-instances mod))

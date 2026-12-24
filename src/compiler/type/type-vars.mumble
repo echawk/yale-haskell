@@ -23,7 +23,8 @@
 	(let ((use (**ntyvar)))
 	  ;; (the clause's declaration, whose signature relates them, and
 	  ;; not generalized by a let inside it: aeson's key = .. selName m1)
-	  (push (list object (dynamic *gadt-soft-decl*) ntype use)
+	  (push (list object (dynamic *gadt-soft-decl*) ntype use
+		      (dynamic *gadt-index-refinements*))
 		(dynamic *gadt-cast-types*))
 	  (push use (dynamic *gadt-soft-uses*))
 	  (return-type exp use))
@@ -40,7 +41,7 @@
       (phase-error 'type-application
 	"~A has fewer type variables than the type application gives."
 	(def-name var)))
-    (dolist2 (ty args) (tv (lisp:subseq tyvars 0 (min (length tyvars) (length args))))
+    (dolist2 (ty (lisp:subseq args 0 (min (length tyvars) (length args)))) (tv tyvars)
       (type-unify tv ty
 	(type-error "The type application ~A does not fit ~A." ty (def-name var))))))
 
@@ -79,6 +80,7 @@
 	 ;; a variable whose type is a polytype (polytypes.mumble)
 	 ((and (gtype? type) (gtype-nested? type))
 	  (mlet (((ntype tyvars mps) (instantiate-polytype/context type))
+		 (tyvars (setf (dynamic *instance-tyvars*) tyvars))
 		 (object1 (insert-mp-placeholders
 			   (insert-dict-placeholders object tyvars object)
 			   mps object)))

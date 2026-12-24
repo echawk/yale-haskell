@@ -24,8 +24,12 @@
   (mlet (((type tyvars) (instantiate-gtype/newvars (con-signature con))))
     (let ((exp object))
       (dolist (e (con-existential con))
-	(let ((p (**dict-placeholder (tuple-2-1 e) (list-ref tyvars (tuple-2-2 e))
-				     (dynamic *enclosing-decls*) object)))
+	(let ((p (if (integer? (tuple-2-2 e))
+		     (**dict-placeholder (tuple-2-1 e) (list-ref tyvars (tuple-2-2 e))
+					 (dynamic *enclosing-decls*) object)
+		     (**mp-placeholder (tuple-2-1 e)
+				       (map (lambda (g) (copy-gtype g tyvars)) (tuple-2-2 e))
+				       '#f (dynamic *enclosing-decls*) object))))
 	  (remember-placeholder p)
 	  (setf exp (**app exp p))))
       (values exp type))))
@@ -41,14 +45,23 @@
 	  (by-tyvar '())
 	  (universal (con-result-tyvars type)))
       (dolist (e (con-existential con))
-	(let* ((tv (list-ref tyvars (tuple-2-2 e)))
+	(let* ((tv (and (integer? (tuple-2-2 e)) (list-ref tyvars (tuple-2-2 e))))
 	       (d (create-temp-var
 		   (string-append "d_" (symbol->string (def-name (tuple-2-1 e))))))
-	       (entry (assq tv by-tyvar)))
+	       (entry (and tv (assq tv by-tyvar))))
 	  (setf (var-force-strict? d) '#t)
 	  (setf (var-type d) (**ntyvar))
 	  (push (**var-pat/def d) pats)
-	  (cond ((memq tv universal)
+	  (cond ((not tv)
+		 ;; another constraint: given where the match's variables
+		 ;; are in scope, as a polymorphic argument's context is
+		 (let ((types (map (lambda (g) (copy-gtype g tyvars)) (tuple-2-2 e))))
+		   (dolist (v (lisp:mapcan (function collect-tyvars) types))
+		     (when (not (memq v universal))
+		       (setf (ntyvar-read-only? v) '#t)
+		       (setf (ntyvar-existential? v) '#t)))
+		   (push (list (tuple-2-1 e) types d) (dynamic *local-mp-params*))))
+		((memq tv universal)
 		 ;; a constraint on the result's variable (K :: NFData o =>
 		 ;; .. -> T o, Agda's BackendWithOpts): given in the match,
 		 ;; the variable still the scrutinee's
@@ -172,7 +185,11 @@
 	 ;; (not a tuple's, which no index refines: the signature's at
 	 ;; once, so the clause's where sees it: GHC's maybe_concat's
 	 ;; backEdges)
+	 ;; (nor a GADT constructor's own, at a type of its own already,
+	 ;; which refines the other arguments: s (IsApp l e) xs | Just HRefl
+	 ;; <- eqTypeRep l .. = length xs)
 	 (if (and (is-type? 'pcon p)
+		  (not (con-gadt? (pcon-con p)))
 		  (or (pattern-has-gadt-con? p)
 		      (not (algdata-real-tuple? (con-alg (pcon-con p))))))
 	     (soft-pattern-type p ty)
@@ -359,7 +376,8 @@
 	 '#t)))
 
 ;;; The positions of a constructor type's result's arguments that are not
-;;; a plain type variable (Refl :: Equal f (f b) b: 1).
+;;; a plain type variable, or one that comes twice (Refl :: Equal f (f b)
+;;; b: 1; Refl :: a :~: a: both).
 (define (refined-index-positions con-type)
   (let ((res (prune con-type)))
     (do () ((not (and (ntycon? res) (eq? (ntycon-tycon res) (core-symbol "Arrow")))))
@@ -367,7 +385,8 @@
     (let ((i 0) (positions '()))
       (when (ntycon? res)
 	(dolist (a (ntycon-args res))
-	  (when (not (ntyvar? (prune a)))
+	  (when (or (not (ntyvar? (prune a)))
+		    (> (lisp:count (prune a) (ntycon-args res) :key (function prune)) 1))
 	    (push i positions))
 	  (incf i)))
       positions)))
@@ -507,9 +526,87 @@
 			     (if (pair? (cddddr entry)) (car (cddddr entry)) '())))
 		(if (eq? (car entry) 'coerce)
 		    (coercible-unify inner outer 16)
-		    (soft-unify-parts inner outer 16))))
+		    (soft-unify-refined inner outer))))
 	    (push entry keep))))
     (setf (dynamic *gadt-cast-types*) (reverse keep))))
+
+;;; INNER and OUTER unified part by part; when they cannot be, or a rigid
+;;; variable would need a class it lacks, at the types the GADT matches
+;;; around them make equal: 0 and a, in f :: a :~: Int -> a; f Refl = 0,
+;;; at Int.
+(define (soft-unify-refined inner outer)
+  (let ((env (gadt-refinement-env)))
+    (if (and (pair? env) (soft-unify-needs-refinement? inner outer env))
+	(soft-unify-parts (refine-ntype inner env) (refine-ntype outer env) 16)
+	(soft-unify-parts inner outer 16))))
+
+(define (soft-unify-needs-refinement? t1 t2 env)
+  (let ((bindings (could-unify-1 t1 t2 32 '())))
+    (or (eq? bindings 'fail)
+	(lisp:some (lambda (b)
+		     (let ((v (car b))
+			   (r (prune (cdr b))))
+		       (and (ntyvar? r) (assq r env)
+			    (not (null? (ntyvar-context v)))
+			    (not (context-implies? (ntyvar-context r) (ntyvar-context v))))))
+		   bindings))))
+
+;;; The bindings ((tyvar . type) ..) that the matches of GADT constructors
+;;; around (*gadt-index-refinements*: scrutinee and constructor's result)
+;;; give the signature's variables: a is Int where Refl :: b :~: b is
+;;; matched at a :~: Int.
+(define (gadt-refinement-env)
+  (let ((env '()))
+    (letrec ((find (lambda (ty)
+		     (let ((ty (prune ty)))
+		       (if (and (ntyvar? ty) (assq ty env))
+			   (funcall find (cdr (assq ty env)))
+			   ty))))
+	     (bind (lambda (v ty)
+		     (when (not (occurs-in-type v (refine-ntype ty env)))
+		       (push (cons v ty) env))))
+	     (equate (lambda (x y)
+		       (let ((x (funcall find x))
+			     (y (funcall find y)))
+			 (cond ((eq? x y) '#f)
+			       ((and (ntyvar? x) (not (ntyvar-read-only? x))) (funcall bind x y))
+			       ((and (ntyvar? y) (not (ntyvar-read-only? y))) (funcall bind y x))
+			       ((and (ntyvar? x) (ntyvar? y))
+				;; (the one with fewer classes to the other)
+				(if (context-implies? (ntyvar-context y) (ntyvar-context x))
+				    (funcall bind x y)
+				    (funcall bind y x)))
+			       ((ntyvar? x) (funcall bind x y))
+			       ((ntyvar? y) (funcall bind y x))
+			       ((and (ntycon? x) (ntycon? y)
+				     (eq? (ntycon-tycon x) (ntycon-tycon y))
+				     (not (family-app? x))
+				     (eqv? (length (ntycon-args x)) (length (ntycon-args y))))
+				(dolist2 (a (ntycon-args x)) (b (ntycon-args y))
+				  (funcall equate a b)))
+			       ((and (ntyapp? x) (ntyapp? y)
+				     (eqv? (length (ntyapp-args x)) (length (ntyapp-args y))))
+				(funcall equate (ntyapp-fun x) (ntyapp-fun y))
+				(dolist2 (a (ntyapp-args x)) (b (ntyapp-args y))
+				  (funcall equate a b)))
+			       (else '#f))))))
+      (dolist (r (reverse (dynamic *gadt-index-refinements*)))
+	(funcall equate (car r) (cdr r))))
+    env))
+
+(define (refine-ntype type env)
+  (let ((type (prune type)))
+    (cond ((null? env) type)
+	  ((ntyvar? type)
+	   (let ((b (assq type env)))
+	     (if b (refine-ntype (cdr b) env) type)))
+	  ((ntycon? type)
+	   (**ntycon (ntycon-tycon type)
+		     (map (lambda (a) (refine-ntype a env)) (ntycon-args type))))
+	  ((ntyapp? type)
+	   (prune (**ntyapp (refine-ntype (ntyapp-fun type) env)
+			    (map (lambda (a) (refine-ntype a env)) (ntyapp-args type)))))
+	  (else type))))
 
 ;;; Coercible (Data.Coerce's coerce): its type a -> b, a and b related up
 ;;; to newtypes once the declaration's signature is checked, so that the

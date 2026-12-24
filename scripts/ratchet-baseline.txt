@@ -21,7 +21,7 @@ sbcl-version 2.6.10
 
 # "caught WARNING" and "caught STYLE-WARNING" in build/sbcl/logs/<log>.log.
 # Measured 2026-12-22 on Linux x86-64 (YHS-0.4).
-sbcl/compiler/WARNING 90
+sbcl/compiler/WARNING 89
 sbcl/compiler/STYLE-WARNING 103
 sbcl/haskell98-prelude/WARNING 0
 sbcl/haskell98-prelude/STYLE-WARNING 14

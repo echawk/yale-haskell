@@ -1068,22 +1068,84 @@
 	(push (car g) classes)))
     classes))
 
+;;; Whether a dictionary still wanted for CLASS at TYVAR is wanted where
+;;; a polymorphic argument's context gives it.  (Another one that is wanted
+;;; elsewhere is missed later: cfn/misc.mumble's unresolved-placeholder.)
+(define (pending-placeholder-given? tyvar class)
+  (lisp:some
+   (lambda (p)
+     (and (not (mp-placeholder? p))
+	  (is-type? 'dict-placeholder p)
+	  (not (null? (placeholder-given-locals p)))
+	  (or (eq? (placeholder-class p) class)
+	      (memq class (class-super* (placeholder-class p))))
+	  (eq? (prune (placeholder-tyvar p)) tyvar)
+	  (context-implies?
+	   (dynamic-let ((*local-mp-params* (placeholder-given-locals p)))
+	     (local-given-classes-at-tyvar tyvar))
+	   (list class))))
+   (dynamic *placeholders*)))
+
 (define (local-given-classes-at-type type)
   (let ((classes '()))
     (dolist (param (dynamic *local-mp-params*))
       (when (and (class? (mp-param-class param))
 		 (null? (cdr (mp-param-types param)))
 		 (mp-type-equal? (car (mp-param-types param)) type))
-	(push (mp-param-class param) classes)))
+	(push (mp-param-class param) classes))
+      ;; (withDict @(KnownSymbol Any)'s, a constraint variable's)
+      (when (and (class? (mp-param-class param))
+		 (capp-class? (mp-param-class param)))
+	(setf classes (cfam-component-classes
+		       (reduce-mp-type (car (mp-param-types param))) type classes 8))))
     classes))
+
+;;; Whether a constraint variable's constraint c t given here, c not known
+;;; yet, mentions TYVAR.
+(define (local-given-undecided-at? tyvar)
+  (lisp:some (lambda (param)
+	       (and (class? (mp-param-class param))
+		    (capp-class? (mp-param-class param))
+		    (let ((ty (reduce-mp-type (car (mp-param-types param)))))
+		      (and (ntyapp? ty) (ntyvar? (prune (ntyapp-fun ty)))
+			   (not (ntyvar-read-only? (prune (ntyapp-fun ty))))
+			   (memq tyvar (collect-tyvars ty))))))
+	     (dynamic *local-mp-params*)))
+
+;;; Whether each of CLASSES, or a class with it above, is given at a type
+;;; other than TYVAR in which TYVAR occurs; or the instance that would make
+;;; what is given there needs it (Eq (SeqT m a) given, whose instance needs
+;;; Monad m).
+(define (given-instance-needs? g class)
+  (let* ((ty (prune (cadr g)))
+	 (inst (and (ntycon? ty) (algdata? (ntycon-tycon ty))
+		    (lookup-instance (ntycon-tycon ty) (car g)))))
+    (and inst
+	 (lisp:some (lambda (classes) (memq class classes)) (instance-gcontext inst)))))
+
+(define (given-at-type-mentioning? tyvar classes)
+  (every (lambda (class)
+	   (lisp:some (lambda (g)
+			(and (class? (car g))
+			     (pair? (cdr g)) (null? (cddr g))
+			     (or (eq? (car g) class)
+				 (memq class (class-super* (car g)))
+				 (given-instance-needs? g class))
+			     (not (eq? (prune (cadr g)) tyvar))
+			     (memq tyvar (collect-tyvars (cadr g)))))
+		      (dynamic *given-mp-constraints*)))
+	 classes))
 
 (define (local-given-classes-at-tyvar tyvar)
   (let ((classes '()))
     (dolist (param (dynamic *local-mp-params*))
-      (when (and (class? (mp-param-class param))
-		 (null? (cdr (mp-param-types param)))
-		 (eq? (prune (car (mp-param-types param))) tyvar))
-	(push (mp-param-class param) classes)))
+      (when (class? (mp-param-class param))
+	(cond ((capp-class? (mp-param-class param))
+	       (setf classes (cfam-component-classes
+			      (reduce-mp-type (car (mp-param-types param))) tyvar classes 8)))
+	      ((and (null? (cdr (mp-param-types param)))
+		    (eq? (prune (car (mp-param-types param))) tyvar))
+	       (push (mp-param-class param) classes)))))
     classes))
 
 ;;; TYPE expanded, a family application stuck but for the GADT matches
@@ -1110,7 +1172,10 @@
   (let ((ty (prune (if (ntycon? ty) (expand-ntype-synonym/gadt ty) ty))))
     (mlet (((c args) (constraint-type-class ty)))
       (cond ((and c (class? c) (not (class-constraint-family c))
-		  (eqv? (length args) 1) (eq? (prune (car args)) tyvar))
+		  (eqv? (length args) 1)
+		  (or (eq? (prune (car args)) tyvar)
+		      (and (not (ntyvar? tyvar))
+			   (mp-type-equal? (car args) tyvar))))
 	     (cons c classes))
 	    ((and c (> depth 0) (class-constraint-family c))
 	     (let ((r (prune (expand-ntype-synonym/gadt (**ntycon (class-constraint-family c) args)))))
@@ -1129,16 +1194,26 @@
 ;;; the expression selecting its dictionary there, or #f.
 (define (cfam-given-component p class types decls)
   (let ((decl (find-enclosing-decl (placeholder-enclosing-decls p) decls)))
-    (and decl
-	 (lisp:some
-	  (lambda (param)
-	    (let ((fam (class-constraint-family (mp-param-class param))))
-	      (and fam
-		   (let ((reduced (prune (expand-ntype-synonym
-					  (**ntycon fam (mp-param-types param))))))
-		     (cfam-find-component reduced class types
-					  (**var/def (mp-param-var param)) 8)))))
-	  (valdef-mp-dict-params decl)))))
+    (lisp:some (lambda (param) (constraint-given-component param class types))
+	       (append (placeholder-given-locals/any p)
+		       (if decl (valdef-mp-dict-params decl) '())))))
+
+(define (placeholder-given-locals/any p)
+  (append (placeholder-given-locals p)
+	  (if (mp-placeholder? p) (mp-placeholder-local-params p) '())))
+
+;;; The same out of one PARAM, a constraint family's or a constraint
+;;; variable's (Dict (Show a, Eq a)'s constraint, matched on).
+(define (constraint-given-component param class types)
+  (let ((ty (param-constraint-type param)))
+    (and ty (cfam-find-component ty class types (**var/def (mp-param-var param)) 8))))
+
+(define (param-constraint-type param)
+  (let ((fam (class-constraint-family (mp-param-class param))))
+    (cond (fam (prune (expand-ntype-synonym (**ntycon fam (mp-param-types param)))))
+	  ((capp-class? (mp-param-class param))
+	   (reduce-mp-type (car (mp-param-types param))))
+	  (else '#f))))
 
 (define (cfam-find-component ty class types exp depth)
   (let ((ty (prune (if (ntycon? ty) (expand-ntype-synonym/gadt ty) ty))))
@@ -1327,6 +1402,15 @@
 	       (setf (placeholder-exp p)
 		     (mp-dict-use p (**dsel/dict (mp-param-class sub) class
 						 (**var/def (mp-param-var sub)))))
+	       deferred)
+	      ;; given by a constraint variable's constraint (withDict @(Given
+	      ;; T) t (f x), f :: Given T => ..)
+	      ((and (null? (cdr types))
+		    (null? (cdr (class-tyvars class)))
+		    (ntycon? (prune (car types)))
+		    (cfam-given-component p class types decls))
+	       (setf (placeholder-exp p)
+		     (mp-dict-use p (cfam-given-component p class types decls)))
 	       deferred)
 	      ((and (null? (cdr types))
 		    (null? (cdr (class-tyvars class)))
@@ -1657,14 +1741,24 @@
 
 (define (process-capp-placeholder p deferred decls)
   (mlet (((class args) (constraint-type-class (reduce-mp-type (car (mp-placeholder-types p))))))
-    (if (and class (class? class) (not (null? args)))
+    (cond
+      ((constraint-tuple? (reduce-mp-type (car (mp-placeholder-types p))))
+       ;; (c1, .., cn), or ()
+       (let ((d (list deferred)))
+	 (setf (placeholder-exp p)
+	       (mp-dict-use p (**tuple/l
+			       (map (lambda (ty) (constraint-placeholder ty p d decls))
+				    (ntycon-args (reduce-mp-type (car (mp-placeholder-types p))))))))
+	 (car d)))
+      ((and class (class? class) (not (null? args)))
 	(let* ((edecls (placeholder-enclosing-decls p))
 	       (var (placeholder-overloaded-var p))
 	       (q (if (and (null? (cdr args)) (null? (cdr (class-tyvars class))))
 		      (**dict-placeholder class (car args) edecls var)
 		      (**mp-placeholder class args '#f edecls var))))
 	  (setf (placeholder-exp p) (mp-dict-use p q))
-	  (process-placeholder q deferred decls))
+	  (process-placeholder q deferred decls)))
+      (else
 	;; c x out of a given constraint family's constraint (All c (x ':
 	;; xs)), c a variable
 	(let ((component (cfam-given-component p (mp-placeholder-class p)
@@ -1675,7 +1769,20 @@
 		deferred)
 	      (begin
 		(capp-improve-by-given p decls)
-		(process-mp-placeholder-1 p deferred decls)))))))
+		(process-mp-placeholder-1 p deferred decls))))))))
+
+(define (constraint-tuple? ty)
+  (and (ntycon? ty)
+       (or (is-tuple-tycon? (ntycon-tycon ty))
+	   (eq? (ntycon-tycon ty) (core-symbol "UnitType")))))
+
+;;; The dictionary for constraint type TY, a part of P's; the placeholders
+;;; left are added to D's.
+(define (constraint-placeholder ty p d decls)
+  (let ((q (**mp-placeholder (mp-placeholder-class p) (list ty) '#f
+			     (placeholder-enclosing-decls p) (placeholder-overloaded-var p))))
+    (setf (car d) (process-placeholder q (car d) decls))
+    q))
 
 ;;; A wanted c t whose only given of the same constraint variable is c u:
 ;;; t unified with u.  A GADT constructor's match does not refine the
@@ -1684,8 +1791,21 @@
 (define (capp-improve-by-given p decls)
   (let* ((ty (reduce-mp-type (car (mp-placeholder-types p))))
 	 (head (and (ntyapp? ty) (prune (ntyapp-fun ty))))
+	 (bare '())
 	 (decl (find-enclosing-decl (placeholder-enclosing-decls p) decls))
 	 (same '()))
+    ;; (a variable alone: withDict Dict r = r, whose r wants the c that the
+    ;; only match gives)
+    (when (and (ntyvar? ty) (not (ntyvar-read-only? ty)))
+      (dolist (param (append (mp-placeholder-local-params p) (placeholder-given-locals p)
+			     (dynamic *local-mp-params*)
+			     (if decl (valdef-mp-dict-params decl) '())))
+	(when (capp-class? (mp-param-class param))
+	  (let ((g (reduce-mp-type (car (mp-param-types param)))))
+	    (when (not (lisp:member g bare :test (function mp-type-equal?)))
+	      (push g bare)))))
+      (when (and (pair? bare) (null? (cdr bare)) (not (eq? (car bare) ty)))
+	(unify ty (car bare))))
     (when (ntyvar? head)
       (dolist (param (append (mp-placeholder-local-params p)
 			     (placeholder-given-locals p)

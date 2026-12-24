@@ -48,7 +48,6 @@ The testsuite's `rebindable`, `overloadedrecflds`, `overloadedlists`, `qualified
 - Quotes of pattern synonyms are refused with a message.
 - NoMonomorphismRestriction leaves pattern bindings `(x, y) = e` restricted.
 - `pprint` of a quoted declaration shows plain names where GHC shows fresh ones (`T_0`).
-- Two compilers started at once that both compile the same library unit for the first time can stop with "compilation unit aborted"; the next run works.
 - `r {f = x}` for a field of several types needs the type of `r` where it stands.
 - A program's own module named like a Haskell 98 library module (`Ix`) is "defined more than once".
 - `mdo` under `Strict`: GHC's strict `let` makes some loops fail that run here.

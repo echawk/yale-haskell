@@ -560,6 +560,8 @@
   ;; the type may be a partial application (@MV.MVector, of kind
   ;; * -> * -> *), as a class argument may
   (when (not (dynamic *scoping-quote?*))
+    ;; (or a constraint: withDict @(Given a))
+    (setf (type-app-type object) (constraint-argument (type-app-type object)))
     (resolve-type-1 (type-app-type object) '() '#t))
   (setf (type-app-exp object) (scope-ast-1 (type-app-exp object) env))
   object)

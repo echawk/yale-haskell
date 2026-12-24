@@ -79,7 +79,12 @@
     ((conflict)
      (let ((s1 (type->string (cadr reason)))
 	   (s2 (type->string (caddr reason))))
-       (and (or (memq 'all types) (and (member s1 types) (member s2 types))) '#t)))
+       ;; (nor does one inside a type-level string or number, or a class
+       ;; name kept as one: 'o' of "Show")
+       (and (or (memq 'all types) (and (member s1 types) (member s2 types))
+		(string-starts? "'['" s1) (string-starts? "'['" s2)
+		(member s1 '("TypeB0" "TypeB1")) (member s2 '("TypeB0" "TypeB1")))
+	    '#t)))
     ((no-instance missing-constraint) (not (null? lines)))
     (else '#f)))
 

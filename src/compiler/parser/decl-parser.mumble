@@ -425,13 +425,18 @@
 (define *in-instance-body?* '#f)
 
 ;;; In a class: type F a [:: kind] declares an associated family; with
-;;; = it is a default instance, which is not used.
+;;; = it is a default, for the instances that give no F: kept among the
+;;; module's equations with a list as its right side, (rhs class-variables)
+;;; (tdecl/alg-syn.mumble's process-family-equations).
 (define (parse-associated-type)
   (if (associated-default-follows?)
       (begin (skip-type-instance-keyword)
-	     (parse-btype)
-	     (require-token = (signal-missing-token "`='" "type default"))
-	     (parse-type))
+	     (let ((lhs (parse-infix-family-lhs (parse-btype))))
+	       (require-token = (signal-missing-token "`='" "type default"))
+	       (let ((rhs (parse-type)))
+		 (when (not (tycon? lhs))
+		   (signal-invalid-syntax "an associated type's default"))
+		 (push (tuple lhs (list rhs *parsing-class-vars*)) *family-equations*))))
       (parse-type-family-decl)))
 
 ;;; A class's default type instance F a = t may say type instance (barbies'
@@ -443,7 +448,7 @@
 (define (associated-default-follows?)
   (let* ((saved (save-scanner-state))
 	 (res (begin (skip-type-instance-keyword)
-		     (parse-btype)
+		     (parse-infix-family-lhs (parse-btype))
 		     ;; (not = r | r -> a: TypeFamilyDependencies' result,
 		     ;; nonempty-containers' type NE s = t | t -> s)
 		     (and (eq-token? '=)

@@ -1,0 +1,165 @@
+;;; DeriveAnyClass: the context of a derived instance without methods.
+;;;
+;;; data Pair a b = .. deriving anyclass Describe has the instance
+;;; (Describe a, Describe b) => Describe (Pair a b) when Describe's default
+;;; signature wants GDescribe (Rep a): GHC infers the context by solving
+;;; the default signatures' constraints, and the class's superclasses, at
+;;; the data type.  What is left on the type's parameters is the context.
+;;;
+;;; Here the constraints are solved by the instances' contexts alone,
+;;; without making dictionaries; one that no instance solves is left to the
+;;; type checker, which reports it at the instance's method.
+
+;;; In type/mp-classes.mumble, type/polytypes.mumble, type/unify.mumble.
+(predefine (ast->ntype/bindings/l types bindings))
+(predefine (equality-mcontext-entry? c))
+(predefine (find-mp-instance class types))
+(predefine (instance-arg-types instance type))
+(predefine (instance-head-matches? instance type))
+(predefine (mp-type-equal? t1 t2))
+(predefine (reduce-mp-type type))
+
+(define *anyclass-instances* '())   ; (inst . module), to be inferred
+
+(define *anyclass-left* '())        ; (class . parameter ntyvar)
+(define *anyclass-left-mp* '())     ; (class . parameter ntyvars)
+(define *anyclass-solved* '())      ; (class . ntypes)
+
+(define (note-anyclass-instance inst)
+  (push (cons inst *module*) (dynamic *anyclass-instances*)))
+
+;;; A type may use another whose instance is inferred too, or itself:
+;;; repeated until no context grows.
+(define (infer-anyclass-contexts)
+  (let ((insts (reverse (dynamic *anyclass-instances*)))
+	(changed? '#t)
+	(n 0))
+    (do ()
+	((or (not changed?) (> n 20)))
+      (setf changed? '#f)
+      (incf n)
+      (dolist (i insts)
+	(walk-modules (list (cdr i))
+	 (lambda ()
+	   (when (infer-anyclass-context (car i))
+	     (setf changed? '#t))))))))
+
+;;; #t when INST's context has grown.
+(define (infer-anyclass-context inst)
+  (let* ((class (instance-class inst))
+	 (names (instance-tyvars inst))
+	 (params (map (lambda (v) (declare (ignore v)) (**ntyvar)) names))
+	 (type (**ntycon (instance-algdata inst) params))
+	 (grown? '#f))
+    (dynamic-let ((*anyclass-left* '())
+		  (*anyclass-left-mp* '())
+		  (*anyclass-solved* '()))
+      (dolist (s (class-super class))
+	(solve-anyclass-constraint s (list type) 0))
+      (dolist (m (class-method-vars class))
+	(let ((g (anyclass-default-gtype m)))
+	  (when g
+	    (solve-anyclass-default class g type))))
+      (dolist (l (reverse (dynamic *anyclass-left*)))
+	(let ((i (lisp:position (cdr l) params)))
+	  (when i
+	    (let ((name (list-ref names i)))
+	      (when (not (lisp:some (lambda (c)
+				      (let ((c1 (class-ref-class (context-class c))))
+					(and (eq? (context-tyvar c) name)
+					     (or (eq? c1 (car l)) (memq (car l) (class-super* c1))))))
+				    (instance-context inst)))
+		(setf grown? '#t)
+		(setf (instance-context inst)
+		      (augment-context (instance-context inst) (car l) name)))))))
+      (dolist (l (reverse (dynamic *anyclass-left-mp*)))
+	(let ((is (map (lambda (tv) (lisp:position tv params)) (cdr l))))
+	  (when (every (lambda (i) i) is)
+	    (let* ((c (**mp-context (**class/def (car l))
+				    (map (lambda (i) (**tyvar (list-ref names i))) is)))
+		   (new (append-new-mp-contexts (instance-mcontext inst) (list c))))
+	      (when (not (eqv? (length new) (length (instance-mcontext inst))))
+		(setf grown? '#t)
+		(setf (instance-mcontext inst) new)))))))
+    grown?))
+
+;;; The type of the default of method M, or #f: from the signature it has
+;;; in this group of modules (tdecl/class.mumble), or its own.
+(define (anyclass-default-gtype m)
+  (let ((d (method-var-default m)))
+    (cond ((not d) '#f)
+	  ((gtype? (var-signature d)) (var-signature d))
+	  ((gtype? (var-type d)) (var-type d))
+	  (else
+	   (let* ((mod (table-entry *modules* (def-module d)))
+		  (decl (and mod
+			     (lisp:find-if
+			      (lambda (x)
+				(and (is-type? 'signdecl x)
+				     (lisp:some (lambda (r) (eq? (var-ref-var r) d))
+						(signdecl-vars x))))
+			      (module-decls mod)))))
+	     (and decl
+		  ;; (a copy: resolved again with the module's signatures)
+		  (let* ((sig (signdecl-signature decl))
+			 (copy (make signature
+				     (context (map (lambda (c)
+						     (**context (context-class c) (context-tyvar c)))
+						   (signature-context sig)))
+				     (type (substitute-tyvar (signature-type sig) '|%none| '#f))
+				     (mcontext (substitute-tyvar/mcontext
+						(signature-mcontext sig) '|%none| '#f))
+				     (foralls (signature-foralls sig)))))
+		    (resolve-signature copy)
+		    (signature->gtype copy))))))))
+
+;;; The constraints of a default's type G, its class variable TYPE.
+(define (solve-anyclass-default class g type)
+  (mlet (((_ tyvars mps) (instantiate-gtype/mp g)))
+    (let ((carrier (lisp:find-if (lambda (tv) (memq class (ntyvar-context tv))) tyvars)))
+      (when carrier
+	(let ((classes (ntyvar-context carrier)))
+	  (setf (ntyvar-context carrier) '())
+	  (setf (ntyvar-value carrier) type)
+	  (dolist (c classes)
+	    (when (not (eq? c class))
+	      (solve-anyclass-constraint c (list type) 0)))
+	  (dolist (c (lisp:remove-if (function equality-mcontext-entry?) mps))
+	    (solve-anyclass-constraint (tuple-2-1 c) (tuple-2-2 c) 0)))))))
+
+(define (solve-anyclass-constraint class types depth)
+  (let ((types (map (function reduce-mp-type) types)))
+    (when (and (class? class) (< depth 100)
+	       (not (lisp:some (lambda (s)
+				 (and (eq? (car s) class)
+				      (every (function mp-type-equal?) (cdr s) types)))
+			       (dynamic *anyclass-solved*))))
+      (push (cons class types) (dynamic *anyclass-solved*))
+      (cond ((and (null? (cdr types)) (null? (cdr (class-tyvars class))))
+	     (let ((ty (car types)))
+	       (cond ((ntyvar? ty)
+		      (push (cons class ty) (dynamic *anyclass-left*)))
+		     ((and (ntycon? ty) (not (family-app? ty)))
+		      (let ((inst (lookup-instance/type (ntycon-tycon ty) class ty)))
+			(when (and inst (instance-head-matches? inst ty))
+			  (let ((bindings (list (tuple '|%none| '|%none|))))
+			    (dolist2 (tv (instance-tyvars inst)) (a (instance-arg-types inst ty))
+			      (push (tuple tv a) bindings))
+			    (solve-anyclass-context inst bindings depth))))))))
+	    (else
+	     (let ((found (find-mp-instance class types)))
+	       (cond (found
+		      (solve-anyclass-context (tuple-2-1 found) (tuple-2-2 found) depth))
+		     ((every (function ntyvar?) types)
+		      (push (cons class types) (dynamic *anyclass-left-mp*))))))))))
+
+(define (solve-anyclass-context inst bindings depth)
+  (dolist (c (instance-context inst))
+    (let ((b (assq (context-tyvar c) bindings)))
+      (when b
+	(solve-anyclass-constraint (class-ref-class (context-class c)) (list (tuple-2-2 b))
+				   (1+ depth)))))
+  (dolist (c (instance-mcontext inst))
+    (mlet (((types b1) (ast->ntype/bindings/l (mp-context-types c) bindings)))
+      (setf bindings b1)
+      (solve-anyclass-constraint (class-ref-class (mp-context-class c)) types (1+ depth)))))

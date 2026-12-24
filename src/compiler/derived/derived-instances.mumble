@@ -7,6 +7,7 @@
 (define *di-context-changed* '#f)
 
 (define (add-derived-instances modules)
+  (setf (dynamic *anyclass-instances*) '())
   (let ((insts '())
 	(owners '()))   ; (inst . the module deriving it)
     (walk-modules modules
@@ -28,7 +29,9 @@
 		(one-parameter-mp-superclasses (instance-context inst)))))
         (create-instance-fns inst)
 	(let ((m (cdr (assq inst owners))))
-	  (push inst (module-instance-defs m)))))))
+	  (push inst (module-instance-defs m)))))
+    ;; then those of DeriveAnyClass, whose constraints these solve
+    (infer-anyclass-contexts)))
 
 (define (compute-di-fixpoint insts)
   (setf *di-context-changed* '#f)
@@ -99,7 +102,8 @@
 		 (signal-not-derivable (tuple-2-2 d)))
 		;; deriving newtype instance Show T, deriving anyclass instance
 		(strategy
-		 (add-special-derived-instance alg (class-ref-class class-ref) strategy))
+		 (dynamic-let ((*standalone-context* (list '#t)))   ; none is declared
+		   (add-special-derived-instance alg (class-ref-class class-ref) strategy)))
 		((synonym-head-args target stand-args)
 		 ;; deriving instance C S, S = T Term: the instance at T Term,
 		 ;; as GHC's (Agda's Ord Level, Level = Level' Term, whose
@@ -138,8 +142,16 @@
 		 ;; (AbsToConT m Doc), Agda's
 		 (add-standalone-newtype-instance alg class-ref stand-args stand-ctx stand-mp))
 		(else
-		 (let ((before insts))
-		   (setf insts (derive-instance alg (class-ref-class class-ref) insts))
+		 (let ((before insts)
+		       (modules-before (module-instance-defs *module*)))
+		   (dynamic-let ((*standalone-context* (if stand? (list '#t) '#f)))
+		     (setf insts (derive-instance alg (class-ref-class class-ref) insts)))
+		   ;; (one of DeriveAnyClass goes straight to the module)
+		   (when (and stand? (or (pair? stand-mp) (pair? stand-ctx))
+			      (eq? insts before)
+			      (not (eq? (module-instance-defs *module*) modules-before)))
+		     (use-declared-context (car (module-instance-defs *module*))
+					   stand-ctx stand-mp stand-args))
 		   ;; (a context on types that are not variables: inference
 		   ;; cannot give it; and as GHC, any declared context is the
 		   ;; instance's: GHC's (DataId id) => Data (HsOverLit id))
@@ -379,7 +391,15 @@
 			  (else (drop-trailing-type-args strategy dropped)))))
 	(setf (instance-ok? inst) '#t)
 	(setf (instance-suppress-readers? inst) '#f)
-	(cond ((dynamic *standalone-context*)
+	;; the class's associated types: its defaults
+	(when (and (eq? strategy 'anyclass) (null? (dynamic *standalone-head-args*)))
+	  (add-default-family-equations
+	   class (list (**tycon/def alg (map (function **tyvar) tyvars))) '()))
+	(cond ((and (equal? (dynamic *standalone-context*) '(#t)) (eq? strategy 'anyclass))
+	       ;; a standalone deriving's, set by the caller, not inferred
+	       (setf (instance-context inst) '()))
+	      ((and (dynamic *standalone-context*)
+		    (not (equal? (dynamic *standalone-context*) '(#t))))
 	       ;; a standalone deriving's own context
 	       (dolist (c (dynamic *standalone-context*))
 		 (resolve-class (context-class c)))
@@ -404,6 +424,8 @@
 		  (via-method-decls class via
 		    (**tycon/def alg (map (function **tyvar) tyvars)))
 		  '()))
+	(when (and (eq? strategy 'anyclass) (not (dynamic *standalone-context*)))
+	  (note-anyclass-instance inst))
 	(setf (instance-scoped-tyvars? inst) '#t)
 	(push inst (module-instance-defs *module*)))))
 

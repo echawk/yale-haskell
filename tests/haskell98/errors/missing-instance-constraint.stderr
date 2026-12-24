@@ -1,0 +1,6 @@
+tests/haskell98/errors/missing-instance-constraint.hs:8:23: error: [MISSING-CONSTRAINT]
+    This needs Ord at a type variable, and the type's signature, or the
+    instance's context, does not give it.
+  |
+8 |   bad (Just x) = if x > x then 1 else 2
+  |                       ^

@@ -10,9 +10,10 @@ module Data.Typeable (
     Typeable(primTypeRepOf), TypeRep, TyCon, Proxy(Proxy),
     typeOf, typeRep, cast, eqT, gcast, gcast1, gcast2, eqTypeRep,
     (:~:)(Refl), (:~~:)(HRefl),
-    typeRepTyCon, typeRepArgs, splitTyConApp, funResultTy, tyConName,
+    typeRepTyCon, typeRepArgs, splitTyConApp, funResultTy, mkFunTy, tyConName,
     tyConModule, tyConPackage, mkTyCon3, mkTyConApp,
-    showsTypeRep, rnfTypeRep, primTypeableDict, typeRepFingerprint
+    showsTypeRep, rnfTypeRep, primTypeableDict, typeRepFingerprint,
+    typeRepUnapply, typeRepApply, withTypeRep
   ) where
 
 import Data.Proxy (Proxy(Proxy))
@@ -22,7 +23,7 @@ import Data.Bits (xor)
 import Data.Char (ord)
 import Data.Word (Word64)
 import GHC.Fingerprint.Type (Fingerprint(Fingerprint))
-import BasePrims (TypeRepObj, primTypeRepName, primTypeRepModule, primTypeRepArity, primTypeRepArg,
+import BasePrims (TypeRepObj, primTypeRepCon, primTypeRepApp, primTypeRepName, primTypeRepModule, primTypeRepArity, primTypeRepArg,
                   primTypeableDict)
 
 class Typeable a where
@@ -53,6 +54,25 @@ tyConModule (TyCon _ m) = m
 -- Yale Haskell has no packages
 tyConPackage :: TyCon -> String
 tyConPackage _ = "main"
+
+toObj :: TypeRep -> TypeRepObj
+toObj (TypeRep (TyCon n m) as) = foldl primTypeRepApp (primTypeRepCon m n) (map toObj as)
+
+-- For Type.Reflection: a type application's two parts, and back; and
+-- Typeable's dictionary for a representation (its one method).
+typeRepUnapply :: TypeRep -> Maybe (TypeRep, TypeRep)
+typeRepUnapply (TypeRep _ []) = Nothing
+typeRepUnapply (TypeRep c as) = Just (TypeRep c (init as), last as)
+
+typeRepApply :: TypeRep -> TypeRep -> TypeRep
+typeRepApply (TypeRep c as) a = TypeRep c (as ++ [a])
+
+newtype WithTypeRep a r = WithTypeRep (Typeable a => r)
+
+withTypeRep :: Proxy a -> TypeRep -> (Typeable a => r) -> r
+withTypeRep p t k = unsafeCoerce (withProxy p (WithTypeRep k)) (\_ -> toObj t)
+  where withProxy :: Proxy a -> WithTypeRep a r -> WithTypeRep a r
+        withProxy _ w = w
 
 fromObj :: TypeRepObj -> TypeRep
 fromObj o = TypeRep (TyCon (primTypeRepName o) (primTypeRepModule o))
@@ -136,6 +156,9 @@ typeRepArgs (TypeRep _ as) = as
 
 splitTyConApp :: TypeRep -> (TyCon, [TypeRep])
 splitTyConApp (TypeRep c as) = (c, as)
+
+mkFunTy :: TypeRep -> TypeRep -> TypeRep
+mkFunTy a r = TypeRep (typeRepTyCon (typeOf not)) [a, r]
 
 funResultTy :: TypeRep -> TypeRep -> Maybe TypeRep
 funResultTy (TypeRep (TyCon "->" _) [a, r]) b | a == b = Just r

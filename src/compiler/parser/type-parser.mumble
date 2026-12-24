@@ -1,6 +1,20 @@
 ;;; File: type-parser        Author: John
 
+;;; A constraint used as a type, ?x :: t (ImplicitParams): the class IP's,
+;;; as in a context (%IP: top/symbol-table.mumble's resolve-class).
+(define (parse-implicit-parameter-type)
+  (let ((name (car *token-args*)))
+    (advance-token)
+    (require-token \:\: (signal-missing-token "`::'" "implicit parameter"))
+    (make tycon (name '|%IP|) (def *undefined-def*)
+	  (args (list (ip-name-type name) (parse-type))))))
+
 (define (parse-type)
+  (if (eq-token? 'ipvar)
+      (parse-implicit-parameter-type)
+      (parse-type-0)))
+
+(define (parse-type-0)
   (if (and (haskell98?) (eq-token? 'varid) (string=? (car *token-args*) "forall"))
       ;; RankNTypes: forall a. t, or forall a. C a => t, in an argument
       ;; or field
@@ -587,8 +601,14 @@
 ;;; c t1 .. tn: PreludeModern's ConstraintApply of the application c t1 ..
 ;;; tn (type/mp-classes.mumble's process-capp-placeholder)
 (define (parse-constraint-variable-assertion)
-  (**mp-context (make class-ref (name '|%CApp|) (class *undefined-def*))
-		(list (parse-btype))))
+  (let* ((ty (parse-btype))
+	 (c (**mp-context (make class-ref (name '|%CApp|) (class *undefined-def*))
+			  (list ty))))
+    ;; (a variable alone, c => r, stays one of these:
+    ;; util/signature.mumble's reduce-flexible-contexts)
+    (when (tyvar? ty)
+      (setf (mp-context-keep? c) '#t))
+    c))
 
 (define (parse-optional-context)
   (if (has-optional-context?)
@@ -653,7 +673,8 @@
 	  ((\( \[) (scan-for-tilde (1+ depth)))
 	  ((\) \]) (and (> depth 0) (scan-for-tilde (1- depth))))
 	  (\, (and (> depth 0) (scan-for-tilde depth)))
-	  ((=> -> = \| \; \} |where| \:\: <- eof) '#f)
+	  (-> (and (> depth 0) (scan-for-tilde depth)))   ; F (a -> b) ~ c
+	  ((=> = \| \; \} |where| \:\: <- eof) '#f)
 	  (else (advance-token) (scan-for-tilde depth))))))
 
 ;;; ~, or ~~ (heterogeneous equality, here the same), possibly qualified
@@ -712,10 +733,6 @@
     (if e
 	(setf (cdr e) (list (cons (tuple name type) (cadr e))))
 	(push (list sig (list (tuple name type))) *signature-equalities*))))
-
-;;; The variables of the class whose method signatures are being parsed
-;;; (typedecl-parser.mumble's class declaration).
-(define *parsing-class-vars* '())
 
 ;;; Whether SIG's type with NAME := TYPE mentions none of CVARS, its
 ;;; nested contexts too (IsBase t ~ b => All Bump (Domains t) => t -> t).

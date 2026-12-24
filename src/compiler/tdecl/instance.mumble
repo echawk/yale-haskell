@@ -705,6 +705,7 @@
 						  ;; S's instances for the constructor
 						  (and (not (null? (instance-head-args inst)))
 						       (several-instances? algdata c))
+						  (super-by-catch-all? algdata c)
 						  ;; Typeable (T a) wants Typeable a, from
 						  ;; the instance's context (instance
 						  ;; Exception e => Exception (Wrap e))
@@ -807,6 +808,14 @@
   (> (lisp:count-if (lambda (i) (eq? (instance-algdata i) algdata))
 		    (class-instances class))
      1))
+
+;;; Whether ALGDATA has no instance of SUPER of its own but one for every
+;;; type (instance Show a => Named a, superclass of a Greet Int).
+(define (super-by-catch-all? algdata super)
+  (and algdata
+       (eq? (lookup-instance algdata super) '#f)
+       (let ((inst (catch-all-instance super)))
+	 (and inst (null? (cdr (instance-tyvars inst)))))))
 
 (define (catch-all-super-dict super)
   (let ((sig (**signature (list (**context (**class/def super) '|a|))
@@ -1114,6 +1123,8 @@
 				     (cond ((not algdata)
 					    ;; a catch-all instance's
 					    (class-dictionary-type super-class simple))
+					   ((super-by-catch-all? algdata super-class)
+					    (class-dictionary-type super-class simple))
 					   ((eq? super '#f)
 					    (signal-missing-superclass-instance
 					     super-class algdata class))
@@ -1221,6 +1232,8 @@
      (dolist (super-c (class-super class))
        (let ((super-inst (lookup-instance algdata super-c)))
 	 (cond ((num-stub-superclass? inst super-c))
+	       ;; (its context's needs: the superclass's placeholder's)
+	       ((super-by-catch-all? algdata super-c))
 	       ((eq? super-inst '#f)
 		(signal-no-super-class-instance class algdata super-c))
 	       (else
