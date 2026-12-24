@@ -52,8 +52,7 @@
 
 (define *special-derivings* '())
 
-;;; The type families of constraints declared (by name).
-(define *constraint-families* '())
+
 
 ;;; InstanceSigs with a forall: (tuple instance-class-ref (tuple method
 ;;; signature)), tdecl/instance.mumble's instance-method-renaming
@@ -1008,8 +1007,6 @@
     extra))
 
 ;;; The arrows of a kind: * -> * -> *, Type -> Type, (k -> Type) -> k.
-;;; (*kind-result-constraint?*: whether the kind's result is Constraint)
-(define *kind-result-constraint?* '#f)
 
 (define (parse-kind-arrows)
   (let ((n 0) (depth 0) (last '#f))

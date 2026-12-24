@@ -63,19 +63,18 @@ before CPP and the base libraries).  real + gc + shootout: 40 pass.
     `Data.Bits` stand-in, is included instead.
   - calendar and knights pass through it too.
 
-## GHC's testsuite: what still fails (2026-12-23)
+## GHC's testsuite: what still fails (2026-12-24)
 
-YHS-3.2.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
-`compile_and_run` tests: 720 of 1,054 pass (599 before YHS-3.3;
-doc/harness/baselines.md).  Of the other 334:
+YHS-3.2, YHS-3.11 to YHS-3.14.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
+`compile_and_run` tests: 775 of 1,054 pass (599 before YHS-3.3, 720 before YHS-3.11;
+doc/harness/baselines.md).  Of the other 279:
 
 | Tests | Cause | Example | Where |
 |---|---|---|---|
-| 61 | Template Haskell: printing (`pprint`, `show` of names), `reify` in full, quotes of newer syntax | th/T1835, T10734 | `src/compiler/th/`, `lib/haskell98/Language/Haskell/TH/` |
-| 43 | Type system: impredicative and higher-rank inference, polymorphic kinds, nullary classes, `Typeable` patterns (`App`, `Fun`), type-level `+`, `*`, `AppendSymbol`; module and `main` variants | tcrun043, TcNullaryTC, TypeRep | `src/compiler/type/`, `tdecl/` |
-| 19 | Records: DuplicateRecordFields, `HasField`, record dot in full, labels | overloadedrecfldsrun01 | `src/compiler/prec/scope.mumble`, `csys/` |
+| 52 | Template Haskell: how `pprint` lays declarations out (about 30: fresh names `T_0`, kinds, layout), GHC's own plugins and C sources, quotes of pattern synonyms, `Solo` | th/T1835, T10734 | `lib/haskell98/Language/Haskell/TH/`, `src/compiler/th/` |
+| 38 | Type system: implicit parameters between levels, typed holes and deferred errors apart; superclasses found through instances, functional dependencies, polymorphic kinds, `Typeable` patterns (`App`, `Fun`), a class as a type; module and `main` variants | tcrun024, tcrun046, TypeRep | `src/compiler/type/`, `tdecl/` |
+| 4 | Records: `''R` of a type that a splice declares, record pattern synonyms that share a field, `getField` in an instance whose variable only its context mentions | T11228, overloadedrecfldsrun07 | `src/compiler/tdecl/` |
 | 17 | Unboxed and unlifted types: Show of `#` fields, unlifted newtypes, `StablePtr` and `Addr#` casts | T10104, UnliftedNewtypesRun | `derived/text-binary.mumble`, `GHC/PrimOps*` |
-| 17 | OverloadedLists; a rebindable `fail` or `>>=` in `do`; QualifiedDo's types | rebindable2, qdorun001 | `src/compiler/cfn/`, `type/` |
 | 16 | GHC's rewrite rules and other simplifier effects that a program can see.  **Allowed:** a program may not rely on them | simplrun008 | none |
 | 15 | NamedDefaults (GHC 9.12): `default C (T)`, exported and imported | default/DefaultImport01 | `parser/module-parser.mumble` |
 | 10 | Call stacks: a pattern synonym's own `HasCallStack` on its builder; `show` of an error with its stack; implicit parameters behind a constraint synonym | T19289, T10846 | `type/call-stacks.mumble`, `lib/haskell98/GHC/Stack.hs` |
@@ -84,12 +83,11 @@ doc/harness/baselines.md).  Of the other 334:
 | 12 | Threads: a deadlocked thread is found only when no other can run (GHC's collector finds it at once); stack overflow in a thread; allocation limits; `<<loop>>` between threads | conc019, conc012 | `src/base/concurrent-runtime.lisp` |
 | 11 | Processes: `runProcess`; tests with helper programs in C that the runner does not build | process001 | `lib/haskell98/System/Process.hs` |
 | 11 | Modules of GHC's own: GHC.Num.BigNat, GHC.Utils | T18359 | `lib/haskell98/GHC/` |
-| 11 | Literals: MultilineStrings, several underscores together, `NegativeLiterals` with a program's own `Num` | MultilineStrings | `parser/lexer.mumble` |
 | 8 | Foreign imports: all `wrapper` types, `getProgArgv`, tests that link C given to GHCi | fed001, ffi022 | `backend/interface-codegen.mumble` |
 | 6 | Deferred type errors, typed holes | T9497a-run | `type/` |
 | 5 | Slower than 60 s | programs/10queens | |
 | 5 | ApplicativeDo groups statements only in the simplest case | ado001 | `cfn/` |
-| 12 | `withDict` (4), static pointers (4), arrow control operators and `\cases` commands (4) | T16646, T12622, arrowrun003 | |
+| 9 | `withDict` (4), static pointers (4) | T16646, T12622 | |
 | 31 | One each: `log1p` in `Floating`, `MArray` for lazy ST, partial type constructors, ... | cgrun078, T3207 | |
 
 Four that were faults of the compiler rather than missing features are

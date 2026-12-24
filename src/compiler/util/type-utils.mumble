@@ -318,6 +318,10 @@
 (define (expand-ntype-synonym type)
   (expand-ntype-synonym/seen type '()))
 
+(predefine (same-tycon? ty1 ty2))       ; in type/unify.mumble
+(predefine (symbol-literal-type s))     ; in parser/type-parser.mumble
+(predefine (type-literal-bits n))
+(predefine (type-literal-char c))
 (predefine (ntype-identical? t1 t2))  ; in type/mp-classes.mumble
 
 ;;; SEEN: the family applications this expansion has reduced from.
@@ -512,6 +516,7 @@
 (predefine (ntype-bits ty))              ; in type/mp-classes.mumble
 (predefine (ntype-promoted-string ty))
 (predefine (ntype-type-char ty))
+
 
 (define (ntype-nat ty)
   (let ((bits (literal-args ty (core-symbol "TypeNat"))))

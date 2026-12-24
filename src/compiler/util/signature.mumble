@@ -9,6 +9,8 @@
 
 (define *class-sig-tyvars* '())   ; a class's variables, its methods' signatures
 
+(predefine (nullary-class-types))  ; in parser/typedecl-parser.mumble
+
 (define (resolve-signature signature)
   (float-synonym-foralls signature)
   (expand-constraint-synonyms signature)

@@ -298,9 +298,9 @@
 		       (names (map (lambda (n)
 				     (if (assq n (cdr group)) n (or (renamed-field-name n group) n)))
 				   (entity-datatype-constructors entity)))
-		       (_ (setf (entity-datatype-constructors entity) names))
 		       (real (lisp:remove-if-not
 			      (lambda (n) (assq n (cdr group))) names)))
+		  (setf (entity-datatype-constructors entity) names)
 		  (if (memq '|..| names)
 		      (require-complete-algdata group)
 		      (match-group-names group real entity "constructor"))))
