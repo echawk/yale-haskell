@@ -63,11 +63,11 @@ before CPP and the base libraries).  real + gc + shootout: 40 pass.
     `Data.Bits` stand-in, is included instead.
   - calendar and knights pass through it too.
 
-## GHC's testsuite: what still fails (2026-12-24)
+## GHC's testsuite: what still fails (2026-12-25)
 
-YHS-3.2, YHS-3.11 to YHS-3.15.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
-`compile_and_run` tests: 794 of 1,054 pass (599 before YHS-3.3, 720 before YHS-3.11, 775 before YHS-3.15;
-doc/harness/baselines.md).  Of the other 260:
+YHS-3.2, YHS-3.11 to YHS-3.16.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
+`compile_and_run` tests: 803 of 1,054 pass (599 before YHS-3.3, 720 before YHS-3.11, 775 before YHS-3.15, 794 before YHS-3.16;
+doc/harness/baselines.md).  Of the other 251 (the table is of the 260 before YHS-3.16):
 
 | Tests | Cause | Example | Where |
 |---|---|---|---|

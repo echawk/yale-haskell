@@ -42,7 +42,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   program's name, and shows the line of the source when the file can be
   read.  **Changed text:** `head{PreludeList}: head []` is now
   `Prelude.head: empty list`, and the like.
-- **GHC's testsuite:** 794 of the 1,054 programs that
+- **GHC's testsuite:** 803 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**
@@ -164,8 +164,8 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
     number in an overloaded list is defaulted (`Set.fromList [1, 2]` with
     OverloadedLists).  An import list's wrong names are reported all at
     once.
-  - **Faster start:** a program that imports Control.Monad.State loads in a
-    third of the time, one that imports Data.Text in less than half.
+  - **Faster start:** a program that imports Control.Monad.State loads in
+    0.4 s, from 1.0.
 - **Prelude and rebinding:** NoImplicitPrelude; RebindableSyntax for literals
   in patterns, n+k, negation, labels, lists and strings as well; `rec` and
   `mdo` in a QualifiedDo block; NoMonomorphismRestriction.  A program may
