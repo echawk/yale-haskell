@@ -1,3 +1,4 @@
+{-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE BangPatterns #-}
 #ifdef __GLASGOW_HASKELL__
@@ -191,8 +192,13 @@ module Data.IntSet.Internal (
     , bitmapOf
     ) where
 
+-- Yale Haskell (tools/gen/import-containers.py):
+import qualified GHC.IsList as Yale
+import qualified DataDataBase as Yale
+
+
 import Control.Applicative (Const(..))
-import Control.DeepSeq (NFData(rnf))
+import ControlDeepSeqBase (NFData(rnf))
 import Data.Bits
 import qualified Data.List as List
 import Data.List.NonEmpty (NonEmpty(..))
@@ -2272,3 +2278,24 @@ splitRoot x@(Tip _ _) = [x]
 splitRoot (Bin p l r) | signBranch p = [r, l]
                       | otherwise = [l, r]
 {-# INLINE splitRoot #-}
+
+-- Yale Haskell (tools/gen/import-containers.py):
+
+instance Yale.IsList IntSet where
+  type Item IntSet = Int
+  fromList = fromList
+  toList = toList
+
+instance Yale.Data IntSet where
+  gfoldl f z m = z fromList `f` toList m
+  toConstr _ = yaleFromListConstr
+  gunfold k z c = case Yale.constrIndex c of
+    1 -> k (z fromList)
+    _ -> error "gunfold"
+  dataTypeOf _ = yaleDataType
+
+yaleFromListConstr :: Yale.Constr
+yaleFromListConstr = Yale.mkConstr yaleDataType "fromList" [] Yale.Prefix
+
+yaleDataType :: Yale.DataType
+yaleDataType = Yale.mkDataType "Data.IntSet.Internal.IntSet" [yaleFromListConstr]

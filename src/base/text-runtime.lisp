@@ -279,18 +279,56 @@
 	     do (cl:setf acc (force (apply-2 f acc (cl:char-code c)))))
     acc))
 
+;;; Each character converted: by SPECIALS (text-case.lisp), or by SIMPLE
+(cl:defun convert-case (s specials simple)
+  (cl:declare (cl:type text s) (cl:type cl:function simple))
+  (cl:if (cl:some (cl:lambda (c) (cl:and (cl:> (cl:char-code c) 127) (cl:gethash (cl:char-code c) specials))) s)
+	 (cl:let ((out (cl:make-string-output-stream)))
+	   (cl:loop for c across s
+		    for special = (cl:gethash (cl:char-code c) specials)
+		    do (cl:if special
+			      (cl:write-string special out)
+			      (cl:write-char (cl:code-char (cl:funcall simple (cl:char-code c))) out)))
+	   (text-from-string (cl:get-output-stream-string out)))
+	 (cl:map 'text (cl:lambda (c) (cl:code-char (cl:funcall simple (cl:char-code c)))) s)))
+
 (cl:defun prim.text-to-upper (s)
-  (cl:map 'text (cl:lambda (c) (cl:code-char (prim.unicode-to-upper (cl:char-code c)))) s))
+  (convert-case s *text-upper-specials* (cl:lambda (c) (prim.unicode-to-upper c))))
 (cl:defun prim.text-to-lower (s)
-  (cl:map 'text (cl:lambda (c) (cl:code-char (prim.unicode-to-lower (cl:char-code c)))) s))
+  (convert-case s *text-lower-specials* (cl:lambda (c) (prim.unicode-to-lower c))))
+(cl:defun prim.text-fold-case (s)
+  (convert-case s *text-fold-specials* (cl:lambda (c) (prim.unicode-to-lower c))))
+;;; (as Data.Char's toTitle)
+(cl:defun prim.unicode-to-title (c)
+  (cl:cond ((cl:<= #x1C4 c #x1C6) #x1C5)
+	   ((cl:<= #x1C7 c #x1C9) #x1C8)
+	   ((cl:<= #x1CA c #x1CC) #x1CB)
+	   ((cl:<= #x1F1 c #x1F3) #x1F2)
+	   ((cl:<= #x10D0 c #x10FF) c)
+	   (cl:t (prim.unicode-to-upper c))))
+
+;;; a title-case character, as a Text
+(cl:defun prim.text-title-char (char)
+  (cl:let* ((c (cl:char-code char))
+	    (special (cl:gethash c *text-title-specials*)))
+    (cl:if special
+	   (text-from-string special)
+	   (cl:make-string 1 :element-type 'cl:character
+			     :initial-element (cl:code-char (prim.unicode-to-title c))))))
 
 ;;; Text IO: whole files and the rest of a handle in one string (UTF-8,
 ;;; as the handles are; invalid bytes are U+FFFD).
 
 (cl:defun prim.text-read-file (name)
-  (with-host-io-errors "readFile" name
+  (with-host-io-errors "openFile" name
+    (check-not-directory "openFile" name)
     (cl:with-open-file (in (native-pathname name) :external-format *file-external-format*)
       (read-rest-of-stream in))))
+
+;;; (SBCL opens one, and fails when it reads)
+(cl:defun check-not-directory (location name)
+  (cl:when (directory-name? name)
+    (raise-io-error 'inappropriate-type location "is a directory" name)))
 
 (cl:defun read-rest-of-stream (in)
   (cl:let ((out (cl:make-string-output-stream))
@@ -313,8 +351,9 @@
 (cl:defun prim.text-h-put-str (h s)
   (check-writable h "hPutStr")
   (with-handle-errors "hPutStr" h
-    (cl:write-string s (handle-stream h))
-    (after-output h (cl:find #\Newline s)))
+    (with-write-lock h
+      (cl:write-string s (handle-stream h))
+      (after-output h (cl:find #\Newline s))))
   0)
 
 ;;; ByteString IO (Data.ByteString.Char8): a ByteString is a string of
@@ -325,7 +364,8 @@
 ;;; U+FFFD); bytes read from such a handle are its text encoded in UTF-8.
 
 (cl:defun prim.bytes-read-file (name)
-  (with-host-io-errors "readFile" name
+  (with-host-io-errors "withBinaryFile" name
+    (check-not-directory "withBinaryFile" name)
     (cl:with-open-file (in (native-pathname name) :external-format :latin-1)
       (read-rest-of-stream in))))
 
@@ -365,5 +405,109 @@
 
 (cl:defun prim.bytes-h-get-contents (h)
   (cl:let* ((latin? (latin-1-stream-p (handle-stream h)))
+	    (before (take-pending-bytes h))
 	    (s (prim.text-h-get-contents h)))
-    (cl:if latin? s (text-to-bytes s))))
+    (cl:if latin? s (join-texts before (text-to-bytes s)))))
+
+(cl:defun join-texts (a b)
+  (cl:cond ((cl:zerop (cl:length a)) b)
+	   ((cl:zerop (cl:length b)) a)
+	   (cl:t (cl:concatenate 'text a b))))
+
+;;; At most N characters: at least one, waiting for it, unless the stream
+;;; is at its end (WAIT :some); all N but at the end (:all); only those
+;;; there without waiting (:none).
+(cl:defun read-chars (in n wait)
+  (cl:let ((buf (new-text n)) (k 0))
+    (cl:declare (cl:fixnum k))
+    (cl:cond ((cl:<= n 0))
+	     ((cl:or (cl:eq wait :all)
+		     ;; a regular file: nothing to wait for
+		     (cl:ignore-errors (cl:plusp (cl:file-length in))))
+	      (cl:setf k (cl:read-sequence buf in)))
+	     (cl:t
+	      (cl:let ((c (cl:if (cl:eq wait :some)
+				 (cl:read-char in cl:nil cl:nil)
+				 (cl:read-char-no-hang in cl:nil cl:nil))))
+		(cl:loop while c
+			 do (cl:setf (cl:schar buf k) c)
+			    (cl:incf k)
+			    (cl:setf c (cl:and (cl:< k n)
+					       (cl:read-char-no-hang in cl:nil cl:nil)))))))
+    (cl:if (cl:= k n) buf (cl:subseq buf 0 k))))
+
+;;; Bytes read from a handle whose encoding is not Latin-1 are its
+;;; characters' in UTF-8: those of a character only partly asked for wait
+;;; here for the next read.
+(cl:defvar *pending-bytes* (host-make-weak-key-table))
+
+(cl:defun take-pending-bytes (h)
+  (cl:let ((b (cl:gethash h *pending-bytes*)))
+    (cl:cond (b (cl:remhash h *pending-bytes*) b)
+	     (cl:t (new-text 0)))))
+
+(cl:defun read-bytes (h n wait)
+  (cl:let ((in (handle-stream h)))
+    (cl:if (latin-1-stream-p in)
+	   (read-chars in n wait)
+	   (cl:let ((out (take-pending-bytes h)))
+	     (cl:loop while (cl:< (cl:length out) n)
+		      do (cl:let ((s (read-chars in (cl:- n (cl:length out))
+						 (cl:if (cl:and (cl:eq wait :some)
+								(cl:plusp (cl:length out)))
+							:none wait))))
+			   (cl:when (cl:zerop (cl:length s)) (cl:return))
+			   (cl:setf out (join-texts out (text-to-bytes s)))))
+	     (cl:when (cl:> (cl:length out) n)
+	       (cl:setf (cl:gethash h *pending-bytes*) (cl:subseq out n))
+	       (cl:setf out (cl:subseq out 0 n)))
+	     out))))
+
+;;; hGet (WAIT 0), hGetSome (1), hGetNonBlocking (2)
+(cl:defun prim.bytes-h-get (h n wait)
+  (check-readable h "hGet")
+  (with-handle-errors "hGet" h
+    (read-bytes h (cl:max n 0) (cl:nth wait '(:all :some :none)))))
+
+(cl:defun prim.text-h-get-some (h n)
+  (check-readable h "hGetChunk")
+  (with-handle-errors "hGetChunk" h
+    (read-chars (handle-stream h) n :some)))
+
+(cl:defun prim.bytes-h-get-line (h)
+  (cl:if (latin-1-stream-p (handle-stream h))
+	 (cl:coerce (prim.h-get-line h) 'text)
+	 (cl:let* ((before (take-pending-bytes h))
+		   (i (cl:position #\Newline before)))
+	   (cl:cond (i (cl:when (cl:< (cl:1+ i) (cl:length before))
+			 (cl:setf (cl:gethash h *pending-bytes*) (cl:subseq before (cl:1+ i))))
+		       (cl:subseq before 0 i))
+		    ;; (the pending bytes are the line if the input ends here)
+		    ((cl:and (cl:plusp (cl:length before))
+			     (cl:null (cl:peek-char cl:nil (handle-stream h) cl:nil cl:nil)))
+		     before)
+		    (cl:t (join-texts before
+				      (text-to-bytes (cl:coerce (prim.h-get-line h) 'text))))))))
+
+;;; Lazy hGetContents: the handle is semi-closed, and its contents are
+;;; read a piece at a time, "" at the end, which closes it.  A handle
+;;; closed meanwhile has no more.
+(cl:defun prim.h-semi-close (h)
+  (check-readable h "hGetContents")
+  (cl:setf (haskell-handle-state h) 'semi-closed)
+  0)
+
+(cl:defun read-piece (h reader)
+  (cl:if (cl:eq (haskell-handle-state h) 'closed)
+	 (new-text 0)
+	 (cl:let ((s (with-handle-errors "hGetContents" h (cl:funcall reader))))
+	   (cl:when (cl:zerop (cl:length s))
+	     (cl:unless (standard-handle? h)
+	       (cl:close (handle-stream h)))
+	     (cl:setf (haskell-handle-state h) 'closed))
+	   s)))
+
+(cl:defun prim.text-h-piece (h n)
+  (read-piece h (cl:lambda () (read-chars (handle-stream h) n :some))))
+(cl:defun prim.bytes-h-piece (h n)
+  (read-piece h (cl:lambda () (read-bytes h n :some))))

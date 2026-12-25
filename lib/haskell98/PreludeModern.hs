@@ -270,6 +270,10 @@ instance Semigroup a => Semigroup (Maybe a) where
 instance Semigroup a => Monoid (Maybe a) where
   mempty = Nothing
 
+instance Semigroup (Either a b) where
+  Left _ <> b = b
+  a      <> _ = a
+
 instance (Semigroup a, Semigroup b) => Semigroup (a, b) where
   (a, b) <> (a', b') = (a <> a', b <> b')
 
@@ -329,6 +333,26 @@ instance Monoid a => Applicative ((,) a) where
 
 instance Monoid a => Monad ((,) a) where
   (u, a) >>= k = case k a of (v, b) -> (u <> v, b)
+
+instance Functor ((,,) a b) where
+  fmap f (a, b, x) = (a, b, f x)
+
+instance (Monoid a, Monoid b) => Applicative ((,,) a b) where
+  pure x = (mempty, mempty, x)
+  (a, b, f) <*> (a', b', x) = (a <> a', b <> b', f x)
+
+instance (Monoid a, Monoid b) => Monad ((,,) a b) where
+  (u, v, a) >>= k = case k a of (u', v', b) -> (u <> u', v <> v', b)
+
+instance Functor ((,,,) a b c) where
+  fmap f (a, b, c, x) = (a, b, c, f x)
+
+instance (Monoid a, Monoid b, Monoid c) => Applicative ((,,,) a b c) where
+  pure x = (mempty, mempty, mempty, x)
+  (a, b, c, f) <*> (a', b', c', x) = (a <> a', b <> b', c <> c', f x)
+
+instance (Monoid a, Monoid b, Monoid c) => Monad ((,,,) a b c) where
+  (u, v, w, a) >>= k = case k a of (u', v', w', b) -> (u <> u', v <> v', w <> w', b)
 
 -- Foldable and Traversable (base's Data.Foldable, Data.Traversable)
 
@@ -523,6 +547,9 @@ instance Monad m => Functor (WrappedMonad m) where
 instance Monad m => Applicative (WrappedMonad m) where
   pure x = WrapMonad (return x)
   WrapMonad f <*> WrapMonad a = WrapMonad (f >>= \g -> a >>= \x -> return (g x))
+
+instance Monad m => Monad (WrappedMonad m) where
+  a >>= f = WrapMonad (unwrapMonad a >>= \x -> unwrapMonad (f x))
 
 -- MonadPlus has no Alternative superclass here either: Alternative m
 -- from MonadPlus m comes through this (type-utils.mumble's

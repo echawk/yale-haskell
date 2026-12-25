@@ -4,7 +4,8 @@ module Control.Monad.Trans.RWS.Strict (
     RWST(RWST, runRWST), RWS, rws, runRWS, evalRWS, execRWS, evalRWST,
     execRWST, mapRWST, withRWST, reader, ask, local, asks, writer, tell,
     listen, listens, pass, censor, state, get, put, modify, gets,
-    liftCallCC, liftCallCC', liftCatch
+    liftCallCC, liftCallCC', liftCatch,
+    mapRWS, withRWS
   ) where
 
 import Control.Monad.Fix (MonadFix(mfix))
@@ -138,3 +139,9 @@ instance Contravariant m => Contravariant (RWST r w s m) where
 
 instance (Monoid w, MonadFix m) => MonadFix (RWST r w s m) where
   mfix f = RWST (\r s -> mfix (\ ~(a, _, _) -> runRWST (f a) r s))
+
+mapRWS :: ((a, s, w) -> (b, s, w')) -> RWS r w s a -> RWS r w' s b
+mapRWS f = mapRWST (Identity . f . runIdentity)
+
+withRWS :: (r' -> s -> (r, s)) -> RWS r w s a -> RWS r' w s a
+withRWS = withRWST

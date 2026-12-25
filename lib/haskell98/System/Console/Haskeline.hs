@@ -19,7 +19,10 @@ module System.Console.Haskeline (
   ) where
 
 import Prelude hiding (catch)
-import PreludeModern (Applicative(pure, (<*>)))
+import PreludeModern (Applicative(pure, (<*>)), MonadFail(fail))
+import Control.Monad.Fix (MonadFix(mfix))
+import qualified Control.Monad.Catch as C
+import Control.Monad.Catch (MonadThrow(throwM), MonadMask(..))
 import Control.Monad.Trans.Class (MonadTrans(lift))
 import Control.Monad.IO.Class (MonadIO(liftIO))
 import System.IO
@@ -47,8 +50,8 @@ instance MonadException m => MonadException (InputT m) where
 handle :: (MonadException m, Exception e) => (e -> m a) -> m a -> m a
 handle h m = m `catch` h
 
-instance Monad m => Functor (InputT m) where
-  fmap f (InputT g) = InputT (\h -> g h >>= \(a, h') -> return (f a, h'))
+instance Functor m => Functor (InputT m) where
+  fmap f (InputT g) = InputT (\h -> fmap (\(a, h') -> (f a, h')) (g h))
 
 instance Monad m => Applicative (InputT m) where
   pure a = InputT (\h -> return (a, h))
@@ -196,3 +199,29 @@ withInterrupt a = a
 
 handleInterrupt :: Monad m => m a -> m a -> m a
 handleInterrupt _ a = a
+
+instance Exception Interrupt
+
+-- haskeline 0.8's (exceptions' classes)
+instance MonadFail m => MonadFail (InputT m) where
+  fail msg = InputT (\_ -> fail msg)
+instance MonadFix m => MonadFix (InputT m) where
+  mfix f = InputT (\h -> mfix (\ ~(a, _) -> unInputT (f a) h))
+instance MonadThrow m => MonadThrow (InputT m) where
+  throwM e = InputT (\_ -> throwM e)
+instance C.MonadCatch m => C.MonadCatch (InputT m) where
+  catch (InputT f) h = InputT (\hist -> C.catch (f hist) (\e -> unInputT (h e) hist))
+instance MonadMask m => MonadMask (InputT m) where
+  mask a = InputT (\h -> mask (\u -> unInputT (a (q u)) h))
+    where q u (InputT b) = InputT (u . b)
+  uninterruptibleMask a = InputT (\h -> uninterruptibleMask (\u -> unInputT (a (q u)) h))
+    where q u (InputT b) = InputT (u . b)
+  generalBracket acquire release use = InputT (\h -> do
+    ((b, _), (c, h3)) <- generalBracket
+      (unInputT acquire h)
+      (\(resource, h1) exitCase -> case exitCase of
+        C.ExitCaseSuccess (b, h2) -> unInputT (release resource (C.ExitCaseSuccess b)) h2
+        C.ExitCaseException e -> unInputT (release resource (C.ExitCaseException e)) h1
+        C.ExitCaseAbort -> unInputT (release resource C.ExitCaseAbort) h1)
+      (\(resource, h1) -> unInputT (use resource) h1)
+    return ((b, c), h3))

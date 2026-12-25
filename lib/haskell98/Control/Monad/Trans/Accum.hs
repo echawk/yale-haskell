@@ -3,7 +3,8 @@
 module Control.Monad.Trans.Accum (
     AccumT(AccumT), Accum, accum, runAccum, execAccum, evalAccum, mapAccum,
     runAccumT, execAccumT, evalAccumT, mapAccumT, look, looks, add,
-    liftCallCC, readerToAccumT, writerToAccumT
+    liftCallCC, readerToAccumT, writerToAccumT,
+    liftCallCC', liftCatch, liftListen, liftPass, accumToStateT
   ) where
 
 import Control.Monad.Fix (MonadFix(mfix))
@@ -14,6 +15,7 @@ import Control.Monad.IO.Class
 import Data.Functor.Identity
 import Control.Monad.Trans.Reader (ReaderT(ReaderT, runReaderT))
 import Control.Monad.Trans.Writer (WriterT(WriterT, runWriterT))
+import Control.Monad.Trans.State (StateT(StateT, runStateT))
 
 newtype AccumT w m a = AccumT (w -> m (a, w))
 
@@ -99,3 +101,25 @@ writerToAccumT (WriterT m) = AccumT (const m)
 
 instance (Monoid w, MonadFix m) => MonadFix (AccumT w m) where
   mfix m = AccumT (\w -> mfix (\ ~(a, _) -> runAccumT (m a) w))
+
+liftCallCC' :: ((((a, w) -> m (b, w)) -> m (a, w)) -> m (a, w))
+  -> ((a -> AccumT w m b) -> AccumT w m a) -> AccumT w m a
+liftCallCC' callCC f = AccumT (\s ->
+  callCC (\c -> runAccumT (f (\a -> AccumT (\s' -> c (a, s')))) s))
+
+liftCatch :: (m (a, w) -> (e -> m (a, w)) -> m (a, w))
+  -> AccumT w m a -> (e -> AccumT w m a) -> AccumT w m a
+liftCatch catchE m h = AccumT (\w -> runAccumT m w `catchE` \e -> runAccumT (h e) w)
+
+liftListen :: Monad m => (m (a, s) -> m ((a, s), w)) -> AccumT s m a -> AccumT s m (a, w)
+liftListen listen m = AccumT (\s -> do
+  ~((a, s'), w) <- listen (runAccumT m s)
+  return ((a, w), s'))
+
+liftPass :: Monad m => (m ((a, s), w -> w) -> m (a, s)) -> AccumT s m (a, w -> w) -> AccumT s m a
+liftPass pass m = AccumT (\s -> pass (do
+  ~((a, f), s') <- runAccumT m s
+  return ((a, s'), f)))
+
+accumToStateT :: (Functor m, Monoid s) => AccumT s m a -> StateT s m a
+accumToStateT (AccumT f) = StateT (\w -> fmap (\ ~(a, w') -> (a, w <> w')) (f w))

@@ -1,0 +1,4 @@
+Flags
+Flags TF
+[()]
+DataType {tycon = "Main.P", datarep = AlgRep [P1,P2]}

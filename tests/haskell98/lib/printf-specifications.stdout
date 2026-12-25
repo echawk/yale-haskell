@@ -1,0 +1,37 @@
+[1     2 3    | 00004 +5  6]
+[ff FF 0xff 010 101 0b101 0]
+[ff 65535]
+[ff ffff ffffffff]
+error: printf: bad argument
+[007      007      007 ]
+[ab         cd ef        | gh]
+[xy     z w  |]
+[A]
+[65]
+[1.5 2.34    3.142 2.2     | -0001.50 +2.0]
+[1.2345e3 1.23e3 1.0E-3]
+[1234.5 1.0e10 1.0e-5 3.142 1.0E-10]
+[2. 1.0e10]
+[    42 42    | 3.14]
+[42    |]
+[1 c s 1.5]
+[3]
+[100% [1]]
+error: printf: bad formatting char 'd'
+error: printf: bad formatting char 's'
+error: printf: bad formatting char 'q'
+error: printf: formatting string ended prematurely
+error: printf: argument list ended prematurely
+error: printf: argument list ended prematurely
+error: printf: argument list ended prematurely
+error: printf: formatting string ended prematurely
+[12345678901234567890 7]
+[text lazy]
+[1/2 3/4|         5/6]
+[1/2]
+[Infinity NaN -Infinity]
+[0.000 0.1]
+io has 3
+handle
+1-2
+none

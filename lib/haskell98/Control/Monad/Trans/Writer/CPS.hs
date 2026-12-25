@@ -4,7 +4,8 @@
 module Control.Monad.Trans.Writer.CPS (
     Writer, writer, runWriter, execWriter, mapWriter,
     WriterT, writerT, runWriterT, execWriterT, mapWriterT,
-    tell, listen, listens, pass, censor
+    tell, listen, listens, pass, censor,
+    liftCallCC, liftCatch
   ) where
 
 import Control.Monad.Fix (MonadFix(mfix))
@@ -105,3 +106,12 @@ censor f m = WriterT (\w -> do
 
 instance MonadFix m => MonadFix (WriterT w m) where
   mfix f = WriterT (\w -> mfix (\ ~(a, _) -> unWriterT (f a) w))
+
+liftCallCC :: ((((a, w) -> m (b, w)) -> m (a, w)) -> m (a, w))
+  -> ((a -> WriterT w m b) -> WriterT w m a) -> WriterT w m a
+liftCallCC callCC f = WriterT (\w ->
+  callCC (\c -> unWriterT (f (\a -> WriterT (\_ -> c (a, w)))) w))
+
+liftCatch :: (m (a, w) -> (e -> m (a, w)) -> m (a, w))
+  -> WriterT w m a -> (e -> WriterT w m a) -> WriterT w m a
+liftCatch catchE m h = WriterT (\w -> unWriterT m w `catchE` \e -> unWriterT (h e) w)

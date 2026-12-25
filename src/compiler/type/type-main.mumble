@@ -48,6 +48,7 @@
   (setf *named-default-decls* '())
   ;; (another module's, compiled before in this process, are its own)
   (setf *deferred-family-equalities* '())
+  (setf *deferred-family-contexts* '())
   (dolist (m modules)
     (let ((default-types '()))
       (dolist (d (default-decl-types (module-default m)))

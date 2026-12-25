@@ -66,6 +66,7 @@
 (define (process-placeholders-1 placeholders deferred decls)
   (when (not (null? *deferred-family-equalities*))
     (retry-family-equalities))
+  (retry-family-contexts)
   (if (null? placeholders)
       deferred
       (let ((d1 (process-placeholder (car placeholders) deferred decls)))
@@ -521,11 +522,17 @@
 		    (dict-placeholder-class p)
 		    (method-var-class (method-placeholder-method p))))
 	 (instance (lookup-instance/type alg class tycon)))
-    (if (dict-placeholder? p)
+    (cond
+     ((not instance)
+      ;; (a constraint given as an argument, D :: c => D c at D (Show T),
+      ;; is seen here first)
+      (type-error/no-instance class tycon))
+     ((dict-placeholder? p)
 	(mlet (((code def1)
 		(generate-dict-ref instance tycon deferred decls edecls var)))
 	   (setf (placeholder-exp p) code)
-	   (setf deferred def1))
+	   (setf deferred def1)))
+     (else
 	(let ((method (method-placeholder-method p)))
 	  (instance-arg-types/checked instance tycon)
 	  (if (and (every (function null?) (instance-gcontext instance))
@@ -538,7 +545,7 @@
 		         instance tycon deferred decls edecls var))
 		     (sel (tuple-2-2 (assq method (class-selectors class)))))
 		(setf (method-placeholder-exp p) (**app (**var/def sel) code))
-		(setf deferred def1)))))
+		(setf deferred def1))))))
     deferred))
 
 ;;; This generates a reference to a specific dictionary and binds
@@ -627,13 +634,14 @@
 	  (setf dict (**app dict (dict-reference-code
 				  class (given-type-dict-params edecls ntype decls)))))
 	 ((ntycon? ntype)
-	  (mlet ((alg (ntycon-tycon ntype))
-		 (instance (lookup-instance/type alg class ntype))
-		 ((code dv1)
-		  (generate-dict-ref
-		    instance ntype deferred decls edecls var)))
-	      (setf dict (**app dict code))
-	      (setf deferred dv1)))
+	  (let ((instance (lookup-instance/type (ntycon-tycon ntype) class ntype)))
+	    (if (not instance)
+		(type-error/no-instance class ntype)
+		(mlet (((code dv1)
+			(generate-dict-ref
+			  instance ntype deferred decls edecls var)))
+		  (setf dict (**app dict code))
+		  (setf deferred dv1)))))
 	 ((ntyapp? ntype)
 	  (let* ((p (**dict-placeholder class ntype edecls var))
 		 (given (given-class-params p ntype decls))

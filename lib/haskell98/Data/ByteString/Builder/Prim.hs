@@ -9,7 +9,13 @@ module Data.ByteString.Builder.Prim (
     word8HexFixed, int16BE, int16LE, int32BE, int32LE, int64BE, int64LE,
     intHost, int16Host, int32Host, int64Host, wordHost, word16Host,
     word32Host, word64Host, primMapByteStringBounded,
-    primMapLazyByteStringBounded
+    primMapLazyByteStringBounded, primMapByteStringFixed,
+    primMapLazyByteStringFixed, primUnfoldrFixed, primUnfoldrBounded,
+    word64HexFixed, int8HexFixed, int16HexFixed, int32HexFixed,
+    int64HexFixed, floatHexFixed, doubleHexFixed, int8Dec, int16Dec,
+    int32Dec, int64Dec, intDec, word8Dec, word16Dec, word32Dec, word64Dec,
+    wordDec, word8Hex, word16Hex, word32Hex, word64Hex, wordHex, floatBE,
+    floatLE, floatHost, doubleBE, doubleLE, doubleHost
   ) where
 
 import Data.ByteString.Builder (Builder)
@@ -20,6 +26,9 @@ import qualified Data.ByteString as S
 import qualified Data.ByteString.Lazy as L
 import Data.Bits ((.&.), (.|.), shiftR)
 import Data.Char (ord, intToDigit)
+import Data.List (unfoldr)
+import Numeric (showHex)
+import GHC.Float (castFloatToWord32, castDoubleToWord64)
 import PreludeModern (Monoid(mempty, mconcat))
 
 -- A FixedPrim has its size and a BoundedPrim its bound (Prim.Internal).
@@ -169,3 +178,90 @@ primMapByteStringBounded p = primMapListBounded p . S.unpack
 
 primMapLazyByteStringBounded :: BoundedPrim Word8 -> L.ByteString -> Builder
 primMapLazyByteStringBounded p = primMapListBounded p . L.unpack
+
+primMapByteStringFixed :: FixedPrim Word8 -> S.ByteString -> Builder
+primMapByteStringFixed p = primMapListFixed p . S.unpack
+
+primMapLazyByteStringFixed :: FixedPrim Word8 -> L.ByteString -> Builder
+primMapLazyByteStringFixed p = primMapListFixed p . L.unpack
+
+primUnfoldrFixed :: FixedPrim b -> (a -> Maybe (b, a)) -> a -> Builder
+primUnfoldrFixed p f = primMapListFixed p . unfoldr f
+
+primUnfoldrBounded :: BoundedPrim b -> (a -> Maybe (b, a)) -> a -> Builder
+primUnfoldrBounded p f = primMapListBounded p . unfoldr f
+
+word64HexFixed :: FixedPrim Word64
+word64HexFixed = FixedPrim 16 (hexFixed 16 . toInteger)
+
+int8HexFixed :: FixedPrim Int8
+int8HexFixed = FixedPrim 2 (hexFixed 2 . toInteger)
+int16HexFixed :: FixedPrim Int16
+int16HexFixed = FixedPrim 4 (hexFixed 4 . toInteger)
+int32HexFixed :: FixedPrim Int32
+int32HexFixed = FixedPrim 8 (hexFixed 8 . toInteger)
+int64HexFixed :: FixedPrim Int64
+int64HexFixed = FixedPrim 16 (hexFixed 16 . toInteger)
+
+floatHexFixed :: FixedPrim Float
+floatHexFixed = castFloatToWord32 >$< word32HexFixed
+doubleHexFixed :: FixedPrim Double
+doubleHexFixed = castDoubleToWord64 >$< word64HexFixed
+
+ascii :: String -> [Word8]
+ascii = map (fromIntegral . ord)
+
+int8Dec :: BoundedPrim Int8
+int8Dec = BoundedPrim 4 (ascii . show)
+
+int16Dec :: BoundedPrim Int16
+int16Dec = BoundedPrim 6 (ascii . show)
+
+int32Dec :: BoundedPrim Int32
+int32Dec = BoundedPrim 11 (ascii . show)
+
+int64Dec :: BoundedPrim Int64
+int64Dec = BoundedPrim 20 (ascii . show)
+
+intDec :: BoundedPrim Int
+intDec = BoundedPrim 20 (ascii . show)
+
+word8Dec :: BoundedPrim Word8
+word8Dec = BoundedPrim 3 (ascii . show)
+
+word16Dec :: BoundedPrim Word16
+word16Dec = BoundedPrim 5 (ascii . show)
+
+word32Dec :: BoundedPrim Word32
+word32Dec = BoundedPrim 10 (ascii . show)
+
+word64Dec :: BoundedPrim Word64
+word64Dec = BoundedPrim 20 (ascii . show)
+
+wordDec :: BoundedPrim Word
+wordDec = BoundedPrim 20 (ascii . show)
+
+word8Hex :: BoundedPrim Word8
+word8Hex = BoundedPrim 2 (\w -> ascii (showHex w ""))
+
+word16Hex :: BoundedPrim Word16
+word16Hex = BoundedPrim 4 (\w -> ascii (showHex w ""))
+
+word32Hex :: BoundedPrim Word32
+word32Hex = BoundedPrim 8 (\w -> ascii (showHex w ""))
+
+word64Hex :: BoundedPrim Word64
+word64Hex = BoundedPrim 16 (\w -> ascii (showHex w ""))
+
+wordHex :: BoundedPrim Word
+wordHex = BoundedPrim 16 (\w -> ascii (showHex w ""))
+
+floatBE, floatLE, floatHost :: FixedPrim Float
+floatBE = castFloatToWord32 >$< word32BE
+floatLE = castFloatToWord32 >$< word32LE
+floatHost = floatLE
+
+doubleBE, doubleLE, doubleHost :: FixedPrim Double
+doubleBE = castDoubleToWord64 >$< word64BE
+doubleLE = castDoubleToWord64 >$< word64LE
+doubleHost = doubleLE

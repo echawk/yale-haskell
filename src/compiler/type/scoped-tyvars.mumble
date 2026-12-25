@@ -146,30 +146,26 @@
 ;;; everything).  Its gtype has the scoped names' types in place and its
 ;;; own variables generic, and so are its multi-parameter constraints
 ;;; (aeson's pairsOf :: RecordToPairs enc pairs arity f => f p -> pairs,
-;;; enc, pairs, arity and p the instance's).  '#f when a scoped name has a
-;;; context (then it is an annotation, above), or when it has no variables
-;;; of its own.
+;;; enc, pairs, arity and p the instance's).  A context on a scoped name
+;;; is the enclosing binding's to give, so it is no part of the gtype.
+;;; '#f when the signature has no variables of its own (then it is an
+;;; annotation, above).
 
 (define (partial-scoped-signature g)
   (let ((env '())
 	(names '())
 	(contexts '())
-	(n 0)
-	(ok? '#t))
+	(n 0))
     (dolist2 (name (gtype-tyvar-names g)) (ctx (gtype-context g))
       (let ((b (assq name (dynamic *scoped-tyvars*))))
 	(if (and b (not (memq name (gtype-scoped g))))
-	    (begin
-	      (when (not (null? ctx))
-		(setf ok? '#f))
-	      (push (tuple-2-2 b) env))
+	    (push (tuple-2-2 b) env)
 	    (begin
 	      (push (**gtyvar n) env)
 	      (push name names)
 	      (push ctx contexts)
 	      (incf n)))))
-    (and ok?
-	 (> n 0)
+    (and (> n 0)
 	 (let ((g1 (**gtype (reverse contexts)
 			    (copy-gtype (gtype-type g) (reverse env)))))
 	   (setf (gtype-tyvar-names g1) (reverse names))

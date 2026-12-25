@@ -20,7 +20,9 @@
   file?			; a file stream (seekable, has a size)
   (state 'open)		; open, semi-closed or closed
   (buffering 1)		; 0 = none, 1 = line, 2 = block
-  (block-size 0))	; for block buffering; 0 = default
+  (block-size 0)	; for block buffering; 0 = default
+  #+sbcl (read-lock (sb-thread:make-mutex :name "Handle, reading"))
+  #+sbcl (write-lock (sb-thread:make-mutex :name "Handle, writing")))
 
 (define (handle-stream h)
   (let ((s  (haskell-handle-stream h)))
@@ -135,14 +137,23 @@
 			   "handle is not seekable" h)))
 
 ;;; Threads (Control.Concurrent, src/base/concurrent-runtime.lisp): once
-;;; there are any, a handle's stream is used by one at a time.  One lock
-;;; serves all handles; a string being written is evaluated outside it.
+;;; there are any, a handle's stream is used by one at a time.  Each
+;;; has its own locks, since a thread may wait in a read while others go on;
+;;; a socket's or a pipe's two directions have one each, a file's position
+;;; is both's.  A string being written is evaluated outside them.
 
-#+sbcl (define *io-lock* (sb-thread:make-mutex :name "Handles"))
-
-(define-syntax (with-io-lock . body)
+(define-syntax (with-read-lock h . body)
   #+sbcl `(if *parallel-active*
-	      (sb-thread:with-recursive-lock (*io-lock*) ,@body)
+	      (sb-thread:with-recursive-lock ((if (haskell-handle-file? ,h)
+						  (haskell-handle-write-lock ,h)
+						  (haskell-handle-read-lock ,h)))
+		,@body)
+	      (begin ,@body))
+  #-sbcl `(begin ,@body))
+
+(define-syntax (with-write-lock h . body)
+  #+sbcl `(if *parallel-active*
+	      (sb-thread:with-recursive-lock ((haskell-handle-write-lock ,h)) ,@body)
 	      (begin ,@body))
   #-sbcl `(begin ,@body))
 
@@ -236,13 +247,10 @@
 
 (define (prim.open-file-1 name mode)
   (let ((path  (native-pathname name)))
-    (when (lisp:ignore-errors
-	   (let ((p  (lisp:probe-file path)))
-	     (and p (null? (lisp:pathname-name p))
-		  (null? (lisp:pathname-type p)))))
-      (raise-io-error 'illegal-operation "openFile" "is a directory" name))
+    (when (directory-name? name)
+      (raise-io-error 'inappropriate-type "openFile" "is a directory" name))
     (when (and (eqv? mode 0) (not (lisp:probe-file path)))
-      (raise-io-error 'does-not-exist "openFile" "" name))
+      (raise-io-error 'does-not-exist "openFile" "No such file or directory" name))
     (with-host-io-errors "openFile" name
       (let ((stream
 	     (case mode
@@ -318,7 +326,7 @@
 (define (prim.h-flush h)
   (check-writable h "hFlush")
   (with-handle-errors "hFlush" h
-    (with-io-lock (lisp:finish-output (handle-stream h))))
+    (with-write-lock h (lisp:finish-output (handle-stream h))))
   0)
 
 ;;; GHC.IO.Handle's hDuplicate: a new handle on the same stream (a
@@ -383,7 +391,7 @@
 (define (prim.h-get-char h)
   (check-readable h "hGetChar")
   (with-handle-errors "hGetChar" h
-    (char->integer (with-io-lock (lisp:read-char (handle-stream h))))))
+    (char->integer (with-read-lock h (lisp:read-char (handle-stream h))))))
 
 ;;; primHLookAhead :: Handle -> IO Char
 (define (prim.h-look-ahead h)
@@ -397,7 +405,7 @@
 (define (prim.h-get-line h)
   (check-readable h "hGetLine")
   (with-handle-errors "hGetLine" h
-    (let ((line  (with-io-lock (lisp:read-line (handle-stream h) '#f ':eof))))
+    (let ((line  (with-read-lock h (lisp:read-line (handle-stream h) '#f ':eof))))
       (when (eq? line ':eof)
 	(raise-io-error/handle 'eof "hGetLine" "" h))
       line)))
@@ -416,7 +424,7 @@
   (let ((ch  (if (eq? (haskell-handle-state h) 'closed)
 		 ':eof
 		 (with-handle-errors "hGetContents" h
-		   (with-io-lock (lisp:read-char (handle-stream h) '#f ':eof))))))
+		   (with-read-lock h (lisp:read-char (handle-stream h) '#f ':eof))))))
     (cond ((eq? ch ':eof)
 	   (unless (or (eq? (haskell-handle-state h) 'closed)
 		       (standard-handle? h))
@@ -438,7 +446,7 @@
 (define (prim.h-put-char h ch)
   (check-writable h "hPutChar")
   (with-handle-errors "hPutChar" h
-    (with-io-lock
+    (with-write-lock h
       (lisp:write-char ch (handle-stream h))
       (after-output h (char=? ch #\newline))))
   0)
@@ -498,7 +506,7 @@
 	  (when (and at-newline? (char=? ch #\newline)) (setf newline? '#t))
 	  (setf s1 (force (cdr s1)))))
       (with-handle-errors "hPutStr" h
-	(with-io-lock
+	(with-write-lock h
 	  (lisp:write-string buf (handle-stream h) :end n)
 	  (after-output h newline?))))))
 

@@ -1,3 +1,4 @@
+{-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE BangPatterns #-}
 #ifdef __GLASGOW_HASKELL__
@@ -249,6 +250,11 @@ module Data.Set.Internal (
             , insertMax
             ) where
 
+-- Yale Haskell (tools/gen/import-containers.py):
+import qualified GHC.IsList as Yale
+import qualified DataDataBase as Yale
+
+
 import Utils.Containers.Internal.Prelude hiding
   (filter,foldl,foldl',foldr,null,map,take,drop,splitAt)
 import Prelude ()
@@ -258,7 +264,7 @@ import Data.Semigroup (Semigroup(..), stimesIdempotentMonoid, stimesIdempotent)
 import Data.Functor.Classes
 import Data.Functor.Identity (Identity(..))
 import qualified Data.Foldable as Foldable
-import Control.DeepSeq (NFData(rnf),NFData1(liftRnf))
+import ControlDeepSeqBase (NFData(rnf),NFData1(liftRnf))
 import Data.List.NonEmpty (NonEmpty(..))
 
 import Utils.Containers.Internal.Strict
@@ -2757,3 +2763,25 @@ validsize t
 -- other categories.
 -- See https://github.com/haskell/containers/issues/1209#issuecomment-4530740850
 -- for some other implementations and benchmarks.
+
+-- Yale Haskell (tools/gen/import-containers.py):
+
+instance Ord a => Yale.IsList (Set a) where
+  type Item (Set a) = a
+  fromList = fromList
+  toList = toList
+
+instance (Yale.Data a, Ord a) => Yale.Data (Set a) where
+  gfoldl f z m = z fromList `f` toList m
+  toConstr _ = yaleFromListConstr
+  gunfold k z c = case Yale.constrIndex c of
+    1 -> k (z fromList)
+    _ -> error "gunfold"
+  dataTypeOf _ = yaleDataType
+  dataCast1 f = Yale.gcast1 f
+
+yaleFromListConstr :: Yale.Constr
+yaleFromListConstr = Yale.mkConstr yaleDataType "fromList" [] Yale.Prefix
+
+yaleDataType :: Yale.DataType
+yaleDataType = Yale.mkDataType "Data.Set.Internal.Set" [yaleFromListConstr]

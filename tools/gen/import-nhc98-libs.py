@@ -39,7 +39,6 @@ OUT = os.path.join(ROOT, 'lib', 'haskell98')
 # (package, module): the package's version is in its .cabal file
 MODULES = [('containers', 'Data.' + m)
            for m in ['Map', 'Set', 'IntMap', 'IntSet', 'Sequence', 'Tree']] + [
-    ('base', 'Text.Printf'),
 ]
 
 CONTAINERS_NOTE = """{-# LANGUAGE CPP #-}

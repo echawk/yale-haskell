@@ -1,0 +1,3 @@
+:output $LIBRARYBIN/GHC/IO/Encoding/
+:o= all
+Latin1.hs

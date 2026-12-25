@@ -42,7 +42,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   program's name, and shows the line of the source when the file can be
   read.  **Changed text:** `head{PreludeList}: head []` is now
   `Prelude.head: empty list`, and the like.
-- **GHC's testsuite:** 794 of the 1,054 programs that
+- **GHC's testsuite:** 803 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**
@@ -131,6 +131,41 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   names.
 - **Typeable:** a dictionary taken from a superclass knows its type's
   arguments (`typeOf [1::Int]` through `Data` gave `[]`, not `[Int]`).
+- **Real programs:** alex, BNFC, djinn, happy, hsc2hs, language-c, lhs2TeX,
+  MicroHs, pointfree with haskell-src-exts, and Cabal's reader of `.cabal`
+  files give the output of their GHC builds
+  (doc/plans/REAL-WORLD-TARGETS.md).  For them:
+  - **base's instances:** about 610 instances that base, containers, mtl,
+    transformers, deepseq and template-haskell have and the library lacked
+    (`Bits (Identity a)`, `Read1`, `MonadZip`, `Data (Map k a)`, ..).
+  - **Lazy ByteString and lazy Text** are lists of strict chunks, so an
+    endless one can be used and `fromChunks` keeps its chunks.
+  - `toUpper`, `toLower` and `toCaseFold` of a Text by Unicode's full
+    mappings; `Text.Printf` with all of base's formats and its classes.
+  - About 50 more modules, among them Control.Monad.Catch,
+    Control.Concurrent.STM.TArray and TSem, Data.Array.Storable,
+    Data.Text.Lazy.Read, Data.Type.Ord and several of `GHC.*`.
+  - **Changed results:** `showFFloat (Just 1) 0.25` is `0.2`: a tie goes to
+    the even digit, as GHC's base has it (the Report rounds up).
+  - **Names removed:** `System.IO.Error.catch` (base has only
+    `catchIOError`), and about 200 names that GHC's Data.Binary,
+    Data.Dynamic, GHC.List, GHC.Conc, Data.Array.ST and others do not
+    export.
+  - Errors of files say what GHC's do: `f: openFile: does not exist (No
+    such file or directory)`.
+  - **Threads:** a thread that waits to read one handle no longer stops the
+    others from using theirs; programs that run several processes could hang.
+    `timeout` ends a `readProcess` that takes too long.
+  - **Compiler:** two local functions that call each other, with
+    constraints on the enclosing signature's variables; the order of an
+    instance's dictionaries when its context has a multi-parameter
+    constraint; one file found under two names; CR LF line ends with CPP;
+    file names with a dot; an instance for every type in a cached unit; a
+    number in an overloaded list is defaulted (`Set.fromList [1, 2]` with
+    OverloadedLists).  An import list's wrong names are reported all at
+    once.
+  - **Faster start:** a program that imports Control.Monad.State loads in
+    0.4 s, from 1.0.
 - **Prelude and rebinding:** NoImplicitPrelude; RebindableSyntax for literals
   in patterns, n+k, negation, labels, lists and strings as well; `rec` and
   `mdo` in a QualifiedDo block; NoMonomorphismRestriction.  A program may

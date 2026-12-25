@@ -2,7 +2,7 @@
 -- 0..255), made into a lazy ByteString.
 module Data.Binary.Builder (
     Builder, toLazyByteString, empty, singleton, append, fromByteString,
-    fromLazyByteString, flush, putWord16be, putWord32be, putWord64be,
+    fromLazyByteString, fromShortByteString, flush, putWord16be, putWord32be, putWord64be,
     putWord16le, putWord32le, putWord64le, putWordhost, putWord16host,
     putWord32host, putWord64host, putInt16be, putInt32be, putInt64be,
     putInt16le, putInt32le, putInt64le, putInthost, putInt16host,
@@ -14,12 +14,14 @@ module Data.Binary.Builder (
 import PreludeModern (Semigroup((<>)), Monoid(mempty, mappend, mconcat))
 import qualified Data.ByteString as S
 import qualified Data.ByteString.Lazy as L
-import Data.ByteString.Rep (unBS, bsFromString)
+import Data.ByteString.Rep (unBS)
+import Data.ByteString.Short (ShortByteString, fromShort)
 import qualified Data.ByteString.Lazy.Internal as LI
 import Data.Int
 import Data.Word
 import Data.Char (chr, ord)
 import Data.Bits ((.&.), shiftR)
+import Data.String (IsString(fromString))
 
 newtype Builder = Builder (String -> String)
 
@@ -30,7 +32,7 @@ instance Monoid Builder where
   mappend = (<>)
 
 toLazyByteString :: Builder -> L.ByteString
-toLazyByteString (Builder f) = LI.LBS (bsFromString (f []))
+toLazyByteString (Builder f) = LI.packChars (f [])
 
 empty :: Builder
 empty = mempty
@@ -48,7 +50,10 @@ fromByteString :: S.ByteString -> Builder
 fromByteString b = fromBytesString (unBS b)
 
 fromLazyByteString :: L.ByteString -> Builder
-fromLazyByteString (LI.LBS b) = fromByteString b
+fromLazyByteString b = Builder (\r -> LI.foldrChunks (\c t -> unBS c ++ t) r b)
+
+fromShortByteString :: ShortByteString -> Builder
+fromShortByteString = fromByteString . fromShort
 
 flush :: Builder
 flush = mempty
@@ -104,3 +109,8 @@ utf8 n
   | n < 0x10000 = [0xE0 + shiftR n 12, 0x80 + shiftR n 6 .&. 0x3F, 0x80 + n .&. 0x3F]
   | otherwise = [0xF0 + shiftR n 18, 0x80 + shiftR n 12 .&. 0x3F,
                  0x80 + shiftR n 6 .&. 0x3F, 0x80 + n .&. 0x3F]
+
+instance Show Builder where
+  show = show . toLazyByteString
+instance IsString Builder where
+  fromString = putStringUtf8

@@ -2,7 +2,8 @@
 -- picks a value given a way to rank the results.
 module Control.Monad.Trans.Select (
     SelectT(SelectT), Select, select, runSelect, mapSelect, runSelectT,
-    mapSelectT, selectToContT
+    mapSelectT, selectToContT,
+    selectToCont
   ) where
 
 import PreludeModern
@@ -63,3 +64,6 @@ instance MonadIO m => MonadIO (SelectT r m) where
 
 selectToContT :: Monad m => SelectT r m a -> ContT r m a
 selectToContT (SelectT g) = ContT (\k -> g k >>= k)
+
+selectToCont :: Monad m => SelectT r m a -> ContT r m a
+selectToCont (SelectT g) = ContT (\k -> g k >>= k)

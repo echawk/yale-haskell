@@ -11,7 +11,7 @@ module System.Process (
     withCreateProcess, cleanupProcess,
     waitForProcess, getProcessExitCode, terminateProcess,
     showCommandForUser, system, rawSystem,
-    runInteractiveCommand, runInteractiveProcess,
+    runInteractiveCommand, runInteractiveProcess, runCommand, runProcess,
     Pid, getPid, getCurrentPid, createPipe, FD, createPipeFd, interruptProcessGroupOf
   ) where
 
@@ -28,13 +28,14 @@ import System.Posix.IO (fdToHandle)
 import System.Posix.Signals (signalProcess, sigINT)
 import System.Posix.Internals (FD)
 import System.Posix.Process (getProcessID)
+import Data.String (IsString(fromString))
 
 data CmdSpec = ShellCommand String
              | RawCommand FilePath [String]
   deriving (Eq, Show)
 
 data StdStream = Inherit | UseHandle Handle | CreatePipe | NoStream
-  deriving Eq
+  deriving (Eq, Show)
 
 data CreateProcess = CreateProcess {
     cmdspec            :: CmdSpec,
@@ -53,7 +54,7 @@ data CreateProcess = CreateProcess {
     -- (ignored: the child runs as this process's user and group)
     child_group        :: Maybe GroupID,
     child_user         :: Maybe UserID
-  }
+  } deriving (Show, Eq)
 
 -- the process, and its exit code once known
 data ProcessHandle = ProcessHandle Proc (IORef (Maybe ExitCode))
@@ -239,6 +240,21 @@ runInteractiveProcess :: FilePath -> [String] -> Maybe FilePath
 runInteractiveProcess prog args dir e =
   interactive ((proc prog args) { cwd = dir, env = e })
 
+-- A command's process, with this process's stdin, stdout and stderr.
+runCommand :: String -> IO ProcessHandle
+runCommand = spawnCommand
+
+-- A program's process, with the handles given in place of ours.
+runProcess :: FilePath -> [String] -> Maybe FilePath
+           -> Maybe [(String, String)]
+           -> Maybe Handle -> Maybe Handle -> Maybe Handle
+           -> IO ProcessHandle
+runProcess prog args dir e i o r = do
+  (_, _, _, ph) <- createProcess (proc prog args) {
+      cwd = dir, env = e, std_in = use i, std_out = use o, std_err = use r }
+  return ph
+ where use = maybe Inherit UseHandle
+
 interactive :: CreateProcess -> IO (Handle, Handle, Handle, ProcessHandle)
 interactive cp = do
   (Just i, Just o, Just r, p) <-
@@ -281,3 +297,7 @@ createPipe = do
   r <- fdToHandle (Fd (fromIntegral (n `mod` 4294967296)))
   w <- fdToHandle (Fd (fromIntegral (n `div` 4294967296)))
   return (r, w)
+
+-- a string is a shell command
+instance IsString CmdSpec where
+  fromString = ShellCommand

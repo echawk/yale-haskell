@@ -1,0 +1,28 @@
+ExceptT [Left 'a',Right 1]
+(True,LT,False,True)
+MaybeT (Just (Just 3))
+(True,GT,False,False)
+IdentityT [1,2]
+(True,LT,False,True)
+WriterT [(1,"x")]
+(True,LT,False,True)
+WriterT (Just ('c',[True]))
+(True,GT,False,False)
+Backwards (Just 1)
+(True,GT,False,False)
+Reverse [1,2]
+(True,LT,False,True)
+[Pure 1,Other (Just 2)]
+(True,LT,False,True)
+Constant 1
+(True,LT,False,True)
+Constant 4
+(116,110,["110"])
+(Right (-116),110,["110"])
+5
+(1,"a")
+((42,21),"hi!")
+('c',"")
+[Right (1,'x'),Left 'e']
+([Just 11,Nothing],(((),()),"ab"))
+("log",(1,"log"))

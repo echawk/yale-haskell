@@ -103,6 +103,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-3.13 | Types: constraint families over lists, impredicative types, arithmetic on type literals, classes without parameters | YHS-3.2 | done | Added at the owner's request (2026-12-24). Merged into `ng`. See `notes/YHS-3.11.md`, `notes/YHS-3.11.review.md`. |
 | YHS-3.14 | Syntax: the rest of arrow notation, OverloadedLists patterns, RebindableSyntax `do`, ExtendedDefaultRules | YHS-3.2 | done | Added at the owner's request (2026-12-24). Merged into `ng`. See `notes/YHS-3.11.md`, `notes/YHS-3.11.review.md`. |
 | YHS-3.15 | Types: matches on type equalities, constraints as types, associated type defaults, DeriveAnyClass's contexts, Type.Reflection's patterns | YHS-3.13 | done | Added at the owner's request (2026-12-24). Merged into `ng`. See `notes/YHS-3.15.md`, `notes/YHS-3.15.review.md`. |
+| YHS-3.16 | Real programs that need no other packages: run against GHC's builds, and what stopped them fixed; the instances of base, containers and mtl that were missing | YHS-3.15 | done | Added at the owner's request (2026-12-24). Merged into `ng`. See `notes/YHS-3.16.md`, `notes/YHS-3.16.review.md`. |
 | GATE-3 | Milestone 3 gate | YHS-3.1–3.6 | todo | |
 
 ## Milestone 4 — Pandoc chain I: basement, memory, crypton (Track P)

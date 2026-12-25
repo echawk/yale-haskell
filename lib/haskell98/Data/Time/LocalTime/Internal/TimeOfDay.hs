@@ -4,8 +4,8 @@
 
 module Data.Time.LocalTime.Internal.TimeOfDay where
 
-import Control.DeepSeq
-import Data.Data
+import ControlDeepSeqBase
+import DataDataBase
 import Data.Fixed
 import Data.Time.Calendar.Private
 import Data.Time.Clock.Internal.DiffTime

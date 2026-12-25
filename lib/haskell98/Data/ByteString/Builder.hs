@@ -8,18 +8,24 @@ module Data.ByteString.Builder (
     word16Dec, word32Dec, word64Dec, int16BE, int16LE, int32BE, int32LE,
     floatBE, floatLE, doubleBE, doubleLE, floatHost, doubleHost,
     int64BE, int64LE, word16BE, word16LE, word32BE, word32LE, word64BE,
-    word64LE, doubleHexFixed, word8HexFixed, word16HexFixed, word32HexFixed,
+    writeFile, byteStringHex, lazyByteStringHex,
+    -- Data.ByteString.Builder.RealFloat
+    FloatFormat, formatFloat, formatDouble, generic, scientific, standard,
+    standardDefaultPrecision,
+    word64LE, floatHexFixed, doubleHexFixed, word8HexFixed, word16HexFixed, word32HexFixed,
     word64HexFixed, int8HexFixed, int16HexFixed, int32HexFixed, int64HexFixed
   ) where
 
+import Prelude hiding (writeFile)
 import Data.ByteString.Short (ShortByteString, fromShort)
-import PreludeModern (Semigroup((<>)), Monoid(mempty))
+import PreludeModern (Semigroup((<>)), Monoid(mempty, mconcat))
 import Data.ByteString.Rep
 import qualified Data.ByteString.Lazy.Internal as L
 import Data.Word
 import Data.Int
-import Numeric (showHex)
-import System.IO (Handle, hPutStr)
+import Numeric (showHex, showEFloat, showFFloat)
+import System.IO (Handle, IOMode(..), withBinaryFile)
+import qualified Data.ByteString as S
 import Data.String (IsString(fromString))
 import GHC.Float (castFloatToWord32, castDoubleToWord64)
 
@@ -33,10 +39,13 @@ instance Show Builder where
   show b = show (toLazyByteString b)
 
 toLazyByteString :: Builder -> L.ByteString
-toLazyByteString (Builder f) = L.LBS (bsFromString (f ""))
+toLazyByteString (Builder f) = L.packChars (f "")
 
 hPutBuilder :: Handle -> Builder -> IO ()
-hPutBuilder h (Builder f) = hPutStr h (f "")
+hPutBuilder h b = L.foldrChunks (\c r -> S.hPut h c >> r) (return ()) (toLazyByteString b)
+
+writeFile :: FilePath -> Builder -> IO ()
+writeFile f b = withBinaryFile f WriteMode (\h -> hPutBuilder h b)
 
 str :: String -> Builder
 str s = Builder (s ++)
@@ -45,17 +54,32 @@ byteString :: ByteString -> Builder
 byteString b = str (unBS b)
 
 lazyByteString :: L.ByteString -> Builder
-lazyByteString (L.LBS b) = str (unBS b)
+lazyByteString b = Builder (\r -> L.foldrChunks (\c t -> unBS c ++ t) r b)
+
+-- | Each byte as two hexadecimal digits.
+byteStringHex :: ByteString -> Builder
+byteStringHex = mconcat . map word8HexFixed . S.unpack
+
+lazyByteStringHex :: L.ByteString -> Builder
+lazyByteStringHex = mconcat . map word8HexFixed . L.unpackBytes
 
 char7, char8, charUtf8 :: Char -> Builder
-char7 c = Builder (c :)
-char8 c = Builder (c :)
-charUtf8 c = Builder (c :)
+char7 c = Builder (toEnum (fromEnum c `mod` 128) :)
+char8 c = Builder (toEnum (fromEnum c `mod` 256) :)
+charUtf8 = putCharUtf8
 
 string7, string8, stringUtf8 :: String -> Builder
-string7 = str
-string8 = str
-stringUtf8 = str
+string7 = mconcat . map char7
+string8 = mconcat . map char8
+stringUtf8 = mconcat . map charUtf8
+
+putCharUtf8 :: Char -> Builder
+putCharUtf8 c = str (if n < 0x80 then [c] else map toEnum bytes)
+  where n = fromEnum c
+        bytes | n < 0x800 = [0xC0 + n `div` 64, cont n]
+              | n < 0x10000 = [0xE0 + n `div` 4096, cont (n `div` 64), cont n]
+              | otherwise = [0xF0 + n `div` 262144, cont (n `div` 4096), cont (n `div` 64), cont n]
+        cont k = 0x80 + k `mod` 64
 
 intDec :: Int -> Builder
 intDec n = Builder (shows n)
@@ -182,6 +206,33 @@ doubleBits d
       in if e' <= 0
            then sign + (m `div` (2 ^ (1 - e')))
            else sign + toInteger e' * 2 ^ 52 + (m - 2 ^ 52)
+
+floatHexFixed :: Float -> Builder
+floatHexFixed = word32HexFixed . castFloatToWord32
+
+-- | How a floating-point number is written: as show does, in scientific
+-- notation, or in decimals (all of them, or so many).
+data FloatFormat = Generic | Scientific | Standard (Maybe Int)
+
+generic, scientific, standardDefaultPrecision :: FloatFormat
+generic = Generic
+scientific = Scientific
+standardDefaultPrecision = Standard Nothing
+
+standard :: Int -> FloatFormat
+standard = Standard . Just
+
+formatFloat :: FloatFormat -> Float -> Builder
+formatFloat = formatReal
+
+formatDouble :: FloatFormat -> Double -> Builder
+formatDouble = formatReal
+
+formatReal :: RealFloat a => FloatFormat -> a -> Builder
+formatReal fmt x = Builder (case fmt of
+  Generic -> shows x
+  Scientific -> showEFloat Nothing x
+  Standard p -> showFFloat p x)
 
 -- | As bytestring's: the String's UTF-8.
 instance IsString Builder where

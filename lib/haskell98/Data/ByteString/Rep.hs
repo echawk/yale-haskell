@@ -14,7 +14,7 @@ import Data.String (IsString(fromString))
 import Data.Word (Word8)
 import qualified Data.Text as T
 import Data.Text.Rep (Text)
-import Control.DeepSeq (NFData(rnf))
+import ControlDeepSeqBase (NFData(rnf))
 import Foreign.C.String (CString, CStringLen)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (peek, pokeByteOff)

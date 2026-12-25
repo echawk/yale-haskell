@@ -1140,11 +1140,14 @@
   (let ((*compile-verbose* nil)
 	(*compile-print* nil))
     (handler-bind (#+sbcl (sb-ext:compiler-note #'muffle-warning))
-      (if binary
-	  (compile-file filename
-			:output-file
-			(ensure-directories-exist (expand-filename binary)))
-	  (compile-file filename)))))
+      ;; NIL is a file that could not be compiled (ECL): an old one's
+      ;; output is not to be taken for it
+      (or (if binary
+	      (compile-file filename
+			    :output-file
+			    (ensure-directories-exist (expand-filename binary)))
+	      (compile-file filename))
+	  (error "~A could not be compiled." filename)))))
 
 
 ;;; See cl-init.lisp for initialization of *lisp-binary-file-type*.
@@ -1184,23 +1187,30 @@
 	(subseq filename 0 (1+ slash))
 	"")))
 
-(define-mumble-function mumble::filename-name (filename)
+;;; The type is what follows the last dot, when it is one the compiler
+;;; reads or writes: x.y.hs is the file x.y of type .hs, and x.y, a name
+;;; put together from it, has no type.
+(defparameter *file-types*
+  (append '(".hs" ".lhs" ".hu" ".hi" ".h" ".lisp" ".mumble" ".scm" ".c" ".o" ".fasl")
+	  (list source-file-type binary-file-type)))
+
+(defun filename-type-position (filename)
   (declare (simple-string filename))
   (let* ((slash  (position #\/ filename :from-end t))
-	 (beg    (if slash (1+ slash) 0))
-	 (dot    (position #\. filename :start beg)))
-    (if (or slash dot)
-	(subseq filename beg (or dot (length filename)))
-	filename)))
+	 (dot    (position #\. filename :start (if slash (1+ slash) 0) :from-end t)))
+    (and dot
+	 (member (subseq filename dot) *file-types* :test #'string=)
+	 dot)))
+
+(define-mumble-function mumble::filename-name (filename)
+  (declare (simple-string filename))
+  (let ((slash  (position #\/ filename :from-end t)))
+    (subseq filename (if slash (1+ slash) 0) (filename-type-position filename))))
 
 (define-mumble-function mumble::filename-type (filename)
   (declare (simple-string filename))
-  (let* ((slash  (position #\/ filename :from-end t))
-	 (beg    (if slash (1+ slash) 0))
-	 (dot    (position #\. filename :start beg)))
-    (if dot
-	(subseq filename dot (length filename))
-	"")))
+  (let ((dot (filename-type-position filename)))
+    (if dot (subseq filename dot) "")))
 
 
 ;;; This function is called by all functions that pass filenames down
@@ -1597,16 +1607,26 @@
   #-(or sbcl abcl)
   (lambda (string)
     (let ((entry (assoc (char-code (char string 0))
-                        (if upper? *upcase-exceptions* '()))))
+                        (if upper? *upcase-exceptions* *downcase-exceptions*))))
       (if entry (string (code-char (cdr entry))) string))))
 
-;;; Lower-case letters whose Unicode upper case is not their CL
-;;; char-upcase (the mapping is not inverse), for hosts without a Unicode
-;;; database.
+;;; Letters whose Unicode upper or lower case is not their CL char-upcase
+;;; or char-downcase (the mapping is not inverse), for hosts without a
+;;; Unicode database; and Georgian's (Unicode 11), newer than their tables.
 (defparameter *upcase-exceptions*
-  '((181 . 924) (305 . 73) (383 . 83) (837 . 921) (962 . 931) (976 . 914)
-    (977 . 920) (981 . 934) (982 . 928) (1008 . 922) (1009 . 929)
-    (1013 . 917) (7835 . 7776) (8126 . 921)))
+  (append
+   '((181 . 924) (305 . 73) (383 . 83) (837 . 921) (962 . 931) (976 . 914)
+     (977 . 920) (981 . 934) (982 . 928) (1008 . 922) (1009 . 929)
+     (1013 . 917) (7835 . 7776) (8126 . 921)
+     (453 . 452) (456 . 455) (459 . 458) (498 . 497))
+   (loop for c from #x10D0 to #x10FF
+         unless (<= #x10FB c #x10FC) collect (cons c (+ c #xBC0)))))
+(defparameter *downcase-exceptions*
+  (append
+   '((304 . 105) (453 . 454) (456 . 457) (459 . 460) (498 . 499)
+     (1012 . 952) (7838 . 223) (8486 . 969) (8490 . 107) (8491 . 229))
+   (mapcar (lambda (p) (cons (cdr p) (car p)))
+           (remove #x10D0 *upcase-exceptions* :key #'car :test #'>))))
 
 ;;; Wrap an integer to a signed BITS-bit two's-complement value.
 
@@ -1701,6 +1721,14 @@
          (values referent found))
   #-(or sbcl ecl abcl ccl) (error "Weak pointers are unsupported on ~A"
                               (lisp:lisp-implementation-type)))
+
+;;; An eq table that does not keep its keys alive (System.Mem.StableName);
+;;; where the host has none, a plain one, which does.
+
+(define-mumble-function mumble::host-make-weak-key-table ()
+  #+(or sbcl ecl abcl) (make-hash-table :test #'eq :weakness :key)
+  #+ccl (make-hash-table :test #'eq :weak :key)
+  #-(or sbcl ecl abcl ccl) (make-hash-table :test #'eq))
 
 ;;; Waiting for a file descriptor: SBCL's; elsewhere poll(2), through
 ;;; src/base/host-posix.lisp (prim.wait-fd).

@@ -1,6 +1,6 @@
-tests/haskell98/errors/missing-instance-constraint.hs:8:23: error: [MISSING-CONSTRAINT]
-    This needs Ord at a type variable, and the type's signature, or the
-    instance's context, does not give it.
-  |
-8 |   bad (Just x) = if x > x then 1 else 2
-  |                       ^
+tests/haskell98/errors/missing-instance-constraint.hs:12:1: error: [TYPE-ERROR]
+    There is no instance Show T.
+    Add `deriving Show' to the declaration of T, or an instance.
+   |
+12 | main = putStrLn (use D T)
+   | ^^^^

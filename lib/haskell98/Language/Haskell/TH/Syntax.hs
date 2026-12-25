@@ -247,6 +247,14 @@ import GHC.Generics (Generic)
 import GHC.Lexeme (startsVarSym, startsVarId)
 import Language.Haskell.TH.LanguageExtensions
 import THPrims (primTHReify, primTHQuery)
+import qualified Data.Map as Map
+import qualified Data.Set as Set
+import qualified Data.IntMap as IntMap
+import qualified Data.IntSet as IntSet
+import qualified Data.Sequence as Seq
+import qualified Data.Tree as Tree
+import qualified Data.ByteString.Short as SBS
+import qualified Data.ByteString as BS
 
 -----------------------------------------------------
 --
@@ -3489,3 +3497,24 @@ sexpType (SList [SAtom "forall", SList tvs, SList ps, t]) =
   do { vs <- mapM sexpSTv tvs; ps' <- mapM sexpType ps; t' <- sexpType t
      ; return (ForallT vs ps' t') }
 sexpType _ = Nothing
+
+-- containers' and bytestring's
+instance (Lift k, Lift a) => Lift (Map.Map k a) where
+  liftTyped x = unsafeCodeCoerce (lift x)
+  lift x = AppE (VarE (mkNameG_v "containers" "Data.Map" "fromList")) <$> lift (Map.toList x)
+instance Lift a => Lift (Set.Set a) where
+  liftTyped x = unsafeCodeCoerce (lift x)
+  lift x = AppE (VarE (mkNameG_v "containers" "Data.Set" "fromList")) <$> lift (Set.toList x)
+instance Lift a => Lift (IntMap.IntMap a) where
+  liftTyped x = unsafeCodeCoerce (lift x)
+  lift x = AppE (VarE (mkNameG_v "containers" "Data.IntMap" "fromList")) <$> lift (IntMap.toList x)
+instance Lift IntSet.IntSet where
+  liftTyped x = unsafeCodeCoerce (lift x)
+  lift x = AppE (VarE (mkNameG_v "containers" "Data.IntSet" "fromList")) <$> lift (IntSet.toList x)
+instance Lift a => Lift (Seq.Seq a) where
+  liftTyped x = unsafeCodeCoerce (lift x)
+  lift x = AppE (VarE (mkNameG_v "containers" "Data.Sequence" "fromList")) <$> lift (toList x)
+deriving instance Lift a => Lift (Tree.Tree a)
+instance Lift SBS.ShortByteString where
+  liftTyped x = unsafeCodeCoerce (lift x)
+  lift x = AppE (VarE (mkNameG_v "bytestring" "Data.ByteString.Short" "toShort")) <$> lift (SBS.fromShort x)

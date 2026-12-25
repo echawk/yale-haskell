@@ -632,13 +632,29 @@
 	      (string-append "$HASKELL_LIBRARY/modern/" n *unit-file-extension*)))
 	(first-found
 	 (lambda (dir)
-	   (or (existing-file (string-append dir n *unit-file-extension*))
-	       (source-file-defining (string-append dir n ".hs") name)
-	       (source-file-defining (string-append dir n ".lhs") name)))
+	   (one-spelling
+	    (or (existing-file (string-append dir n *unit-file-extension*))
+		(source-file-defining (string-append dir n ".hs") name)
+		(source-file-defining (string-append dir n ".lhs") name))))
 	 ;; then -i, $YALE_HASKELL_PATH and installed packages (packages.mumble)
 	 (append dirs (module-search-path)))
 	(existing-file
 	  (string-append "$HASKELL_LIBRARY/" n *unit-file-extension*)))))
+
+;;; A unit is known by its file's name, and a file may be found by two:
+;;; src/A.hs beside src/Main.hs, and /home/u/p/src/A.hs in -i src's
+;;; directory from a module elsewhere.  The name used first stands for both.
+(define *unit-spellings* (lisp:make-hash-table :test 'lisp:equal))
+
+(define (one-spelling filename)
+  (if (or (not filename) (string-starts? "$" filename))
+      filename
+      (let* ((abs    (absolute-filename filename))
+	     (known  (lisp:gethash abs *unit-spellings*)))
+	;; (a relative name means another file after a change of directory)
+	(if (and known (string=? (absolute-filename known) abs))
+	    known
+	    (setf (lisp:gethash abs *unit-spellings*) filename)))))
 
 (define (module-name->path n)
   (lisp:substitute #\/ #\. n))

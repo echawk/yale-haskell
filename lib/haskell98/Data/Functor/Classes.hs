@@ -25,6 +25,9 @@ import Data.List.NonEmpty (NonEmpty((:|)))
 import Text.ParserCombinators.ReadPrec (ReadPrec, readPrec_to_S, readS_to_Prec, prec, step, pfail)
 import qualified Text.Read.Lex as L
 import GHC.Read (Read(readPrec, readListPrec), list, expectP, parens)
+import Complex (Complex((:+)))
+import Data.Ord (Down(Down))
+import Data.Proxy (Proxy(Proxy))
 
 class Eq1 f where
   liftEq :: (a -> b -> Bool) -> f a -> f b -> Bool
@@ -333,3 +336,111 @@ instance Ord2 Const where
 
 instance Show2 Const where
   liftShowsPrec2 sp _ _ _ d (Const x) = showsUnaryWith sp "Const" d x
+
+instance Read2 Const where
+  liftReadsPrec2 rp _ _ _ = readsData (readsUnaryWith rp "Const" Const)
+
+instance Read a => Read1 (Const a) where
+  liftReadsPrec = liftReadsPrec2 readsPrec readList
+
+instance Eq1 Down where
+  liftEq eq (Down x) (Down y) = eq x y
+
+instance Ord1 Down where
+  liftCompare cmp (Down x) (Down y) = case cmp x y of
+    LT -> GT
+    EQ -> EQ
+    GT -> LT
+
+instance Show1 Down where
+  liftShowsPrec sp _ d (Down x) = showsUnaryWith sp "Down" d x
+
+instance Read1 Down where
+  liftReadsPrec rp _ = readsData (readsUnaryWith rp "Down" Down)
+
+instance Eq1 Proxy where
+  liftEq _ _ _ = True
+
+instance Ord1 Proxy where
+  liftCompare _ _ _ = EQ
+
+instance Show1 Proxy where
+  liftShowsPrec _ _ _ _ = showString "Proxy"
+
+instance Read1 Proxy where
+  liftReadsPrec _ _ _ = readParen False (\r -> [(Proxy, s) | ("Proxy", s) <- lex r])
+
+instance Eq1 Complex where
+  liftEq eq (x :+ y) (u :+ v) = eq x u && eq y v
+
+instance Show1 Complex where
+  liftShowsPrec sp _ d (x :+ y) =
+    showParen (d > 6) (sp 7 x . showString " :+ " . sp 7 y)
+
+instance Read1 Complex where
+  liftReadsPrec rp _ d = readParen (d > 6) (\s ->
+    [(x :+ y, u) | (x, t) <- rp 7 s, (":+", t') <- lex t, (y, u) <- rp 7 t'])
+
+instance Eq a => Eq2 ((,,) a) where
+  liftEq2 e1 e2 (u1, x1, y1) (v1, x2, y2) = u1 == v1 && e1 x1 x2 && e2 y1 y2
+
+instance Ord a => Ord2 ((,,) a) where
+  liftCompare2 c1 c2 (u1, x1, y1) (v1, x2, y2) = compare u1 v1 <> c1 x1 x2 <> c2 y1 y2
+
+instance Show a => Show2 ((,,) a) where
+  liftShowsPrec2 sp1 _ sp2 _ _ (x, y, z) =
+    showTuple [showsPrec 0 x, sp1 0 y, sp2 0 z]
+
+instance Read a => Read2 ((,,) a) where
+  liftReadsPrec2 rp1 _ rp2 _ _ = readParen False (\r ->
+    [((a, x, y), w) | ("(", r1) <- lex r, (a, r2) <- readsPrec 0 r1, (",", r3) <- lex r2,
+                      (x, r4) <- rp1 0 r3, (",", r5) <- lex r4,
+                      (y, r6) <- rp2 0 r5, (")", w) <- lex r6])
+
+instance (Eq a, Eq b) => Eq2 ((,,,) a b) where
+  liftEq2 e1 e2 (u1, u2, x1, y1) (v1, v2, x2, y2) =
+    u1 == v1 && u2 == v2 && e1 x1 x2 && e2 y1 y2
+
+instance (Ord a, Ord b) => Ord2 ((,,,) a b) where
+  liftCompare2 c1 c2 (u1, u2, x1, y1) (v1, v2, x2, y2) =
+    compare u1 v1 <> compare u2 v2 <> c1 x1 x2 <> c2 y1 y2
+
+instance (Show a, Show b) => Show2 ((,,,) a b) where
+  liftShowsPrec2 sp1 _ sp2 _ _ (x, y, z, w) =
+    showTuple [showsPrec 0 x, showsPrec 0 y, sp1 0 z, sp2 0 w]
+
+instance (Read a, Read b) => Read2 ((,,,) a b) where
+  liftReadsPrec2 rp1 _ rp2 _ _ = readParen False (\r ->
+    [((a, b, x, y), w) | ("(", r1) <- lex r, (a, r2) <- readsPrec 0 r1, (",", r3) <- lex r2,
+                         (b, r4) <- readsPrec 0 r3, (",", r5) <- lex r4,
+                         (x, r6) <- rp1 0 r5, (",", r7) <- lex r6,
+                         (y, r8) <- rp2 0 r7, (")", w) <- lex r8])
+
+showTuple :: [ShowS] -> ShowS
+showTuple ss = showChar '(' . go ss
+  where go [s] = s . showChar ')'
+        go (s : r) = s . showChar ',' . go r
+
+instance (Eq a, Eq b) => Eq1 ((,,) a b) where
+  liftEq = liftEq2 (==)
+
+instance (Ord a, Ord b) => Ord1 ((,,) a b) where
+  liftCompare = liftCompare2 compare
+
+instance (Show a, Show b) => Show1 ((,,) a b) where
+  liftShowsPrec = liftShowsPrec2 showsPrec showList
+
+instance (Read a, Read b) => Read1 ((,,) a b) where
+  liftReadsPrec = liftReadsPrec2 readsPrec readList
+
+instance (Eq a, Eq b, Eq c) => Eq1 ((,,,) a b c) where
+  liftEq = liftEq2 (==)
+
+instance (Ord a, Ord b, Ord c) => Ord1 ((,,,) a b c) where
+  liftCompare = liftCompare2 compare
+
+instance (Show a, Show b, Show c) => Show1 ((,,,) a b c) where
+  liftShowsPrec = liftShowsPrec2 showsPrec showList
+
+instance (Read a, Read b, Read c) => Read1 ((,,,) a b c) where
+  liftReadsPrec = liftReadsPrec2 readsPrec readList

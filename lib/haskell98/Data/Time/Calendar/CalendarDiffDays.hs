@@ -4,8 +4,8 @@
 
 module Data.Time.Calendar.CalendarDiffDays where
 
-import Control.DeepSeq
-import Data.Data
+import ControlDeepSeqBase
+import DataDataBase
 import GHC.Generics
 
 data CalendarDiffDays = CalendarDiffDays

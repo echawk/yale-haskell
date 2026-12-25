@@ -1,3 +1,4 @@
+{-# LANGUAGE TypeFamilies #-}
 -- Data.ByteString.Short.Rep: Yale Haskell's ShortByteString, a
 -- ByteString in a newtype (Data.ByteString.Short), with its instances.
 module Data.ByteString.Short.Rep (ShortByteString(..)) where
@@ -5,7 +6,10 @@ module Data.ByteString.Short.Rep (ShortByteString(..)) where
 import PreludeModern (Semigroup((<>)), Monoid(mempty))
 import Data.ByteString (ByteString)
 import Data.String (IsString(..))
-import Control.DeepSeq (NFData(..))
+import ControlDeepSeqBase (NFData(..))
+import qualified GHC.IsList
+import Data.Word (Word8)
+import qualified Data.ByteString as B
 
 newtype ShortByteString = ShortByteString ByteString
   deriving (Eq, Ord)
@@ -27,3 +31,8 @@ instance IsString ShortByteString where
 
 instance NFData ShortByteString where
   rnf (ShortByteString b) = rnf b
+
+instance GHC.IsList.IsList ShortByteString where
+  type Item ShortByteString = Word8
+  fromList = ShortByteString . B.pack
+  toList = (\(ShortByteString b) -> B.unpack b)

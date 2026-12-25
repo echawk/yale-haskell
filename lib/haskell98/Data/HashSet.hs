@@ -12,7 +12,7 @@ import qualified Data.Foldable as F
 import Data.Hashable (Hashable(hashWithSalt))
 import qualified Data.HashMap.Base as M
 import PreludeModern (Semigroup((<>)), Monoid(mempty))
-import Control.DeepSeq (NFData(rnf))
+import ControlDeepSeqBase (NFData(rnf))
 
 newtype HashSet a = HashSet (M.HashMap a ())
 

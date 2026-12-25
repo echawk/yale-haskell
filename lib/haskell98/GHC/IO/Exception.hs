@@ -18,6 +18,7 @@ module GHC.IO.Exception (
   ) where
 
 import System.IO.Error
+import IOBase (IOErrorType(IOErrorType))
 import System.IO (Handle)
 import Foreign.C.Types (CInt)
 import qualified PreludeIO as P (IOError(IOError))
@@ -44,11 +45,11 @@ kindIs = (==)
 
 -- a kind the runtime never raises
 unraised :: Int -> IOErrorType
-unraised n = mkIOErrorType n
+unraised n = IOErrorType n
 
 pattern OtherError :: IOErrorType
-pattern OtherError <- (kindIs (mkIOErrorType 0) -> True) where
-  OtherError = mkIOErrorType 0
+pattern OtherError <- (kindIs (IOErrorType 0) -> True) where
+  OtherError = IOErrorType 0
 pattern AlreadyExists :: IOErrorType
 pattern AlreadyExists <- (kindIs alreadyExistsErrorType -> True) where
   AlreadyExists = alreadyExistsErrorType

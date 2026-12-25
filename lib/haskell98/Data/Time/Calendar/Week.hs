@@ -4,8 +4,8 @@
 
 module Data.Time.Calendar.Week where
 
-import Control.DeepSeq
-import Data.Data
+import ControlDeepSeqBase
+import DataDataBase
 import Data.Fixed
 import Data.Ix
 import Data.Time.Calendar.Days

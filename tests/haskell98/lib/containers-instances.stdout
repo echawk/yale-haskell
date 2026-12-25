@@ -1,0 +1,11 @@
+(fromList [(1,'a'),(2,'b')],fromList [1,3],fromList [(5,"x")],fromList [1,2])
+("hi","lz","hi","l","s",fromList [1,2])
+("xy",[('k',1)],"1.2.3")
+Doc {title = "one", meta = fromList [("n",2)], tags = fromList "ab", body = [Doc {title = "two", meta = fromList [], tags = fromList "", body = []}]}
+(fromList,["title","meta","tags","body"],DataType {tycon = "Data.Text.Text", datarep = AlgRep [pack]},pack,["pack","fromList","fromList","(:)"])
+Just 7
+(Node,"Tree")
+fromList [(1,"one")]
+(fromList "ehlo",fromList [(1,True)],fromList [3,4],fromList [1.5])
+(Node {rootLabel = 'r', subForest = [Node {rootLabel = 's', subForest = []}]},"sh")
+((),(),())

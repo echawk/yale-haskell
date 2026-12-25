@@ -1,7 +1,9 @@
+{-# LANGUAGE DerivingStrategies, GeneralizedNewtypeDeriving, StandaloneDeriving #-}
 -- Data.Functor.Identity (base)
 module Data.Functor.Identity (Identity(Identity, runIdentity)) where
 
 import PreludeModern
+import Data.Bits (Bits, FiniteBits)
 
 newtype Identity a = Identity { runIdentity :: a } deriving (Eq, Ord)
 
@@ -41,3 +43,23 @@ instance Num a => Num (Identity a) where
   abs (Identity x) = Identity (abs x)
   signum (Identity x) = Identity (signum x)
   fromInteger n = Identity (fromInteger n)
+
+-- the wrapped type's other instances, as base has them
+deriving newtype instance Bounded a => Bounded (Identity a)
+deriving newtype instance Enum a => Enum (Identity a)
+deriving newtype instance Ix a => Ix (Identity a)
+deriving newtype instance Semigroup a => Semigroup (Identity a)
+deriving newtype instance Monoid a => Monoid (Identity a)
+deriving newtype instance Real a => Real (Identity a)
+deriving newtype instance Integral a => Integral (Identity a)
+deriving newtype instance Fractional a => Fractional (Identity a)
+deriving newtype instance Floating a => Floating (Identity a)
+deriving newtype instance RealFrac a => RealFrac (Identity a)
+deriving newtype instance RealFloat a => RealFloat (Identity a)
+
+instance Read a => Read (Identity a) where
+  readsPrec d = readParen (d > 10)
+    (\r -> [(Identity x, t) | ("Identity", s) <- lex r, (x, t) <- readsPrec 11 s])
+
+deriving newtype instance Bits a => Bits (Identity a)
+deriving newtype instance FiniteBits a => FiniteBits (Identity a)

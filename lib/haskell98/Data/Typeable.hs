@@ -13,7 +13,9 @@ module Data.Typeable (
     typeRepTyCon, typeRepArgs, splitTyConApp, funResultTy, mkFunTy, tyConName,
     tyConModule, tyConPackage, mkTyCon3, mkTyConApp,
     showsTypeRep, rnfTypeRep, primTypeableDict, typeRepFingerprint,
-    typeRepUnapply, typeRepApply, withTypeRep
+    typeRepUnapply, typeRepApply, withTypeRep,
+    typeOf1, typeOf2, typeOf3, typeOf4, typeOf5, typeOf6, typeOf7,
+    trLiftedRep, tyConFingerprint, rnfTyCon
   ) where
 
 import Data.Proxy (Proxy(Proxy))
@@ -28,6 +30,16 @@ import BasePrims (TypeRepObj, primTypeRepCon, primTypeRepApp, primTypeRepName, p
 
 class Typeable a where
   primTypeRepOf :: Proxy a -> TypeRepObj
+
+-- the application of a type variable (a type constructor's own instance
+-- is made when wanted: util/instance-manager.mumble)
+instance (Typeable f, Typeable a) => Typeable (f a) where
+  primTypeRepOf p = primTypeRepApp (primTypeRepOf (appFun p)) (primTypeRepOf (appArg p))
+
+appFun :: Proxy (f a) -> Proxy f
+appFun _ = Proxy
+appArg :: Proxy (f a) -> Proxy a
+appArg _ = Proxy
 
 data TypeRep = TypeRep TyCon [TypeRep] deriving (Eq, Ord)
 
@@ -186,3 +198,29 @@ showsTypeRepPrec d (TypeRep (TyCon n _) as) = case (n, as) of
   where commas [] = id
         commas [s] = s
         commas (s : ss) = s . showChar ',' . commas ss
+
+-- the representation of a type constructor, by a value of it applied
+typeOf1 :: Typeable t => t a -> TypeRep
+typeOf1 x = typeRep (p x) where { p :: t a -> Proxy t; p _ = Proxy }
+typeOf2 :: Typeable t => t a b -> TypeRep
+typeOf2 x = typeRep (p x) where { p :: t a b -> Proxy t; p _ = Proxy }
+typeOf3 :: Typeable t => t a b c -> TypeRep
+typeOf3 x = typeRep (p x) where { p :: t a b c -> Proxy t; p _ = Proxy }
+typeOf4 :: Typeable t => t a b c d -> TypeRep
+typeOf4 x = typeRep (p x) where { p :: t a b c d -> Proxy t; p _ = Proxy }
+typeOf5 :: Typeable t => t a b c d e -> TypeRep
+typeOf5 x = typeRep (p x) where { p :: t a b c d e -> Proxy t; p _ = Proxy }
+typeOf6 :: Typeable t => t a b c d e f -> TypeRep
+typeOf6 x = typeRep (p x) where { p :: t a b c d e f -> Proxy t; p _ = Proxy }
+typeOf7 :: Typeable t => t a b c d e f g -> TypeRep
+typeOf7 x = typeRep (p x) where { p :: t a b c d e f g -> Proxy t; p _ = Proxy }
+
+-- 'BoxedRep 'Lifted, as GHC prints it
+trLiftedRep :: TypeRep
+trLiftedRep = TypeRep (TyCon "'BoxedRep" "GHC.Types") [TypeRep (TyCon "'Lifted" "GHC.Types") []]
+
+tyConFingerprint :: TyCon -> Fingerprint
+tyConFingerprint c = typeRepFingerprint (TypeRep c [])
+
+rnfTyCon :: TyCon -> ()
+rnfTyCon (TyCon n m) = length n `seq` length m `seq` ()

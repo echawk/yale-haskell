@@ -19,7 +19,7 @@
 
 (define (data-class? class)
   (and (eq? (def-name class) '|Data|)
-       (eq? (def-module class) '|Data.Data|)))
+       (eq? (def-module class) '|DataDataBase|)))
 
 (define (data-module-def module name)
   (let ((m  (table-entry *modules* module)))
@@ -27,7 +27,7 @@
 	       (table-entry (module-symbol-table m) (add-con-prefix/symbol name))))))
 
 (define (data-def name)
-  (or (data-module-def '|Data.Data| name)
+  (or (data-module-def '|DataDataBase| name)
       (data-module-def '|Data.Typeable| name)
       (error "Data.Data's ~A is not loaded." name)))
 
@@ -61,6 +61,35 @@
 			   (memq class (algdata-deriving def)))
 		       (lisp:every (lambda (u) (data-field-ok? u alg class (1- depth)))
 				   (tycon-args ty)))))))
+	(else '#f)))
+
+;;; As GHC, the context has Data a for every parameter of kind *, used in
+;;; a field or not (newtype Flags f = Flags Integer, language-c's): the
+;;; superclass Typeable (Flags f) needs f's, and so does dataCast1.  With
+;;; PolyKinds an unused parameter has any kind, and only Typeable.
+
+(define (add-data-parameter-context inst alg class)
+  (let ((fields (lisp:mapcan (lambda (con) (list-copy (con-types con)))
+			     (algdata-constrs alg))))
+    (dolist (v (reverse (algdata-tyvars alg)))
+      (let ((used    (lisp:some (lambda (ty) (memq v (ast-type-tyvars ty))) fields))
+	    (applied (lisp:some (lambda (ty) (tyvar-applied-in? v ty)) fields)))
+	(push (**context (**class/def
+			  (if (or applied
+				  (and (not used) (module-extension? "PolyKinds")))
+			      (data-module-def '|Data.Typeable| '|Typeable|)
+			      class))
+			 v)
+	      (instance-context inst))))))
+
+;;; Whether the type variable named V is applied to arguments in TY.
+(define (tyvar-applied-in? v ty)
+  (cond ((tyapp? ty)
+	 (or (and (tyvar? (tyapp-fun ty)) (eq? (tyvar-name (tyapp-fun ty)) v))
+	     (tyvar-applied-in? v (tyapp-fun ty))
+	     (lisp:some (lambda (u) (tyvar-applied-in? v u)) (tyapp-args ty))))
+	((tycon? ty)
+	 (lisp:some (lambda (u) (tyvar-applied-in? v u)) (tycon-args ty)))
 	(else '#f)))
 
 ;;; The method definitions; INST's context says which parameters have

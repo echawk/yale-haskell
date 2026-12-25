@@ -4,8 +4,8 @@
 
 module Data.Time.LocalTime.Internal.CalendarDiffTime where
 
-import Control.DeepSeq
-import Data.Data
+import ControlDeepSeqBase
+import DataDataBase
 import Data.Time.Calendar.CalendarDiffDays
 import Data.Time.Calendar.Gregorian
 import Data.Time.Clock.Internal.NominalDiffTime

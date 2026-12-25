@@ -6,8 +6,8 @@
 
 module Data.Time.LocalTime.Internal.ZonedTime where
 
-import Control.DeepSeq
-import Data.Data
+import ControlDeepSeqBase
+import DataDataBase
 import Data.Time.Clock.Internal.UTCTime
 import Data.Time.Clock.POSIX
 import Data.Time.LocalTime.Internal.Foreign

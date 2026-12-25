@@ -16,7 +16,11 @@ module Data.Array.Base (
     STArray, STUArray, IOArray, IOUArray, UArray,
     runSTArray, runSTUArray, IA.IArray(..),
     boundsSTArray, numElementsSTArray, unsafeReadSTArray, unsafeWriteSTArray,
-    freezeSTArray, unsafeFreezeSTArray, thawSTArray, unsafeThawSTArray
+    freezeSTArray, unsafeFreezeSTArray, thawSTArray, unsafeThawSTArray,
+    mapIndices, boundsIOArray, arrEleBottom, safeRangeSize,
+    safeIndex, freezeSTUArray, thawSTUArray, unsafeFreezeSTUArray, unsafeThawSTUArray,
+    freezeIOArray, thawIOArray, listArrayST, listUArrayST,
+    IA.indices, IA.assocs, (IA.//), IA.accum, IA.accumArray, IA.amap, IA.ixmap
   ) where
 
 import Ix
@@ -203,6 +207,9 @@ runSTUArray :: Ix i => ST s (STUArray s i e) -> UArray i e
 runSTUArray st = runST (st >>= unsafeFreeze)
 
 -- GHC.Arr's STArray operations
+boundsIOArray :: IOArray i e -> (i, i)
+boundsIOArray (IOArray b _ _) = b
+
 boundsSTArray :: STArray s i e -> (i, i)
 boundsSTArray (STArray b _ _) = b
 
@@ -222,3 +229,42 @@ unsafeFreezeSTArray = unsafeFreeze
 thawSTArray, unsafeThawSTArray :: Ix i => Array i e -> ST s (STArray s i e)
 thawSTArray = thaw
 unsafeThawSTArray = unsafeThaw
+
+-- the array seen through other indices, copied
+mapIndices :: (MArray a e m, Ix i, Ix j) => (i, i) -> (i -> j) -> a j e -> m (a i e)
+mapIndices b f a = newArray_ b >>= \new ->
+                   mapM_ (\i -> readArray a (f i) >>= writeArray new i) (range b) >>
+                   return new
+
+freezeSTUArray, unsafeFreezeSTUArray :: Ix i => STUArray s i e -> ST s (UArray i e)
+freezeSTUArray = freeze
+unsafeFreezeSTUArray = unsafeFreeze
+
+thawSTUArray, unsafeThawSTUArray :: Ix i => UArray i e -> ST s (STUArray s i e)
+thawSTUArray = thaw
+unsafeThawSTUArray = unsafeThaw
+
+freezeIOArray :: Ix i => IOArray i e -> IO (Array i e)
+freezeIOArray = freeze
+
+thawIOArray :: Ix i => Array i e -> IO (IOArray i e)
+thawIOArray = thaw
+
+listArrayST :: Ix i => (i, i) -> [e] -> ST s (STArray s i e)
+listArrayST = newListArray
+
+listUArrayST :: Ix i => (i, i) -> [e] -> ST s (STUArray s i e)
+listUArrayST = newListArray
+
+safeRangeSize :: Ix i => (i, i) -> Int
+safeRangeSize b = let r = rangeSize b in
+                  if r < 0 then error "Negative range size" else r
+
+safeIndex :: Ix i => (i, i) -> Int -> i -> Int
+safeIndex b n i = let k = index b i in
+                  if 0 <= k && k < n then k else error "Error in array index"
+
+instance Eq (STUArray s i e) where
+  STUArray _ _ v == STUArray _ _ w = primMutArrEq v w
+instance Eq (IOUArray i e) where
+  IOUArray _ _ v == IOUArray _ _ w = primMutArrEq v w

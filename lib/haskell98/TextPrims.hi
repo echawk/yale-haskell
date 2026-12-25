@@ -38,7 +38,8 @@ primTextFilter       :: (Char -> Bool) -> TextRep -> TextRep
 primTextSpanLength, primTextSpanLengthEnd :: (Char -> Bool) -> TextRep -> Int
 primTextFindIndex    :: (Char -> Bool) -> TextRep -> Int
 primTextFoldlStrict  :: (a -> Char -> a) -> a -> TextRep -> a
-primTextToUpper, primTextToLower :: TextRep -> TextRep
+primTextToUpper, primTextToLower, primTextFoldCase :: TextRep -> TextRep
+primTextTitleChar    :: Char -> TextRep
 primTextReadFile     :: String -> IO TextRep
 primTextHGetContents :: HandleObj -> IO TextRep
 primTextHPutStr      :: HandleObj -> TextRep -> IO ()
@@ -46,6 +47,13 @@ primTextHPutStr      :: HandleObj -> TextRep -> IO ()
 primBytesReadFile    :: String -> IO TextRep
 primBytesHGetContents :: HandleObj -> IO TextRep
 primBytesHPutStr     :: HandleObj -> TextRep -> IO ()
+-- at most n bytes: all but at the end (0), some (1), without waiting (2)
+primBytesHGet        :: HandleObj -> Int -> Int -> IO TextRep
+primBytesHGetLine    :: HandleObj -> IO TextRep
+primTextHGetSome     :: HandleObj -> Int -> IO TextRep
+-- lazy hGetContents: the next piece of a semi-closed handle, "" at its end
+primHSemiClose       :: HandleObj -> IO ()
+primTextHPiece, primBytesHPiece :: HandleObj -> Int -> IO TextRep
 
 {-#
 primTextPack         :: LispName("prim.text-pack")
@@ -83,10 +91,18 @@ primTextFindIndex    :: LispName("prim.text-find-index")
 primTextFoldlStrict  :: LispName("prim.text-foldl-strict"), Strictness("S,N,S")
 primTextToUpper      :: LispName("prim.text-to-upper")
 primTextToLower      :: LispName("prim.text-to-lower")
+primTextFoldCase     :: LispName("prim.text-fold-case")
+primTextTitleChar    :: LispName("prim.text-title-char")
 primTextReadFile     :: LispName("prim.text-read-file")
 primTextHGetContents :: LispName("prim.text-h-get-contents")
 primTextHPutStr      :: LispName("prim.text-h-put-str")
 primBytesReadFile    :: LispName("prim.bytes-read-file")
 primBytesHGetContents :: LispName("prim.bytes-h-get-contents")
 primBytesHPutStr     :: LispName("prim.bytes-h-put-str")
+primBytesHGet        :: LispName("prim.bytes-h-get")
+primBytesHGetLine    :: LispName("prim.bytes-h-get-line")
+primTextHGetSome     :: LispName("prim.text-h-get-some")
+primHSemiClose       :: LispName("prim.h-semi-close")
+primTextHPiece       :: LispName("prim.text-h-piece")
+primBytesHPiece      :: LispName("prim.bytes-h-piece")
 #-}

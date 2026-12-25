@@ -63,7 +63,10 @@
 	       (lisp:*readtable* (lisp:copy-readtable lisp:nil)))
       (when (or (not (lisp:probe-file fasl))
 		(< (lisp:file-write-date fasl) (lisp:file-write-date src)))
-	(lisp:compile-file src :output-file (lisp:ensure-directories-exist fasl)))
+	;; (when it cannot be compiled an old one must not be loaded)
+	(unless (lisp:compile-file
+		 src :output-file (lisp:ensure-directories-exist fasl))
+	  (lisp:error "~A could not be compiled." source)))
       (lisp:load fasl))))
 
 ;;; The command line is plain CL over clingon, and the foreign function
@@ -122,6 +125,7 @@
     (when (lisp:probe-file errnos)
       (load-plain-cl-file errnos))))
 (load-plain-cl-file "src/base/base-runtime.lisp")
+(load-plain-cl-file "src/base/text-case.lisp")
 (load-plain-cl-file "src/base/text-runtime.lisp")
 (load-plain-cl-file "src/base/posix-runtime.lisp")
 ;;; Threads, parallel evaluation and GHC's primops, over CFFI's memory and

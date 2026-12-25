@@ -1,3 +1,4 @@
+{-# LANGUAGE TypeFamilies #-}
 -- Data.Text (text): a Text is a packed string, a Lisp string
 -- (TextPrims.hi, src/base/text-runtime.lisp).  The common operations
 -- are primitives; the rest go through String.  Not here: the
@@ -15,7 +16,8 @@ module Data.Text (
     groupBy, inits, tails, splitOn, split, chunksOf, lines, words,
     unlines, unwords, isPrefixOf, isSuffixOf, isInfixOf, stripPrefix,
     stripSuffix, commonPrefixes, filter, breakOnAll, find, elem,
-    partition, index, findIndex, count, zip, zipWith, copy, unpackCString
+    partition, index, findIndex, count, zip, zipWith, copy, unpackCString,
+    foldr', isAscii, spanEndM, measureOff, StrictText
   ) where
 
 import Prelude hiding (head, last, tail, init, null, length, map, reverse,
@@ -31,8 +33,9 @@ import PreludeModern (Semigroup((<>)), Monoid(mempty, mappend))
 import Data.String (IsString(fromString))
 import TextPrims
 import Data.Text.Rep (Text(..))
-import Control.DeepSeq (NFData(rnf))
+import ControlDeepSeqBase (NFData(rnf))
 import Unsafe.Coerce (unsafeCoerce)
+import qualified GHC.IsList
 
 instance Eq Text where
   Text a == Text b = primTextEq a b
@@ -144,14 +147,17 @@ replace (Text needle) (Text rep) (Text hay)
   | otherwise = Text (primTextReplace needle rep hay)
 
 toCaseFold, toLower, toUpper, toTitle :: Text -> Text
-toCaseFold = toLower
+toCaseFold (Text s) = Text (primTextFoldCase s)
 toLower (Text s) = Text (primTextToLower s)
 toUpper (Text s) = Text (primTextToUpper s)
-toTitle t = pack (go True (unpack t))
+-- a word's first letter, and what is before it, in title case; the rest
+-- of the word in lower case (a word ends at a space)
+toTitle t = concat (go False (unpack t))
   where go _ [] = []
-        go up (c : cs)
-          | C.isAlpha c = (if up then C.toUpper c else C.toLower c) : go False cs
-          | otherwise = c : go True cs
+        go inWord (c : cs)
+          | C.isSpace c = singleton c : go False cs
+          | inWord = toLower (singleton c) : go True cs
+          | otherwise = Text (primTextTitleChar c) : go (C.isAlpha c) cs
 
 justifyLeft, justifyRight, center :: Int -> Char -> Text -> Text
 justifyLeft k c t = append t (replicateChar (k - length t) c)
@@ -377,9 +383,39 @@ copy :: Text -> Text
 copy t = t
 
 -- (a Text is a packed string: evaluated, evaluated in full)
+
 instance NFData Text where
   rnf t = t `seq` ()
 
 foldl1', foldr1' :: (Char -> Char -> Char) -> Text -> Char
 foldl1' = foldl1
 foldr1' = foldr1
+
+type StrictText = Text
+
+foldr' :: (Char -> a -> a) -> a -> Text -> a
+foldr' f z t = P.foldl (\acc c -> acc `seq` f c acc) z (P.reverse (unpack t))
+
+isAscii :: Text -> Bool
+isAscii = all C.isAscii
+
+spanEndM :: Monad m => (Char -> m Bool) -> Text -> m (Text, Text)
+spanEndM p t = spanM p (reverse t) >>= \(a, b) -> return (reverse b, reverse a)
+
+-- | The bytes of UTF-8 the first N characters take, or, when there are
+-- fewer, minus their number.
+measureOff :: Int -> Text -> Int
+measureOff n t
+  | n <= 0 = 0
+  | len >= n = foldl' (\k c -> k + size c) 0 (take n t)
+  | otherwise = negate len
+  where len = length t
+        size c | c < '\x80' = 1
+               | c < '\x800' = 2
+               | c < '\x10000' = 3
+               | otherwise = 4
+
+instance GHC.IsList.IsList Text where
+  type Item Text = Char
+  fromList = pack
+  toList = unpack

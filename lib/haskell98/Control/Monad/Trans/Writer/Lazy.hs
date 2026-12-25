@@ -2,7 +2,8 @@
 module Control.Monad.Trans.Writer.Lazy (
     WriterT(WriterT, runWriterT), Writer, runWriter, execWriter, execWriterT,
     mapWriterT, mapWriter, writer, tell, listen, pass, censor,
-    liftCallCC, liftCatch
+    liftCallCC, liftCatch,
+    listens
   ) where
 
 import Control.Monad.Fix (MonadFix(mfix))
@@ -13,6 +14,8 @@ import Monad (MonadPlus(mzero, mplus))
 import Control.Monad.Trans.Class
 import Control.Monad.IO.Class
 import Data.Functor.Identity
+import Data.Functor.Classes
+import Control.Monad.Zip (MonadZip(mzipWith))
 
 newtype WriterT w m a = WriterT { runWriterT :: m (a, w) }
 
@@ -100,3 +103,34 @@ instance Traversable f => Traversable (WriterT w f) where
 
 instance (Monoid w, MonadFix m) => MonadFix (WriterT w m) where
   mfix m = WriterT (mfix (\ ~(a, _) -> runWriterT (m a)))
+
+listens :: Monad m => (w -> b) -> WriterT w m a -> WriterT w m (a, b)
+listens f m = WriterT (do
+  ~(a, w) <- runWriterT m
+  return ((a, f w), w))
+
+-- transformers' instances
+instance (Eq w, Eq1 m) => Eq1 (WriterT w m) where
+  liftEq eq x y = liftEq (\(a, w) (b, v) -> eq a b && w == v) (runWriterT x) (runWriterT y)
+
+instance (Ord w, Ord1 m) => Ord1 (WriterT w m) where
+  liftCompare cmp x y = liftCompare (\(a, w) (b, v) -> cmp a b <> compare w v) (runWriterT x) (runWriterT y)
+
+instance (Read w, Read1 m) => Read1 (WriterT w m) where
+  liftReadsPrec rp rl = readsData (readsUnaryWith (liftReadsPrec rp' rl') "WriterT" WriterT)
+    where rp' = liftReadsPrec2 rp rl readsPrec readList
+          rl' = liftReadList2 rp rl readsPrec readList
+
+instance (Show w, Show1 m) => Show1 (WriterT w m) where
+  liftShowsPrec sp sl d m = showsUnaryWith (liftShowsPrec sp' sl') "WriterT" d (runWriterT m)
+    where sp' = liftShowsPrec2 sp sl showsPrec showList
+          sl' = liftShowList2 sp sl showsPrec showList
+
+instance (Eq w, Eq1 m, Eq a) => Eq (WriterT w m a) where (==) = eq1
+instance (Ord w, Ord1 m, Ord a) => Ord (WriterT w m a) where compare = compare1
+instance (Read w, Read1 m, Read a) => Read (WriterT w m a) where readsPrec = readsPrec1
+instance (Show w, Show1 m, Show a) => Show (WriterT w m a) where showsPrec = showsPrec1
+
+instance (Monoid w, MonadZip m) => MonadZip (WriterT w m) where
+  mzipWith f (WriterT x) (WriterT y) =
+    WriterT (mzipWith (\ ~(a, w) ~(b, w') -> (f a b, w <> w')) x y)

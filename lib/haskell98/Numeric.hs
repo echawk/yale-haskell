@@ -11,9 +11,11 @@ module Numeric(fromRat,
                readDec, readOct, readHex,
                floatToDigits,
                showEFloat, showFFloat, showGFloat, showFloat,
-               readFloat, lexDigits, showBin, showHFloat) where
+               readFloat, lexDigits, showBin, showHFloat,
+               readBin, showFFloatAlt, showGFloatAlt, Floating(..)) where
 
 import PreludeNumeric
+import PreludeCore (Floating(..))
 
 -- base's additions to the Report's module.
 
@@ -39,3 +41,21 @@ showHFloat x
     hex [] = id
     hex ds = showHex (foldl (\ n b -> 2 * n + b) 0 (take 4 (ds ++ [0, 0, 0]))) .
              hex (drop 4 ds)
+
+readBin :: (Eq a, Num a) => ReadS a
+readBin s = case span (`elem` "01") s of
+  ("", _) -> []
+  (ds, rest) -> [(foldl (\ n c -> 2 * n + (if c == '1' then 1 else 0)) 0 ds, rest)]
+
+-- showFFloat and showGFloat, always with a decimal point
+showFFloatAlt, showGFloatAlt :: RealFloat a => Maybe Int -> a -> ShowS
+showFFloatAlt d x = showString (withPoint (showFFloat d x ""))
+showGFloatAlt d x
+  | x /= 0 && (ax < 0.1 || ax >= 10 ^ (7 :: Int)) = showEFloat d x
+  | otherwise = showFFloatAlt d x
+  where ax = abs x
+
+withPoint :: String -> String
+withPoint s
+  | '.' `elem` s || any (`elem` "NI") s = s
+  | otherwise = s ++ "."

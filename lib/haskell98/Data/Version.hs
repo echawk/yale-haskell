@@ -1,13 +1,14 @@
+{-# LANGUAGE TypeFamilies #-}
 -- Data.Version (base), for Yale Haskell's Haskell 98 dialect.  As in
 -- base, versions compare by their branch only (tags are deprecated).
 module Data.Version (
-    Version(Version, versionBranch, versionTags), showVersion, parseVersion,
-    parseVersionString, makeVersion
+    Version(Version, versionBranch, versionTags), showVersion, parseVersion, makeVersion
   ) where
 
 import Data.List (intercalate, sort)
 import Data.Char (isDigit, isAlphaNum)
 import Text.ParserCombinators.ReadP (ReadP, sepBy1, munch1, char, many)
+import qualified GHC.IsList
 
 data Version = Version { versionBranch :: [Int], versionTags :: [String] }
   deriving (Read, Show)
@@ -44,3 +45,9 @@ parseVersion = do
   branch <- sepBy1 (fmap read (munch1 isDigit)) (char '.')
   tags <- many (char '-' >> munch1 isAlphaNum)
   return (Version branch tags)
+
+-- (only the numbers, as base has it)
+instance GHC.IsList.IsList Version where
+  type Item Version = Int
+  fromList = makeVersion
+  toList = versionBranch

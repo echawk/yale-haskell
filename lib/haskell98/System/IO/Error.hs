@@ -14,39 +14,16 @@ module System.IO.Error (
     isAlreadyExistsErrorType, isDoesNotExistErrorType, isAlreadyInUseErrorType,
     isFullErrorType, isEOFErrorType, isIllegalOperationErrorType,
     isPermissionErrorType, isUserErrorType,
-    ioError, catch, catchIOError, tryIOError, modifyIOError,
+    isResourceVanishedError, isResourceVanishedErrorType, resourceVanishedErrorType,
+    ioError, catchIOError, tryIOError, modifyIOError,
     ioeGetLocation, ioeSetErrorType, ioeSetErrorString, ioeSetLocation,
-    ioeSetHandle, ioeSetFileName,
-    -- (Yale's: an IOErrorType by kind number, for GHC.IO.Exception)
-    mkIOErrorType
+    ioeSetHandle, ioeSetFileName
   ) where
 
 import IO
-import IOBase(Handle(..))
+import IOBase(Handle(..), IOErrorType(..))
 import IOPrims
 import PreludeIO (IOError(..), catch)
-
--- The kinds of IOError: the numbers are those of *io-error-kinds* in
--- src/runtime/io-errors.mumble.
-data IOErrorType = IOErrorType !Int
-
-instance Eq IOErrorType where
-  IOErrorType a == IOErrorType b = a == b
-
-instance Show IOErrorType where
-  showsPrec _ (IOErrorType k) = showString (kindNames !! k)
-    where kindNames = ["failed", "already exists", "does not exist",
-                       "resource busy", "resource exhausted", "end of file",
-                       "illegal operation", "permission denied", "user error",
-                       -- GHC.IO.Exception's kinds the runtime does not raise
-                       "resource vanished", "interrupted", "invalid argument",
-                       "inappropriate type", "hardware fault",
-                       "unsupported operation", "timeout",
-                       "unsatisfied constraints", "system error",
-                       "protocol error"]
-
-mkIOErrorType :: Int -> IOErrorType
-mkIOErrorType = IOErrorType
 
 alreadyExistsErrorType, doesNotExistErrorType, alreadyInUseErrorType,
   fullErrorType, eofErrorType, illegalOperationErrorType,
@@ -136,3 +113,12 @@ ioeSetFileName ioe f = annotateIOError ioe "" Nothing (Just f)
 
 modifyIOError :: (IOError -> IOError) -> IO a -> IO a
 modifyIOError f io = catchIOError io (\e -> ioError (f e))
+
+resourceVanishedErrorType :: IOErrorType
+resourceVanishedErrorType = IOErrorType 9
+
+isResourceVanishedErrorType :: IOErrorType -> Bool
+isResourceVanishedErrorType = (== resourceVanishedErrorType)
+
+isResourceVanishedError :: IOError -> Bool
+isResourceVanishedError = isResourceVanishedErrorType . ioeGetErrorType

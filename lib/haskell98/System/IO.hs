@@ -22,8 +22,8 @@ module System.IO (
     localeEncoding, hSetEncoding, hGetEncoding,
     Newline(LF, CRLF), NewlineMode(NewlineMode, inputNL, outputNL),
     nativeNewline, noNewlineTranslation, universalNewlineMode,
-    nativeNewlineMode, hSetNewlineMode, hGetContents', readFile',
-    hPutBuf, hGetBuf, hGetBufSome, hGetBufNonBlocking
+    nativeNewlineMode, hSetNewlineMode, hGetContents', readFile', getContents',
+    hPutBuf, hGetBuf, hGetBufSome, hGetBufNonBlocking, hPutBufNonBlocking
   ) where
 
 import IO
@@ -187,3 +187,10 @@ hGetBuf (Handle h) p n = primHGetBuf h p n
 hGetBufSome, hGetBufNonBlocking :: Handle -> Ptr a -> Int -> IO Int
 hGetBufSome = hGetBuf
 hGetBufNonBlocking = hGetBuf
+
+getContents' :: IO String
+getContents' = hGetContents' stdin
+
+-- (every byte is written: a handle here has no non-blocking mode)
+hPutBufNonBlocking :: Handle -> Ptr a -> Int -> IO Int
+hPutBufNonBlocking h p n = hPutBuf h p n >> return n

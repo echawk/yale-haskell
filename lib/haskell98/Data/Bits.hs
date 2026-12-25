@@ -1,4 +1,4 @@
-{-# LANGUAGE DefaultSignatures #-}
+{-# LANGUAGE DefaultSignatures, DerivingStrategies, GeneralizedNewtypeDeriving, StandaloneDeriving #-}
 -- Data.Bits: the Haskell 2010 library module (Report 2010, chapter 14),
 -- for Yale Haskell's Haskell 98 dialect.  Instances for Int (a fixnum:
 -- bitSize is 63 on 64-bit SBCL, and shifts wrap at that width) and
@@ -172,3 +172,17 @@ newtype And a = And { getAnd :: a } deriving (Eq, Ord, Bounded, Show, Read)
 newtype Ior a = Ior { getIor :: a } deriving (Eq, Ord, Bounded, Show, Read)
 newtype Xor a = Xor { getXor :: a } deriving (Eq, Ord, Bounded, Show, Read)
 newtype Iff a = Iff { getIff :: a } deriving (Eq, Ord, Bounded, Show, Read)
+
+-- the wrappers, as base has them
+deriving newtype instance Bits a => Bits (And a)
+deriving newtype instance FiniteBits a => FiniteBits (And a)
+deriving newtype instance Bits a => Bits (Ior a)
+deriving newtype instance FiniteBits a => FiniteBits (Ior a)
+deriving newtype instance Bits a => Bits (Xor a)
+deriving newtype instance FiniteBits a => FiniteBits (Xor a)
+deriving newtype instance Bits a => Bits (Iff a)
+deriving newtype instance FiniteBits a => FiniteBits (Iff a)
+deriving newtype instance Enum a => Enum (And a)
+deriving newtype instance Enum a => Enum (Ior a)
+deriving newtype instance Enum a => Enum (Xor a)
+deriving newtype instance Enum a => Enum (Iff a)

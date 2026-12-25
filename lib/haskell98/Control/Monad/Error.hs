@@ -2,9 +2,10 @@
 -- class and the ErrorT transformer, with MonadError.  Code from before
 -- ExceptT (LambdaPi, 2007) uses it.
 module Control.Monad.Error (
-    Error(noMsg, strMsg), ErrorT(ErrorT, runErrorT), mapErrorT,
+    Error(noMsg, strMsg), ErrorList(listMsg), ErrorT(ErrorT, runErrorT), mapErrorT,
     MonadError(throwError, catchError), liftEither,
-    MonadTrans(lift), MonadIO(liftIO), module Control.Monad
+    MonadTrans(lift), MonadIO(liftIO), module Control.Monad,
+    module Control.Monad.Fix
   ) where
 
 import PreludeModern
@@ -12,7 +13,10 @@ import Control.Monad.Error.Class
 import Control.Monad.Trans.Class
 import Control.Monad.IO.Class
 import Control.Monad
+import Control.Monad.Fix
 import Monad (MonadPlus(mzero, mplus))
+import Control.Monad.Cont.Class (MonadCont(callCC))
+import Control.Monad.RWS.Class
 
 class Error a where
   noMsg  :: a
@@ -21,9 +25,15 @@ class Error a where
   noMsg    = strMsg ""
   strMsg _ = noMsg
 
-instance Error [Char] where
-  noMsg = ""
-  strMsg = id
+-- strings, by their element type, as transformers has it
+class ErrorList a where
+  listMsg :: String -> [a]
+
+instance ErrorList Char where
+  listMsg = id
+
+instance ErrorList a => Error [a] where
+  strMsg = listMsg
 
 newtype ErrorT e m a = ErrorT { runErrorT :: m (Either e a) }
 
@@ -69,3 +79,23 @@ instance MonadTrans (ErrorT e) where
 
 instance MonadIO m => MonadIO (ErrorT e m) where
   liftIO io = lift (liftIO io)
+
+-- mtl 2.2's
+instance (Error e, MonadCont m) => MonadCont (ErrorT e m) where
+  callCC f = ErrorT (callCC (\c -> runErrorT (f (\a -> ErrorT (c (Right a))))))
+instance (Error e, MonadReader r m) => MonadReader r (ErrorT e m) where
+  ask = lift ask
+  local f m = ErrorT (local f (runErrorT m))
+  reader f = lift (reader f)
+instance (Error e, MonadState s m) => MonadState s (ErrorT e m) where
+  get = lift get
+  put s = lift (put s)
+  state f = lift (state f)
+instance (Error e, MonadWriter w m) => MonadWriter w (ErrorT e m) where
+  writer aw = lift (writer aw)
+  tell w = lift (tell w)
+  listen m = ErrorT (listen (runErrorT m) >>= \(a, w) -> return (fmap (\r -> (r, w)) a))
+  pass m = ErrorT (pass (runErrorT m >>= \a -> return (case a of
+    Left l -> (Left l, id)
+    Right (r, f) -> (Right r, f))))
+instance (Error e, MonadRWS r w s m) => MonadRWS r w s (ErrorT e m)

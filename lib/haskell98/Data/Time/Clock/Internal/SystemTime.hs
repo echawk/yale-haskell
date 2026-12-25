@@ -9,8 +9,8 @@ module Data.Time.Clock.Internal.SystemTime (
     getTAISystemTime,
 ) where
 
-import Control.DeepSeq
-import Data.Data
+import ControlDeepSeqBase
+import DataDataBase
 import Data.Int (Int64)
 import Data.Time.Clock.Internal.DiffTime
 import Data.Word

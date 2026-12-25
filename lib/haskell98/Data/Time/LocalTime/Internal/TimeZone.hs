@@ -13,8 +13,8 @@ module Data.Time.LocalTime.Internal.TimeZone (
     utc,
 ) where
 
-import Control.DeepSeq
-import Data.Data
+import ControlDeepSeqBase
+import DataDataBase
 import Data.Time.Calendar.Private
 import GHC.Generics
 

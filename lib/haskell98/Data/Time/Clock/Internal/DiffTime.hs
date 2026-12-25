@@ -5,8 +5,8 @@
 
 module Data.Time.Clock.Internal.DiffTime where
 
-import Control.DeepSeq
-import Data.Data
+import ControlDeepSeqBase
+import DataDataBase
 import Data.Fixed
 #if defined(__GLASGOW_HASKELL__) || defined(__YALE_HASKELL__)
 import GHC.Read

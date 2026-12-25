@@ -532,3 +532,17 @@
                  3))
      blocked))
   0)
+
+;;; Stable names (System.Mem.StableName): each object named has a number,
+;;; as long as it is alive.  X may be a thunk: an evaluated one's value is
+;;; named, an unevaluated one itself.
+(cl:defvar *stable-names* (host-make-weak-key-table))
+(cl:defvar *stable-names-lock* (bordeaux-threads:make-lock "stable names"))
+(cl:defvar *stable-name-count* 0)
+
+(cl:defun prim.stable-name (x)
+  (cl:let ((object (if (forced? x) (unbox x) x)))
+    (bordeaux-threads:with-lock-held (*stable-names-lock*)
+      (cl:or (cl:gethash object *stable-names*)
+	     (cl:setf (cl:gethash object *stable-names*)
+		      (cl:incf *stable-name-count*))))))

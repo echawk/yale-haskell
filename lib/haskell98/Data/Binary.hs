@@ -10,20 +10,18 @@
 module Data.Binary (
     Binary(put, get, putList), encode, decode, decodeOrFail, encodeFile,
     decodeFile, decodeFileOrFail,
-    Get, Put, putWord8, getWord8, Word8, Word16, Word32, Word64,
-    module Data.Binary.Get, module Data.Binary.Put
+    Get, Put, putWord8, getWord8, module Data.Word, GBinaryGet(..), GBinaryPut(..)
   ) where
 
 import Data.Binary.Get (Get, runGetOrFail, ByteOffset, getWord8, getWord16be,
                         getWord32be, getWord64be, getInt8, getInt16be,
-                        getInt32be, getInt64be, getByteString, getBytesString)
+                        getInt32be, getInt64be, getByteString, getLazyByteString, getBytesString)
 import Data.Binary.Put (Put, PutM, runPut, putWord8, putWord16be, putWord32be,
                         putWord64be, putInt8, putInt16be, putInt32be,
-                        putInt64be, putByteString, putCharUtf8)
+                        putInt64be, putByteString, putLazyByteString, putCharUtf8)
 import qualified Data.ByteString as S
 import qualified Data.ByteString.Lazy as L
 import Data.ByteString.Rep (unBS, bsFromString)
-import qualified Data.ByteString.Lazy.Internal as LI
 import qualified Data.ByteString.Short as SBS
 import Data.Int
 import Data.Word
@@ -242,8 +240,8 @@ instance Binary S.ByteString where
   get = get >>= getByteString
 
 instance Binary L.ByteString where
-  put (LI.LBS b) = put (length (unBS b)) >> putByteString b
-  get = do { n <- get; s <- getBytesString n; return (LI.LBS (bsFromString s)) }
+  put b = put (fromIntegral (L.length b) :: Int) >> putLazyByteString b
+  get = (get :: Get Int) >>= getLazyByteString . fromIntegral
 
 instance Binary SBS.ShortByteString where
   put = put . SBS.fromShort

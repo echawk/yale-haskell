@@ -5,9 +5,13 @@
 -- the elements' little-endian bytes read as the other type's, its bounds
 -- the array's (as GHC's), so a write after the cast is not seen through
 -- the other.
-module Data.Array.Unsafe (unsafeFreeze, unsafeThaw, castSTUArray, CastElem) where
+module Data.Array.Unsafe (
+    unsafeFreeze, unsafeThaw, castSTUArray, castIOUArray, CastElem,
+    unsafeForeignPtrToStorableArray
+  ) where
 
-import Data.Array.Base (unsafeFreeze, unsafeThaw, STUArray, MArray(..), getElems, writeArray)
+import Data.Array.Storable.Internals (unsafeForeignPtrToStorableArray)
+import Data.Array.Base (unsafeFreeze, unsafeThaw, STUArray, IOUArray, MArray(..), getElems, writeArray)
 import Control.Monad.ST (ST)
 import Data.Bits (shiftL, shiftR, (.|.))
 import Data.Int (Int8, Int16, Int32, Int64)
@@ -48,7 +52,14 @@ instance CastElem Double where
 
 castSTUArray :: (Ix i, CastElem a, CastElem b, MArray (STUArray s) a (ST s), MArray (STUArray s) b (ST s))
              => STUArray s i a -> ST s (STUArray s i b)
-castSTUArray arr = do
+castSTUArray = castArray
+
+castIOUArray :: (Ix i, CastElem a, CastElem b, MArray IOUArray a IO, MArray IOUArray b IO)
+             => IOUArray i a -> IO (IOUArray i b)
+castIOUArray = castArray
+
+castArray :: (Ix i, CastElem a, CastElem b, MArray u a m, MArray u b m) => u i a -> m (u i b)
+castArray arr = do
   b <- getBounds arr
   xs <- getElems arr
   new <- newArray_ b
@@ -58,5 +69,5 @@ castSTUArray arr = do
       chunks bs = let (h, t) = splitAt size bs in bytesElem h : chunks t
   mapM_ (\(i, e) -> writeArray new i e) (zip (range b) (chunks bytes))
   return new
-  where asTypeOf2 :: STUArray s i b -> b -> b
+  where asTypeOf2 :: u i b -> b -> b
         asTypeOf2 _ e = e

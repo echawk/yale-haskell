@@ -126,7 +126,7 @@ $(BUILD)/.compiler-stamp: $(COMPILER_SOURCES)
 
 # The compiler reports Haskell errors without failing, so the prelude
 # step also checks its log for them.
-HASKELL_ERRORS := \] (Phase error|Recoverable error|Fatal error|Internal-error) in
+HASKELL_ERRORS := (^|: )(internal )?error: \[
 
 # The prelude unit is :stable (its sources are never rechecked), so its
 # old binaries must be removed for it to be recompiled.

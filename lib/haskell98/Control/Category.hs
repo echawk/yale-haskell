@@ -1,8 +1,10 @@
+{-# LANGUAGE TypeOperators, GADTs #-}
 -- Control.Category (base)
 module Control.Category (Category(id, (.)), (<<<), (>>>)) where
 
 import Prelude hiding (id, (.))
 import qualified Prelude as P
+import Data.Type.Equality ((:~:)(Refl), (:~~:)(HRefl))
 
 infixr 9 .
 infixr 1 >>>, <<<
@@ -20,3 +22,10 @@ instance Category (->) where
 
 (>>>) :: Category cat => cat a b -> cat b c -> cat a c
 f >>> g = g . f
+
+instance Category (:~:) where
+  id = Refl
+  Refl . Refl = Refl
+instance Category (:~~:) where
+  id = HRefl
+  HRefl . HRefl = HRefl

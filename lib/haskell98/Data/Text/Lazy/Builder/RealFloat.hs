@@ -6,7 +6,7 @@ import Data.Text.Lazy.Builder (Builder, fromString)
 import Numeric (showEFloat, showFFloat)
 
 data FPFormat = Exponent | Fixed | Generic
-  deriving (Enum, Read, Show)
+  deriving (Enum, Read, Show, Bounded)
 
 realFloat :: RealFloat a => a -> Builder
 realFloat x = formatRealFloat Generic Nothing x

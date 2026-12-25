@@ -53,4 +53,12 @@ isAsciiLower c = c >= 'a' && c <= 'z'
 -- Title case: the upper case mapping (they differ only for a few
 -- digraphs such as U+01C6).
 toTitle :: Char -> Char
-toTitle = toUpper
+toTitle c
+  | c < '\x1C4' = toUpper c
+  | c <= '\x1C6' = '\x1C5'
+  | c <= '\x1C9' = '\x1C8'
+  | c <= '\x1CC' = '\x1CB'
+  | c >= '\x1F1' && c <= '\x1F3' = '\x1F2'
+  -- Georgian letters have capitals, but none in titles
+  | c >= '\x10D0' && c <= '\x10FF' = c
+  | otherwise = toUpper c

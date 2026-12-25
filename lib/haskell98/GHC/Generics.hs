@@ -1,4 +1,4 @@
-{-# LANGUAGE TypeOperators, TypeFamilies, KindSignatures, MagicHash, DataKinds, FlexibleInstances, StandaloneDeriving, DeriveGeneric #-}
+{-# LANGUAGE TypeOperators, TypeFamilies, KindSignatures, MagicHash, DataKinds, FlexibleInstances, StandaloneDeriving, DeriveGeneric, FlexibleContexts, UndecidableInstances, GeneralizedNewtypeDeriving, DerivingStrategies, ScopedTypeVariables #-}
 -- GHC.Generics (base): the classes, with their associated Rep types, and
 -- the representation types.  Deriving Generic and Generic1 gives Rep and
 -- from/to as GHC does (derived/generic.mumble), its metadata the promoted
@@ -28,7 +28,9 @@ import Prelude hiding (foldr)
 import PreludeModern
 import Monad (MonadPlus(mzero, mplus))
 import Data.Kind (Type)
-import GHC.Exts (Addr#, Char#, Double#, Float#, Int#, Word#)
+import GHC.PrimOps (Addr#)
+import Data.Word (Word)
+import Data.Functor.Contravariant (Contravariant(contramap))
 import Data.Proxy (Proxy(Proxy))
 import GHC.TypeLits (KnownSymbol, KnownNat, symbolVal, natVal)
 import qualified Data.Monoid as Mon
@@ -43,6 +45,16 @@ import Control.Applicative (ZipList)
 import qualified Complex as Cx
 import System (ExitCode)
 import Data.Version (Version)
+import Data.Void (Void)
+import GHC.Fingerprint.Type (Fingerprint(..))
+import Data.Char (GeneralCategory(..))
+import Control.Monad.Fix (MonadFix(mfix), fix)
+import Control.Monad.Zip (MonadZip(mzipWith))
+import Data.Functor.Classes (Eq1(..), Ord1(..))
+import Control.Arrow (Kleisli(..))
+import Data.Bifunctor (Bifunctor(bimap))
+import Data.Bifoldable (Bifoldable(bifoldMap))
+import Data.Bitraversable (Bitraversable(bitraverse))
 
 -- (the fixities of the type operators :+: and :.: are not used here)
 infixr 5 :+:
@@ -226,11 +238,11 @@ instance Monoid c => Applicative (K1 i c) where
 -- has its own instances (transformers-compat: GOrd (UAddr p), GOrd
 -- (UChar p), ...), and URec a closed family naming them.
 data UAddr p = UAddr { uAddr# :: Addr# }
-data UChar p = UChar { uChar# :: Char# }
-data UDouble p = UDouble { uDouble# :: Double# }
-data UFloat p = UFloat { uFloat# :: Float# }
-data UInt p = UInt { uInt# :: Int# }
-data UWord p = UWord { uWord# :: Word# }
+data UChar p = UChar { uChar# :: Char }
+data UDouble p = UDouble { uDouble# :: Double }
+data UFloat p = UFloat { uFloat# :: Float }
+data UInt p = UInt { uInt# :: Int }
+data UWord p = UWord { uWord# :: Word }
 
 type family URec a :: Type -> Type where
   URec Addr# = UAddr
@@ -418,6 +430,7 @@ deriving instance Generic1 Maybe
 deriving instance Generic (Either a b)
 deriving instance Generic1 (Either a)
 deriving instance Generic Bool
+deriving instance Generic Void
 deriving instance Generic Ordering
 deriving instance Generic ()
 deriving instance Generic (a, b)
@@ -507,3 +520,190 @@ deriving instance Generic SourceUnpackedness
 deriving instance Generic SourceStrictness
 deriving instance Generic DecidedStrictness
 deriving instance Generic Version
+
+-- base's, for the generic representation types
+instance Contravariant V1 where
+  contramap _ x = case x of {}
+instance Contravariant U1 where
+  contramap _ U1 = U1
+instance Contravariant (K1 i c) where
+  contramap _ (K1 c) = K1 c
+instance Contravariant f => Contravariant (Rec1 f) where
+  contramap f (Rec1 fp) = Rec1 (contramap f fp)
+instance Contravariant f => Contravariant (M1 i c f) where
+  contramap f (M1 fp) = M1 (contramap f fp)
+instance (Contravariant f, Contravariant g) => Contravariant (f :*: g) where
+  contramap f (xs :*: ys) = contramap f xs :*: contramap f ys
+instance (Contravariant f, Contravariant g) => Contravariant (f :+: g) where
+  contramap f (L1 xs) = L1 (contramap f xs)
+  contramap f (R1 ys) = R1 (contramap f ys)
+instance (Functor f, Contravariant g) => Contravariant (f :.: g) where
+  contramap f (Comp1 fg) = Comp1 (fmap (contramap f) fg)
+
+-- the rest of base's instances for the representation types
+deriving instance Eq (f p) => Eq (Rec1 f p)
+deriving instance Eq (f p) => Eq (M1 i c f p)
+deriving instance (Eq (f p), Eq (g p)) => Eq ((f :+: g) p)
+deriving instance (Eq (f p), Eq (g p)) => Eq ((f :*: g) p)
+deriving instance Eq (f (g p)) => Eq ((f :.: g) p)
+deriving instance Eq (V1 p)
+deriving instance Eq (UChar p)
+deriving instance Eq (UDouble p)
+deriving instance Eq (UFloat p)
+deriving instance Eq (UInt p)
+deriving instance Eq (UWord p)
+deriving instance Ord (f p) => Ord (Rec1 f p)
+deriving instance Ord (f p) => Ord (M1 i c f p)
+deriving instance (Ord (f p), Ord (g p)) => Ord ((f :+: g) p)
+deriving instance (Ord (f p), Ord (g p)) => Ord ((f :*: g) p)
+deriving instance Ord (f (g p)) => Ord ((f :.: g) p)
+deriving instance Ord (V1 p)
+deriving instance Ord (UChar p)
+deriving instance Ord (UDouble p)
+deriving instance Ord (UFloat p)
+deriving instance Ord (UInt p)
+deriving instance Ord (UWord p)
+deriving instance Show (f p) => Show (Rec1 f p)
+deriving instance Show (f p) => Show (M1 i c f p)
+deriving instance (Show (f p), Show (g p)) => Show ((f :+: g) p)
+deriving instance (Show (f p), Show (g p)) => Show ((f :*: g) p)
+deriving instance Show (f (g p)) => Show ((f :.: g) p)
+deriving instance Show (V1 p)
+deriving instance Show (UChar p)
+deriving instance Show (UDouble p)
+deriving instance Show (UFloat p)
+deriving instance Show (UInt p)
+deriving instance Show (UWord p)
+deriving instance Read (f p) => Read (Rec1 f p)
+deriving instance Read (f p) => Read (M1 i c f p)
+deriving instance (Read (f p), Read (g p)) => Read ((f :+: g) p)
+deriving instance (Read (f p), Read (g p)) => Read ((f :*: g) p)
+deriving instance Read (f (g p)) => Read ((f :.: g) p)
+instance Read (V1 p) where readsPrec _ _ = []
+deriving instance Read (U1 p)
+deriving instance Read p => Read (Par1 p)
+deriving instance Read c => Read (K1 i c p)
+deriving newtype instance Semigroup p => Semigroup (Par1 p)
+deriving newtype instance Semigroup p => Semigroup (K1 i p x)
+deriving newtype instance Semigroup (f p) => Semigroup (Rec1 f p)
+deriving newtype instance Semigroup (f p) => Semigroup (M1 i c f p)
+deriving newtype instance Semigroup (f (g p)) => Semigroup ((f :.: g) p)
+deriving newtype instance Monoid p => Monoid (Par1 p)
+deriving newtype instance Monoid p => Monoid (K1 i p x)
+deriving newtype instance Monoid (f p) => Monoid (Rec1 f p)
+deriving newtype instance Monoid (f p) => Monoid (M1 i c f p)
+deriving newtype instance Monoid (f (g p)) => Monoid ((f :.: g) p)
+instance Semigroup (U1 p) where
+  _ <> _ = U1
+instance Monoid (U1 p) where
+  mempty = U1
+instance Semigroup (V1 p) where
+  v <> _ = v
+instance (Semigroup (f p), Semigroup (g p)) => Semigroup ((f :*: g) p) where
+  (x1 :*: y1) <> (x2 :*: y2) = (x1 <> x2) :*: (y1 <> y2)
+instance (Monoid (f p), Monoid (g p)) => Monoid ((f :*: g) p) where
+  mempty = mempty :*: mempty
+
+instance Functor UAddr where
+  fmap _ (UAddr a) = UAddr a
+instance Foldable UAddr where
+  foldMap _ _ = mempty
+instance Traversable UAddr where
+  traverse _ (UAddr a) = pure (UAddr a)
+deriving instance Generic1 UAddr
+instance Functor UChar where
+  fmap _ (UChar a) = UChar a
+instance Foldable UChar where
+  foldMap _ _ = mempty
+instance Traversable UChar where
+  traverse _ (UChar a) = pure (UChar a)
+deriving instance Generic1 UChar
+instance Functor UDouble where
+  fmap _ (UDouble a) = UDouble a
+instance Foldable UDouble where
+  foldMap _ _ = mempty
+instance Traversable UDouble where
+  traverse _ (UDouble a) = pure (UDouble a)
+deriving instance Generic1 UDouble
+instance Functor UFloat where
+  fmap _ (UFloat a) = UFloat a
+instance Foldable UFloat where
+  foldMap _ _ = mempty
+instance Traversable UFloat where
+  traverse _ (UFloat a) = pure (UFloat a)
+deriving instance Generic1 UFloat
+instance Functor UInt where
+  fmap _ (UInt a) = UInt a
+instance Foldable UInt where
+  foldMap _ _ = mempty
+instance Traversable UInt where
+  traverse _ (UInt a) = pure (UInt a)
+deriving instance Generic1 UInt
+instance Functor UWord where
+  fmap _ (UWord a) = UWord a
+instance Foldable UWord where
+  foldMap _ _ = mempty
+instance Traversable UWord where
+  traverse _ (UWord a) = pure (UWord a)
+deriving instance Generic1 UWord
+deriving instance Generic1 V1
+deriving instance Generic1 U1
+deriving instance Generic1 Par1
+deriving instance Generic1 (Rec1 f)
+deriving instance Generic1 (K1 i c)
+deriving instance Generic1 (M1 i c f)
+deriving instance Generic1 (f :+: g)
+deriving instance Generic1 (f :*: g)
+deriving instance Functor f => Generic1 (f :.: g)
+deriving instance Generic SrcLoc
+deriving instance Generic Fingerprint
+deriving instance Generic GeneralCategory
+
+deriving instance Generic (Kleisli m a b)
+deriving instance Ix Associativity
+deriving instance Ix SourceUnpackedness
+deriving instance Ix SourceStrictness
+deriving instance Ix DecidedStrictness
+
+instance MonadFix Par1 where
+  mfix f = Par1 (fix (unPar1 . f))
+instance MonadFix f => MonadFix (Rec1 f) where
+  mfix f = Rec1 (mfix (unRec1 . f))
+instance MonadFix f => MonadFix (M1 i c f) where
+  mfix f = M1 (mfix (unM1 . f))
+instance (MonadFix f, MonadFix g) => MonadFix (f :*: g) where
+  mfix f = mfix (fstP . f) :*: mfix (sndP . f)
+    where fstP (a :*: _) = a
+          sndP (_ :*: b) = b
+instance MonadZip U1 where
+  mzipWith _ _ _ = U1
+instance MonadZip Par1 where
+  mzipWith f (Par1 a) (Par1 b) = Par1 (f a b)
+instance MonadZip f => MonadZip (Rec1 f) where
+  mzipWith f (Rec1 a) (Rec1 b) = Rec1 (mzipWith f a b)
+instance MonadZip f => MonadZip (M1 i c f) where
+  mzipWith f (M1 a) (M1 b) = M1 (mzipWith f a b)
+instance (MonadZip f, MonadZip g) => MonadZip (f :*: g) where
+  mzipWith f (x1 :*: y1) (x2 :*: y2) = mzipWith f x1 x2 :*: mzipWith f y1 y2
+
+instance Bifunctor (K1 i) where bimap f _ (K1 c) = K1 (f c)
+instance Bifoldable (K1 i) where bifoldMap f _ (K1 c) = f c
+instance Bitraversable (K1 i) where bitraverse f _ (K1 c) = K1 <$> f c
+
+-- deriving via Generically (base 4.17)
+instance (Generic a, Semigroup (Rep a ())) => Semigroup (Generically a) where
+  Generically a <> Generically b = Generically (to (from a <> from b :: Rep a ()))
+instance (Generic a, Monoid (Rep a ())) => Monoid (Generically a) where
+  mempty = Generically (to (mempty :: Rep a ()))
+instance (Generic1 f, Functor (Rep1 f)) => Functor (Generically1 f) where
+  fmap f (Generically1 as) = Generically1 (to1 (fmap f (from1 as)))
+instance (Generic1 f, Applicative (Rep1 f)) => Applicative (Generically1 f) where
+  pure a = Generically1 (to1 (pure a))
+  Generically1 as1 <*> Generically1 as2 = Generically1 (to1 (from1 as1 <*> from1 as2))
+instance (Generic1 f, Alternative (Rep1 f)) => Alternative (Generically1 f) where
+  empty = Generically1 (to1 empty)
+  Generically1 as1 <|> Generically1 as2 = Generically1 (to1 (from1 as1 <|> from1 as2))
+instance (Generic1 f, Eq1 (Rep1 f)) => Eq1 (Generically1 f) where
+  liftEq eq (Generically1 a) (Generically1 b) = liftEq eq (from1 a) (from1 b)
+instance (Generic1 f, Ord1 (Rep1 f)) => Ord1 (Generically1 f) where
+  liftCompare cmp (Generically1 a) (Generically1 b) = liftCompare cmp (from1 a) (from1 b)

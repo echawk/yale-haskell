@@ -1,9 +1,11 @@
+{-# LANGUAGE DerivingStrategies, GeneralizedNewtypeDeriving, StandaloneDeriving #-}
 -- Data.Functor.Compose (base): the composition of two functors.
 module Data.Functor.Compose (Compose(Compose, getCompose)) where
 
 import Prelude hiding (foldr)
 import PreludeModern
 import Data.Functor.Classes
+import Data.Type.Equality (TestEquality(testEquality), (:~:)(Refl))
 
 infixr 9 `Compose`
 
@@ -46,3 +48,19 @@ instance (Applicative f, Applicative g) => Applicative (Compose f g) where
 instance (Alternative f, Applicative g) => Alternative (Compose f g) where
   empty = Compose empty
   Compose x <|> Compose y = Compose (x <|> y)
+
+deriving newtype instance Semigroup (f (g a)) => Semigroup (Compose f g a)
+deriving newtype instance Monoid (f (g a)) => Monoid (Compose f g a)
+
+instance (Read1 f, Read1 g) => Read1 (Compose f g) where
+  liftReadsPrec rp rl = readsData (readsUnaryWith (liftReadsPrec rp' rl') "Compose" Compose)
+    where rp' = liftReadsPrec rp rl
+          rl' = liftReadList rp rl
+
+instance (Read1 f, Read1 g, Read a) => Read (Compose f g a) where
+  readsPrec = readsPrec1
+
+instance TestEquality f => TestEquality (Compose f g) where
+  testEquality (Compose x) (Compose y) = case testEquality x y of
+    Just Refl -> Just Refl
+    Nothing -> Nothing

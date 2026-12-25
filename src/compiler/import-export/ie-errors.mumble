@@ -152,7 +152,7 @@
 
 (define (signal-entity-not-found name module-name)
   (let ((like (exported-names-like name module-name)))
-    (haskell-error 'entity-not-found 'fatal
+    (haskell-error 'entity-not-found 'phase
       (cons (list "The module ~A does not export `~A'." module-name (written-name name))
 	    (if (null? like)
 		'()
@@ -191,10 +191,10 @@
     entity what name))
 
 (define (signal-missing-constituent entity name what)
-  (fatal-error 'missing-constituent
-    "The entity specification ~a does not include the ~a name ~a,~%~
-     which is part of its definition."
-    entity what name))
+  (remember-context entity
+    (haskell-error 'missing-constituent 'phase
+      (list (list "~A has no ~A ~A."
+		  (written-name (entity-name entity)) what (written-name name))))))
 
 (define (signal-duplicate-names-in-entity entity)
   (fatal-error 'duplicate-names-in-entity

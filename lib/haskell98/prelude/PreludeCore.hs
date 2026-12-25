@@ -9,7 +9,8 @@ module PreludeCore (
     Fractional((/), recip, fromRational),
     Floating(pi, exp, log, sqrt, (**), logBase,
 	     sin, cos, tan, asin, acos, atan,
-	     sinh, cosh, tanh, asinh, acosh, atanh),
+	     sinh, cosh, tanh, asinh, acosh, atanh,
+	     log1p, expm1, log1pexp, log1mexp),
     Real(toRational),
     RealFrac(properFraction, truncate, round, ceiling, floor),
     RealFloat(floatRadix, floatDigits, floatRange,
@@ -162,7 +163,13 @@ class  (Fractional a) => Floating a  where
     asin, acos, atan	:: a -> a
     sinh, cosh, tanh	:: a -> a
     asinh, acosh, atanh :: a -> a
+    -- (base's; not the Report's, nor the Prelude's to give)
+    log1p, expm1, log1pexp, log1mexp :: a -> a
 
+    log1p x		=  log (1 + x)
+    expm1 x		=  exp x - 1
+    log1pexp x		=  log1p (exp x)
+    log1mexp x		=  log1p (negate (exp x))
     x ** y		=  exp (log x * y)
     logBase x y		=  log y / log x
     sqrt x		=  x ** 0.5
@@ -887,6 +894,8 @@ instance  Floating Float  where
     asinh		=  primAsinhFloat
     acosh		=  primAcoshFloat
     atanh		=  primAtanhFloat
+    log1p		=  log1pReal
+    expm1		=  expm1Real
 
 instance  Floating Double  where
     pi			=  primPiDouble
@@ -906,6 +915,23 @@ instance  Floating Double  where
     asinh		=  primAsinhDouble
     acosh		=  primAcoshDouble
     atanh		=  primAtanhDouble
+    log1p		=  log1pReal
+    expm1		=  expm1Real
+
+-- log (1 + x) and exp x - 1, accurate near 0
+log1pReal, expm1Real :: RealFloat a => a -> a
+log1pReal x
+  | x == 0 = x
+  | isNaN x = x
+  | u == 1 = x
+  | isInfinite u = log u
+  | True = log u * x / (u - 1)
+  where u = 1 + x
+expm1Real x
+  | x == 0 = x
+  | isNaN x = x
+  | abs x < 0.5 = let h = x / 2 in 2 * sinh h * exp h
+  | True = exp x - 1
 
 
 instance  RealFrac Float  where

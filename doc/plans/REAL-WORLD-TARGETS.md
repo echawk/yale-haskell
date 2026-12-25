@@ -242,3 +242,30 @@ a GHC-built Agda's).
      created is not yet given one (doc/FFI.md).
 2. KiCS2, the Kiel Curry System (Curry compiled to Haskell): sketch what
    it needs first, then build it.
+
+## Programs that need no other packages (YHS-3.16, 2026-12-25)
+
+Each was built with GHC 9.4.7 and run by both on its own examples or test
+files; the standard output, the files written and the exit code are
+compared.  The sources stay outside this repository; the revision is what
+was at the head of the default branch on 2026-12-24.
+
+| Program | What it does | Runs compared | Result |
+|---|---|---|---|
+| alex (haskell/alex) | lexer generator; first bootstrapped from its old Scan.hs | its `tests/*.x`, with `-g` and `-i` | same |
+| BNFC (BNFC/bnfc) | parsers and printers from a grammar | its example grammars, every back end | same |
+| Cabal-syntax 3.10.3 (haskell/cabal) | the reader and printer of `.cabal` files | its 67 regression files | same |
+| djinn (augustss/djinn) | programs from types | its examples | same |
+| happy (haskell/happy) | parser generator | its grammars | same |
+| haskell-src-exts, pointfree | Haskell's parser and printer; point-free forms | its `tests/examples`; 12 expressions | same |
+| hsc2hs (haskell/hsc2hs) | `.hsc` files | direct, cross, no-compile and via-asm modes | same |
+| language-c (visq/language-c) | C's parser and type checker | its C files, four of its example programs | same |
+| lhs2TeX (kosmikus/lhs2tex) | literate Haskell to TeX | its examples in each style | same |
+| MicroHs (augustss/MicroHs) | a Haskell compiler | itself, and its 340 test programs | same combinators; itself in 1.6 times GHC's time |
+
+A message on standard error may differ: this compiler's uncaught error shows
+the line of the source.
+
+Others stop on packages that they list and that are not here: ShellCheck
+(aeson, fgl, regex-tdfa, Diff), uuagc (uulib), Earley (ListLike), Tidal
+(colour), hasktags, fast-tags, hlint, hledger, pandoc.

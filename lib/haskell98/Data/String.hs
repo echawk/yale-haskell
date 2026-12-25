@@ -1,4 +1,4 @@
-{-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE TypeFamilies, DerivingStrategies, GeneralizedNewtypeDeriving, StandaloneDeriving #-}
 -- Data.String (base).  OverloadedStrings makes a string literal
 -- Data.String.fromString "..." (parser/exp-parser.mumble).
 module Data.String (
@@ -6,6 +6,8 @@ module Data.String (
   ) where
 
 import Unsafe.Coerce (unsafeCoerce)
+import Data.Functor.Identity (Identity(Identity))
+import Data.Functor.Const (Const(Const))
 
 class IsString a where
   fromString :: String -> a
@@ -14,3 +16,6 @@ class IsString a where
 -- element type, and a literal at an undecided list type is a String.
 instance (a ~ Char) => IsString [a] where
   fromString s = unsafeCoerce s
+
+deriving newtype instance IsString a => IsString (Identity a)
+deriving newtype instance IsString a => IsString (Const a b)

@@ -120,6 +120,7 @@
 			     (handle-name-for-error handle) handle)))
 
 (predefine (handle-name-for-error h))
+(predefine (native-pathname name))
 ;; the masking state (src/base/concurrent-runtime.lisp)
 (predefine (prim.get-mask))
 (predefine (prim.set-mask m))
@@ -149,8 +150,7 @@
 	 (declare (ignore ,c))
 	 (raise-io-error 'other ,location "Broken pipe" ,filename))
        (lisp:file-error (,c)
-	 (raise-io-error (guess-file-error-kind ,filename) ,location
-			 (lisp:princ-to-string ,c) ,filename))
+	 (raise-file-error ,c ,location ,filename))
        (lisp:error (,c)
 	 (raise-io-error 'other ,location (lisp:princ-to-string ,c)
 			 ,filename)))))
@@ -176,10 +176,24 @@
 			     ':count 60 ':stream lisp:*error-output*)))))
      ,@body))
 
-(define (guess-file-error-kind filename)
-  (if (and filename (lisp:ignore-errors (lisp:probe-file filename)))
-      'permission
-      'does-not-exist))
+(define (raise-file-error c location filename)
+  (declare (ignorable c))
+  (cond ((not filename)
+	 (raise-io-error 'does-not-exist location (lisp:princ-to-string c) filename))
+	((directory-name? filename)
+	 (raise-io-error 'inappropriate-type location "is a directory" filename))
+	((lisp:ignore-errors (lisp:probe-file (native-pathname filename)))
+	 (raise-io-error 'permission location "Permission denied" filename))
+	(else
+	 (raise-io-error 'does-not-exist location "No such file or directory" filename))))
+
+;;; Whether NAME is an existing directory's.
+(define (directory-name? name)
+  (lisp:ignore-errors
+   (let ((p  (lisp:probe-file (native-pathname name))))
+     (and p
+	  (null? (lisp:pathname-name p))
+	  (null? (lisp:pathname-type p))))))
 
 #+sbcl
 (define (errno-kind errno)
@@ -259,11 +273,10 @@
   (io-error-kind-number (haskell-io-error-kind err)))
 
 (define (prim.io-error-string err)
-  (let ((desc  (haskell-io-error-description err)))
-    (if (or (eq? (haskell-io-error-kind err) 'user)
-	    (and desc (not (string=? desc ""))))
-	desc
-	(io-error-kind-text (haskell-io-error-kind err)))))
+  ;; the kind's text but for a user error, as base's
+  (if (eq? (haskell-io-error-kind err) 'user)
+      (haskell-io-error-description err)
+      (io-error-kind-text (haskell-io-error-kind err))))
 
 (define (prim.io-error-message err)
   (io-error-message err))

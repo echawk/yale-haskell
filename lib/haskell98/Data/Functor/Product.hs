@@ -4,6 +4,9 @@ module Data.Functor.Product (Product(Pair)) where
 import Prelude hiding (foldr)
 import PreludeModern
 import Data.Functor.Classes
+import Control.Monad.Fix (MonadFix(mfix))
+import Control.Monad.Zip (MonadZip(mzipWith))
+import Monad (MonadPlus(mzero, mplus))
 
 data Product f g a = Pair (f a) (g a)
 
@@ -48,3 +51,28 @@ instance (Monad f, Monad g) => Monad (Product f g) where
   Pair m n >>= f = Pair (m >>= fstP . f) (n >>= sndP . f)
     where fstP (Pair a _) = a
           sndP (Pair _ b) = b
+
+instance (Read1 f, Read1 g) => Read1 (Product f g) where
+  liftReadsPrec rp rl =
+    readsData (readsBinaryWith (liftReadsPrec rp rl) (liftReadsPrec rp rl) "Pair" Pair)
+
+instance (Read1 f, Read1 g, Read a) => Read (Product f g a) where
+  readsPrec = readsPrec1
+
+instance (MonadPlus f, MonadPlus g) => MonadPlus (Product f g) where
+  mzero = Pair mzero mzero
+  Pair x1 y1 `mplus` Pair x2 y2 = Pair (x1 `mplus` x2) (y1 `mplus` y2)
+
+instance (MonadFix f, MonadFix g) => MonadFix (Product f g) where
+  mfix f = Pair (mfix (fstP . f)) (mfix (sndP . f))
+    where fstP (Pair a _) = a
+          sndP (Pair _ b) = b
+
+instance (MonadZip f, MonadZip g) => MonadZip (Product f g) where
+  mzipWith f (Pair x1 y1) (Pair x2 y2) = Pair (mzipWith f x1 x2) (mzipWith f y1 y2)
+
+instance (Semigroup (f a), Semigroup (g a)) => Semigroup (Product f g a) where
+  Pair x1 y1 <> Pair x2 y2 = Pair (x1 <> x2) (y1 <> y2)
+
+instance (Monoid (f a), Monoid (g a)) => Monoid (Product f g a) where
+  mempty = Pair mempty mempty

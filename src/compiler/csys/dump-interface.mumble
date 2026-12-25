@@ -935,6 +935,10 @@
   (setf (instance-head-args inst) head-args)
   inst)
 
+(define (set-instance-catch-all inst)
+  (setf (instance-catch-all? inst) '#t)
+  inst)
+
 (define (set-instance-head-equalities inst)
   (setf (instance-head-equalities? inst) '#t)
   inst)
@@ -1444,6 +1448,9 @@
     (when (not (null? (instance-head-args o)))
       (setf code `(set-instance-head-args ,code
 					  ,(dump-object (instance-head-args o)))))
+    ;; an instance at a type variable (C a, C (f a))
+    (when (instance-catch-all? o)
+      (setf code `(set-instance-catch-all ,code)))
     ;; a newtype-derived instance's dictionary is its underlying type's
     ;; (dict-ref-code casts it: Agda's HasFresh ProblemId, its Enum
     ;; superclass's a Nat's dictionary)

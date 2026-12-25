@@ -12,6 +12,8 @@ import PreludeModern
 import Monad (MonadPlus(mzero, mplus))
 import Control.Monad.Trans.Class
 import Control.Monad.IO.Class
+import Data.Functor.Classes
+import Control.Monad.Zip (MonadZip(mzipWith))
 
 newtype IdentityT f a = IdentityT { runIdentityT :: f a }
 
@@ -66,3 +68,28 @@ instance Contravariant f => Contravariant (IdentityT f) where
 
 instance MonadFix m => MonadFix (IdentityT m) where
   mfix f = IdentityT (mfix (runIdentityT . f))
+
+-- transformers' instances
+instance (Eq1 m) => Eq1 (IdentityT m) where
+  liftEq eq x y = liftEq eq (runIdentityT x) (runIdentityT y)
+
+instance (Ord1 m) => Ord1 (IdentityT m) where
+  liftCompare cmp x y = liftCompare cmp (runIdentityT x) (runIdentityT y)
+
+instance (Read1 m) => Read1 (IdentityT m) where
+  liftReadsPrec rp rl = readsData (readsUnaryWith (liftReadsPrec rp' rl') "IdentityT" IdentityT)
+    where rp' = rp
+          rl' = rl
+
+instance (Show1 m) => Show1 (IdentityT m) where
+  liftShowsPrec sp sl d m = showsUnaryWith (liftShowsPrec sp' sl') "IdentityT" d (runIdentityT m)
+    where sp' = sp
+          sl' = sl
+
+instance (Eq1 m, Eq a) => Eq (IdentityT m a) where (==) = eq1
+instance (Ord1 m, Ord a) => Ord (IdentityT m a) where compare = compare1
+instance (Read1 m, Read a) => Read (IdentityT m a) where readsPrec = readsPrec1
+instance (Show1 m, Show a) => Show (IdentityT m a) where showsPrec = showsPrec1
+
+instance MonadZip m => MonadZip (IdentityT m) where
+  mzipWith f (IdentityT a) (IdentityT b) = IdentityT (mzipWith f a b)

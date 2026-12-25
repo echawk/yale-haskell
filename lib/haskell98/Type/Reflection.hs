@@ -14,6 +14,7 @@ import qualified Data.Typeable as T
 import Data.Type.Equality ((:~:)(Refl), (:~~:)(HRefl))
 import Data.Void (Void)
 import Unsafe.Coerce (unsafeCoerce)
+import Data.Type.Equality (TestEquality(testEquality))
 
 newtype TypeRep a = MkTypeRep T.TypeRep
 
@@ -126,3 +127,11 @@ typeableInstance r = withTypeable r TypeableInstance
 pattern TypeRep :: forall a. () => Typeable a => TypeRep a
 pattern TypeRep <- (typeableInstance -> TypeableInstance)
   where TypeRep = typeRep
+
+instance Ord SomeTypeRep where
+  compare (SomeTypeRep (MkTypeRep a)) (SomeTypeRep (MkTypeRep b)) = compare a b
+
+instance TestEquality TypeRep where
+  testEquality a b = case eqTypeRep a b of
+    Just HRefl -> Just Refl
+    Nothing -> Nothing

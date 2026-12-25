@@ -1,0 +1,10 @@
+Nothing
+Nothing
+Just ()
+True
+(ExitFailure 3,"in\n","oops\n")
+(ExitSuccess,200000,200000)
+no such program
+failed
+"na\239ve \955\n"
+(ExitFailure (-9),"\955\n")

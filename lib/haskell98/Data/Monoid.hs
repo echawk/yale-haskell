@@ -1,3 +1,4 @@
+{-# LANGUAGE DerivingStrategies, GeneralizedNewtypeDeriving, StandaloneDeriving #-}
 -- Data.Monoid (base): the classes are PreludeModern's.
 module Data.Monoid (
     Monoid(mempty, mappend, mconcat), (<>),
@@ -8,6 +9,7 @@ module Data.Monoid (
   ) where
 
 import PreludeModern
+import Monad (MonadPlus(mzero, mplus))
 
 newtype Dual a = Dual { getDual :: a } deriving (Eq, Ord, Show)
 
@@ -198,3 +200,62 @@ instance Num a => Num (Product a) where
   abs (Product x) = Product (abs x)
   signum (Product x) = Product (signum x)
   fromInteger n = Product (fromInteger n)
+
+-- base's other instances
+deriving instance Read a => Read (Dual a)
+deriving instance Read All
+deriving instance Read Any
+deriving instance Read a => Read (Sum a)
+deriving instance Read a => Read (Product a)
+deriving instance Read a => Read (First a)
+deriving instance Read a => Read (Last a)
+deriving instance Read (f a) => Read (Alt f a)
+deriving instance Read (f a) => Read (Ap f a)
+
+deriving newtype instance Bounded a => Bounded (Dual a)
+deriving newtype instance Bounded All
+deriving newtype instance Bounded Any
+deriving newtype instance Bounded a => Bounded (Sum a)
+deriving newtype instance Bounded a => Bounded (Product a)
+
+deriving newtype instance Num (f a) => Num (Alt f a)
+deriving newtype instance Enum (f a) => Enum (Alt f a)
+deriving newtype instance Enum (f a) => Enum (Ap f a)
+
+instance Applicative f => Applicative (Alt f) where
+  pure = Alt . pure
+  Alt f <*> Alt x = Alt (f <*> x)
+instance Alternative f => Alternative (Alt f) where
+  empty = Alt empty
+  Alt x <|> Alt y = Alt (x <|> y)
+instance Monad f => Monad (Alt f) where
+  Alt x >>= k = Alt (x >>= getAlt . k)
+instance MonadPlus f => MonadPlus (Alt f) where
+  mzero = Alt mzero
+  mplus (Alt x) (Alt y) = Alt (mplus x y)
+
+instance Applicative f => Applicative (Ap f) where
+  pure = Ap . pure
+  Ap f <*> Ap x = Ap (f <*> x)
+instance Alternative f => Alternative (Ap f) where
+  empty = Ap empty
+  Ap x <|> Ap y = Ap (x <|> y)
+instance Monad f => Monad (Ap f) where
+  Ap x >>= k = Ap (x >>= getAp . k)
+instance MonadFail f => MonadFail (Ap f) where
+  fail = Ap . fail
+instance MonadPlus f => MonadPlus (Ap f) where
+  mzero = Ap mzero
+  mplus (Ap x) (Ap y) = Ap (mplus x y)
+
+instance (Applicative f, Bounded a) => Bounded (Ap f a) where
+  minBound = pure minBound
+  maxBound = pure maxBound
+instance (Applicative f, Num a) => Num (Ap f a) where
+  Ap x + Ap y = Ap (liftA2 (+) x y)
+  Ap x - Ap y = Ap (liftA2 (-) x y)
+  Ap x * Ap y = Ap (liftA2 (*) x y)
+  negate (Ap x) = Ap (fmap negate x)
+  fromInteger n = Ap (pure (fromInteger n))
+  abs (Ap x) = Ap (fmap abs x)
+  signum (Ap x) = Ap (fmap signum x)

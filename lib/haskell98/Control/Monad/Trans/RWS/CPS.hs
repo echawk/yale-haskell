@@ -4,7 +4,8 @@ module Control.Monad.Trans.RWS.CPS (
     RWS, rws, runRWS, evalRWS, execRWS,
     RWST, rwsT, runRWST, evalRWST, execRWST, mapRWST, withRWST,
     reader, ask, local, asks, writer, tell, listen, listens, pass, censor,
-    state, get, put, modify, gets
+    state, get, put, modify, gets,
+    mapRWS, withRWS, liftCallCC, liftCallCC', liftCatch
   ) where
 
 import Control.Monad.Fix (MonadFix(mfix))
@@ -141,3 +142,22 @@ gets f = RWST (\_ s w -> return (f s, s, w))
 
 instance MonadFix m => MonadFix (RWST r w s m) where
   mfix f = RWST (\r s w -> mfix (\ ~(a, _, _) -> unRWST (f a) r s w))
+
+mapRWS :: (Monoid w, Monoid w') => ((a, s, w) -> (b, s, w')) -> RWS r w s a -> RWS r w' s b
+mapRWS f = mapRWST (Identity . f . runIdentity)
+
+withRWS :: (r' -> s -> (r, s)) -> RWS r w s a -> RWS r' w s a
+withRWS = withRWST
+
+-- callCC and catchE lifted; the state is reset to the entry's (liftCallCC)
+-- or kept (liftCallCC')
+liftCallCC, liftCallCC' :: ((((a, s, w) -> m (b, s, w)) -> m (a, s, w)) -> m (a, s, w))
+  -> ((a -> RWST r w s m b) -> RWST r w s m a) -> RWST r w s m a
+liftCallCC callCC f = RWST (\r s w ->
+  callCC (\c -> unRWST (f (\a -> RWST (\_ _ _ -> c (a, s, w)))) r s w))
+liftCallCC' callCC f = RWST (\r s w ->
+  callCC (\c -> unRWST (f (\a -> RWST (\_ s' _ -> c (a, s', w)))) r s w))
+
+liftCatch :: (m (a, s, w) -> (e -> m (a, s, w)) -> m (a, s, w))
+  -> RWST r w s m a -> (e -> RWST r w s m a) -> RWST r w s m a
+liftCatch catchE m h = RWST (\r s w -> unRWST m r s w `catchE` \e -> unRWST (h e) r s w)

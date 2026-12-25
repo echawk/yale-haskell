@@ -1,0 +1,4 @@
+Permissions {readable = True, writable = True, executable = False, searchable = False}
+(True,True,False,False)
+(False,GT,Permissions {readable = True, writable = True, executable = True, searchable = False})
+True

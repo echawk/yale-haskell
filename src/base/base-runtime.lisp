@@ -263,9 +263,26 @@
 
 (cl:defun process-command (argv has-env? env)
   (cl:let ((words (split-nul argv)))
-    (cl:if has-env?
-	   (cl:append (cl:list "/usr/bin/env" "-i") (split-nul env) words)
-	   words)))
+    (check-program (cl:first words))
+    (cl:mapcar #'process-word
+	       (cl:if has-env?
+		      (cl:append (cl:list "/usr/bin/env" "-i") (split-nul env) words)
+		      words))))
+
+;;; ECL starts a process before it knows whether there is such a program,
+;;; and wants the words as strings of the bytes.
+(cl:defun check-program (name)
+  #-ecl (cl:declare (cl:ignore name))
+  #+ecl
+  (cl:when (cl:if (cl:find #\/ name)
+		  (cl:not (cl:ignore-errors (cl:probe-file name)))
+		  (cl:string= (prim.find-executable name) ""))
+    (cl:error (make-io-error 'does-not-exist "createProcess"
+			     "No such file or directory" name cl:nil))))
+
+(cl:defun process-word (word)
+  #-ecl word
+  #+ecl (cl:map 'cl:base-string #'cl:identity (text-to-bytes word)))
 
 (cl:defun process-stream-arg (mode h)
   (cl:case mode
@@ -345,21 +362,51 @@
 ;;; and its standard error, when CAPTURE-ERR?, prim.last-stderr (else it
 ;;; goes to ours).
 (cl:defvar *last-stderr* "")
+;;; The input and the standard error go through files, so that neither can
+;;; fill a pipe while the output is read.  An exception meanwhile (timeout's)
+;;; ends the process, as GHC's withCreateProcess does.
 (cl:defun prim.read-process-full (argv cwd has-env? env input capture-err?)
-  (cl:let ((command (process-command argv has-env? env)))
-    (cl:multiple-value-bind (out err code)
-	(cl:handler-case
-	    (cl:with-input-from-string (in input)
-	      (uiop:run-program command :input in :output :string
-				:error-output (cl:if capture-err? :string :interactive)
-				:directory (cl:if (cl:string= cwd "") cl:nil
-						  (uiop:ensure-directory-pathname cwd))
-				:ignore-error-status cl:t))
-	  (cl:error (c)
-	    (cl:error (make-io-error 'does-not-exist "readCreateProcessWithExitCode"
-				     (cl:princ-to-string c) (cl:first command) cl:nil))))
-      (cl:setf *last-exit-code* code *last-stderr* (cl:or err ""))
-      out)))
+  (cl:let ((command (process-command argv has-env? env))
+	   (in-file cl:nil) (err-file cl:nil) (process cl:nil) (done? cl:nil))
+    (cl:unwind-protect
+	 (cl:progn
+	   (cl:unless (cl:string= input "")
+	     (cl:setf in-file (temporary-file-with input)))
+	   (cl:when capture-err?
+	     (cl:setf err-file (temporary-file-with "")))
+	   (cl:setf process
+		    (cl:handler-case
+			(uiop:launch-program command
+					     :input in-file :output :stream
+					     :error-output (cl:or err-file :interactive)
+					     :if-error-output-exists :supersede
+					     :directory (cl:if (cl:string= cwd "") cl:nil
+							       (uiop:ensure-directory-pathname cwd)))
+		      (cl:file-error (c)
+			(cl:error (make-io-error 'does-not-exist "readCreateProcessWithExitCode"
+						 (cl:princ-to-string c) (cl:first command) cl:nil)))
+		      (cl:simple-error (c)
+			(cl:error (make-io-error 'does-not-exist "readCreateProcessWithExitCode"
+						 (cl:princ-to-string c) (cl:first command) cl:nil)))))
+	   (cl:let ((out (read-rest-of-stream (uiop:process-info-output process))))
+	     (cl:setf *last-exit-code* (prim.wait-process process)
+		      *last-stderr* (cl:if err-file
+					   (uiop:read-file-string err-file)
+					   "")
+		      done? cl:t)
+	     out))
+      (cl:when process
+	(cl:unless done?
+	  (cl:ignore-errors (uiop:terminate-process process)))
+	(cl:ignore-errors (cl:close (uiop:process-info-output process))))
+      (cl:when in-file (uiop:delete-file-if-exists in-file))
+      (cl:when err-file (uiop:delete-file-if-exists err-file)))))
+
+(cl:defun temporary-file-with (text)
+  (uiop:with-temporary-file (:stream out :pathname file :keep cl:t
+			     :direction :output)
+    (cl:write-string text out)
+    file))
 (cl:defun prim.last-stderr () *last-stderr*)
 
 ;;; A failed command: an IOError of no particular kind ("LOC: failed").
@@ -438,12 +485,16 @@
   0)
 
 (cl:defun prim.copy-file (from to)
-  (cl:with-open-file (in from :element-type '(cl:unsigned-byte 8))
-    (cl:with-open-file (out to :element-type '(cl:unsigned-byte 8)
-			       :direction :output :if-exists :supersede)
-      (cl:let ((buf (cl:make-array 65536 :element-type '(cl:unsigned-byte 8))))
-	(cl:loop for n = (cl:read-sequence buf in)
-		 while (cl:plusp n) do (cl:write-sequence buf out :end n)))))
+  (with-host-io-errors "copyFile" from
+    (cl:when (directory-name? from)
+      (raise-io-error 'inappropriate-type "copyFile" "is a directory" from))
+    (cl:with-open-file (in (native-pathname from) :element-type '(cl:unsigned-byte 8))
+      (with-host-io-errors "copyFile" to
+	(cl:with-open-file (out (native-pathname to) :element-type '(cl:unsigned-byte 8)
+						     :direction :output :if-exists :supersede)
+	  (cl:let ((buf (cl:make-array 65536 :element-type '(cl:unsigned-byte 8))))
+	    (cl:loop for n = (cl:read-sequence buf in)
+		     while (cl:plusp n) do (cl:write-sequence buf out :end n)))))))
   0)
 
 (cl:defun prim.find-executable (name)

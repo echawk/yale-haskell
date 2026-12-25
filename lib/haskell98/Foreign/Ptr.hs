@@ -85,9 +85,9 @@ showAddress n = "0x" ++ pad (hex n "")
 -- (on a 64-bit system), which have the instances the Report requires.
 -- newtypes, as in base (a program may give instances for IntPtr and Int64)
 newtype IntPtr  = IntPtr Int64
-  deriving newtype (Eq, Ord, Num, Enum, Real, Integral, Bits, FiniteBits, Bounded, Show, Read)
+  deriving newtype (Eq, Ord, Num, Enum, Real, Integral, Bits, FiniteBits, Bounded, Ix, Show, Read)
 newtype WordPtr = WordPtr Word64
-  deriving newtype (Eq, Ord, Num, Enum, Real, Integral, Bits, FiniteBits, Bounded, Show, Read)
+  deriving newtype (Eq, Ord, Num, Enum, Real, Integral, Bits, FiniteBits, Bounded, Ix, Show, Read)
 
 ptrToIntPtr :: Ptr a -> IntPtr
 ptrToIntPtr p = fromInteger (primPtrToInteger p)

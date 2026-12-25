@@ -1,6 +1,6 @@
 {-# LANGUAGE PatternSynonyms #-}
 -- Data.Tuple (base)
-module Data.Tuple (fst, snd, curry, uncurry, swap, Solo(MkSolo), pattern Solo) where
+module Data.Tuple (fst, snd, curry, uncurry, swap, Solo(MkSolo, Solo)) where
 
 import Prelude hiding (foldr)
 import PreludeModern

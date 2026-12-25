@@ -439,7 +439,7 @@
 ;;; and the identities GHC knows (0 + n is n).
 
 (define (type-lits-family? def)
-  (and (memq (def-module def) '(|GHC.TypeNats| |GHC.TypeLits|))
+  (and (memq (def-module def) '(|GHC.TypeNats| |GHC.TypeLits| |Data.Type.Ord|))
        (null? (synonym-equations def))))
 
 (define (reduce-type-lits-app name args)
@@ -477,6 +477,11 @@
 		       ((eqv? n 1) (funcall nat 0)) (else 'stuck)))
 	((|Log2|) (if (and m (> m 0)) (funcall nat (1- (lisp:integer-length m))) 'stuck))
 	((|CmpNat|) (if (and m n) (funcall ordering (< m n) (= m n)) 'stuck))
+	((|Compare|)
+	 (cond ((and m n) (funcall ordering (< m n) (= m n)))
+	       ((and s u) (funcall ordering (string<? s u) (string=? s u)))
+	       ((and c d) (funcall ordering (char<? c d) (char=? c d)))
+	       (else 'stuck)))
 	((|type%<=?|) (cond ((and m n) (funcall promoted (if (<= m n) '|'True| '|'False|)))
 		     ((eqv? m 0) (funcall promoted '|'True|))
 		     (else 'stuck)))

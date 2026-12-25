@@ -425,7 +425,9 @@
 		    (memq (def-name class)
 			  '(|Eq| |Ord| |Show| |Read| |Enum| |Bounded| |Ix|)))
 	       (list (format '#f "Add `deriving ~A' to the declaration of ~A, or an instance."
-			     (def-name class) (def-name tycon))))
+			     (def-name class)
+			     ;; (as a string: a type T's name is Lisp's true)
+			     (symbol->string (def-name tycon)))))
 	      (else '())))))
 
 ;;; ==================================================================

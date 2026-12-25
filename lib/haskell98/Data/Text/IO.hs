@@ -2,7 +2,7 @@
 -- in one piece (TextPrims.hi).
 module Data.Text.IO (
     putStr, putStrLn, getLine, getContents, interact, readFile, writeFile,
-    appendFile, hPutStr, hPutStrLn, hGetLine, hGetContents
+    appendFile, hPutStr, hPutStrLn, hGetLine, hGetContents, hGetChunk
   ) where
 
 import Prelude hiding (putStr, putStrLn, getLine, getContents, interact,
@@ -40,3 +40,7 @@ hPutStrLn h t = hPutStr h (snoc t '\n')
 hGetLine, hGetContents :: Handle -> IO Text
 hGetLine h = fmap pack (IO.hGetLine h)
 hGetContents (Handle h) = primTextHGetContents h >>= return . Text
+
+-- | A piece of the text, waiting for one ("" at the end).
+hGetChunk :: Handle -> IO Text
+hGetChunk (Handle h) = primTextHGetSome h 16368 >>= return . Text

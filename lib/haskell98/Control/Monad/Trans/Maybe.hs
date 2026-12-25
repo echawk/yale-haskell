@@ -13,6 +13,8 @@ import Monad (MonadPlus(mzero, mplus))
 import Control.Monad.Trans.Class
 import Control.Monad.IO.Class
 import Control.Monad.Trans.Except (ExceptT(ExceptT), runExceptT)
+import Data.Functor.Classes
+import Control.Monad.Zip (MonadZip(mzipWith))
 
 newtype MaybeT m a = MaybeT { runMaybeT :: m (Maybe a) }
 
@@ -95,3 +97,28 @@ maybeToExceptT e (MaybeT m) = ExceptT (fmap (maybe (Left e) Right) m)
 
 exceptToMaybeT :: Functor m => ExceptT e m a -> MaybeT m a
 exceptToMaybeT m = MaybeT (fmap (either (const Nothing) Just) (runExceptT m))
+
+-- transformers' instances
+instance (Eq1 m) => Eq1 (MaybeT m) where
+  liftEq eq x y = liftEq (liftEq eq) (runMaybeT x) (runMaybeT y)
+
+instance (Ord1 m) => Ord1 (MaybeT m) where
+  liftCompare cmp x y = liftCompare (liftCompare cmp) (runMaybeT x) (runMaybeT y)
+
+instance (Read1 m) => Read1 (MaybeT m) where
+  liftReadsPrec rp rl = readsData (readsUnaryWith (liftReadsPrec rp' rl') "MaybeT" MaybeT)
+    where rp' = liftReadsPrec rp rl
+          rl' = liftReadList rp rl
+
+instance (Show1 m) => Show1 (MaybeT m) where
+  liftShowsPrec sp sl d m = showsUnaryWith (liftShowsPrec sp' sl') "MaybeT" d (runMaybeT m)
+    where sp' = liftShowsPrec sp sl
+          sl' = liftShowList sp sl
+
+instance (Eq1 m, Eq a) => Eq (MaybeT m a) where (==) = eq1
+instance (Ord1 m, Ord a) => Ord (MaybeT m a) where compare = compare1
+instance (Read1 m, Read a) => Read (MaybeT m a) where readsPrec = readsPrec1
+instance (Show1 m, Show a) => Show (MaybeT m a) where showsPrec = showsPrec1
+
+instance MonadZip m => MonadZip (MaybeT m) where
+  mzipWith f (MaybeT a) (MaybeT b) = MaybeT (mzipWith (liftA2 f) a b)

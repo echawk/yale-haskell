@@ -1,0 +1,3 @@
+:output $LIBRARYBIN/Data/Array/ST/
+:o= all
+Safe.hs
