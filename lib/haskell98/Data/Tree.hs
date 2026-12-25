@@ -1,3 +1,6 @@
+{-# LANGUAGE StandaloneDeriving #-}
+{-# LANGUAGE DeriveDataTypeable #-}
+{-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE CPP #-}
 #if __GLASGOW_HASKELL__
@@ -55,6 +58,11 @@ module Data.Tree(
 
     ) where
 
+-- Yale Haskell (tools/gen/import-containers.py):
+import qualified DataDataBase as Yale
+import qualified GHC.Generics as Yale
+
+
 import Utils.Containers.Internal.Prelude as Prelude
 import Prelude ()
 import Data.Bits ((.&.))
@@ -66,7 +74,7 @@ import Control.Monad (liftM)
 import Control.Monad.Fix (MonadFix (..), fix)
 import Data.Sequence (Seq, empty, singleton, (<|), (|>), fromList,
             ViewL(..), ViewR(..), viewl, viewr)
-import Control.DeepSeq (NFData(rnf),NFData1(liftRnf))
+import ControlDeepSeqBase (NFData(rnf),NFData1(liftRnf))
 
 #ifdef __GLASGOW_HASKELL__
 import Data.Data (Data)
@@ -942,3 +950,9 @@ foldlMap1'PostOrder f g = \(PostOrder t) -> go t
 -- GHC base also uses a banker's queue for Data.List.inits. inits is similar
 -- in nature to pathsFromRoot since a list is a tree where each node has one or
 -- zero children.
+
+-- Yale Haskell (tools/gen/import-containers.py):
+
+deriving instance Yale.Data a => Yale.Data (Tree a)
+deriving instance Yale.Generic (Tree a)
+deriving instance Yale.Generic1 Tree

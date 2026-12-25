@@ -19,6 +19,8 @@ data Ref a
 data WeakObj
 primWeakPtr        :: a -> IO WeakObj
 primWeakAlive      :: WeakObj -> IO Bool
+-- the number of an object's name (System.Mem.StableName), unevaluated
+primStableNameHash :: a -> IO Int
 
 -- wait until a file descriptor can be read (True) or written (False)
 primWaitFd         :: Int -> Bool -> IO ()
@@ -152,6 +154,7 @@ primKnobHandle     :: LispName("prim.knob-handle")
 primNewRef         :: LispName("prim.new-ref"), Strictness("N,S")
 primWeakPtr        :: LispName("prim.weak-ptr"), Strictness("S,S")
 primWaitFd         :: LispName("prim.wait-fd"), Strictness("S,S,S")
+primStableNameHash :: LispName("prim.stable-name"), Strictness("N,S")
 primWeakAlive      :: LispName("prim.weak-alive"), Strictness("S,S")
 primReadRef        :: LispName("prim.read-ref")
 primWriteRef       :: LispName("prim.write-ref"), Strictness("S,N,S")

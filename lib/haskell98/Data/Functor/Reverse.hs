@@ -6,6 +6,7 @@ import Prelude hiding (foldr, foldl)
 import PreludeModern
 import Data.Functor.Classes
 import Data.Monoid (Dual(Dual, getDual))
+import Monad (MonadPlus(mzero, mplus))
 
 newtype Reverse f a = Reverse { getReverse :: f a }
 
@@ -59,3 +60,12 @@ instance Functor f => Functor (Backwards f) where
 instance Applicative f => Applicative (Backwards f) where
   pure = Backwards . pure
   Backwards f <*> Backwards a = Backwards (liftA2 (\x g -> g x) a f)
+
+instance Read1 f => Read1 (Reverse f) where
+  liftReadsPrec rp rl = readsData (readsUnaryWith (liftReadsPrec rp rl) "Reverse" Reverse)
+instance (Read1 f, Read a) => Read (Reverse f a) where readsPrec = readsPrec1
+instance MonadFail m => MonadFail (Reverse m) where
+  fail msg = Reverse (fail msg)
+instance MonadPlus m => MonadPlus (Reverse m) where
+  mzero = Reverse mzero
+  Reverse x `mplus` Reverse y = Reverse (x `mplus` y)

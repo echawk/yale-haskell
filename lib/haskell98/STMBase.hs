@@ -19,6 +19,9 @@ import Data.IORef
 import System.IO.Unsafe (unsafePerformIO)
 import BasePrims (Exc)
 import ConcurrentPrims (primSTMLock, primSTMUnlock, primSTMWait)
+import PreludeModern (Semigroup((<>)), Monoid(mempty), liftA2)
+import Control.Monad.Fix (MonadFix(mfix))
+import System.IO.Unsafe (unsafeFixIO)
 
 -- the transaction's undo actions, the latest first
 type Log = IORef [IO ()]
@@ -160,3 +163,12 @@ writeTVar (TVar r) x = STM $ \l -> do
   old <- readIORef r
   modifyIORef l (writeIORef r old :)
   writeIORef r x
+
+instance MonadFix STM where
+  mfix k = STM (\l -> unsafeFixIO (\x -> runSTM (k x) l))
+
+instance Semigroup a => Semigroup (STM a) where
+  (<>) = liftA2 (<>)
+
+instance Monoid a => Monoid (STM a) where
+  mempty = pure mempty

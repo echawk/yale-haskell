@@ -26,7 +26,16 @@ instance Ord Builder where
   compare a b = compare (toLazyText a) (toLazyText b)
 
 toLazyText :: Builder -> L.Text
-toLazyText (Builder f) = L.fromStrict (S.concat (f []))
+toLazyText (Builder f) = L.fromChunks (gather (f []))
+  where
+    -- the pieces joined into chunks of some size, as they are wanted
+    gather [] = []
+    gather ts = let (a, b) = enough 0 ts in S.concat a : gather b
+    enough :: Int -> [S.Text] -> ([S.Text], [S.Text])
+    enough _ [] = ([], [])
+    enough n (t : ts)
+      | n >= 4096 = ([], t : ts)
+      | otherwise = let (a, b) = enough (n + S.length t + 1) ts in (t : a, b)
 
 toLazyTextWith :: Int -> Builder -> L.Text
 toLazyTextWith _ = toLazyText
@@ -38,7 +47,7 @@ fromText :: S.Text -> Builder
 fromText t = Builder (t :)
 
 fromLazyText :: L.Text -> Builder
-fromLazyText t = fromText (L.toStrict t)
+fromLazyText t = Builder (L.toChunks t ++)
 
 fromString :: String -> Builder
 fromString s = fromText (S.pack s)

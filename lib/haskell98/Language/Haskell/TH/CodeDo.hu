@@ -1,0 +1,3 @@
+:output $LIBRARYBIN/Language/Haskell/TH/
+:o= all
+CodeDo.hs

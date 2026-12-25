@@ -2,7 +2,8 @@
 -- to standard error.
 module Debug.Trace (trace, traceShow, traceShowId, traceId, traceM, traceShowM, traceIO,
                     traceWith, traceShowWith, traceEvent, traceEventIO, traceMarker,
-                    traceMarkerIO, traceStack, traceEventWith) where
+                    traceMarkerIO, traceStack, traceEventWith,
+                    flushEventLog, putTraceMsg) where
 
 import IO (hPutStrLn, stderr)
 import ForeignPrims (primUnsafePerformIO)
@@ -53,3 +54,10 @@ traceMarkerIO _ = return ()
 -- (no call stack to add)
 traceStack :: String -> a -> a
 traceStack = trace
+
+flushEventLog :: IO ()
+flushEventLog = return ()
+
+-- (traceIO's old name)
+putTraceMsg :: String -> IO ()
+putTraceMsg = traceIO

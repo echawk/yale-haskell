@@ -6,6 +6,7 @@ module Data.Text.Encoding.Error (
 
 import Control.Exception (Exception, throw)
 import Data.Word (Word8)
+import ControlDeepSeqBase (NFData(rnf))
 
 data UnicodeException = DecodeError String (Maybe Word8)
                       | EncodeError String (Maybe Char)
@@ -40,3 +41,7 @@ ignore _ _ = Nothing
 
 replace :: b -> OnError a b
 replace c _ _ = Just c
+
+instance NFData UnicodeException where
+  rnf (DecodeError desc c) = rnf desc `seq` rnf c
+  rnf (EncodeError desc c) = rnf desc `seq` rnf c

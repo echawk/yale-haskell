@@ -2,4 +2,4 @@
 -- functions.
 module Control.Exception.Base (module Control.Exception) where
 
-import Control.Exception
+import Control.Exception hiding (Handler, catches, allowInterrupt, interruptible)

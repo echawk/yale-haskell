@@ -1,3 +1,6 @@
+{-# LANGUAGE StandaloneDeriving #-}
+{-# LANGUAGE DeriveDataTypeable #-}
+{-# LANGUAGE DeriveGeneric #-}
 {-# LANGUAGE CPP #-}
 #include "containers.h"
 {-# LANGUAGE BangPatterns #-}
@@ -106,6 +109,11 @@ module Data.Graph (
 
     ) where
 
+-- Yale Haskell (tools/gen/import-containers.py):
+import qualified DataDataBase as Yale
+import qualified GHC.Generics as Yale
+
+
 import Utils.Containers.Internal.Prelude
 import Prelude ()
 #if USE_ST_MONAD
@@ -128,7 +136,7 @@ import Data.Foldable as F
 #if MIN_VERSION_base(4,18,0)
 import qualified Data.Foldable1 as F1
 #endif
-import Control.DeepSeq (NFData(rnf),NFData1(liftRnf))
+import ControlDeepSeqBase (NFData(rnf),NFData1(liftRnf))
 import Data.Array
 #if USE_UNBOXED_ARRAYS
 import qualified Data.Array.Unboxed as UA
@@ -826,3 +834,9 @@ bcc g = concatMap bicomps forest
 -- We inline simple functions that produce or consume lists so that list fusion
 -- can fire. transposeG is a function where this is particularly useful; it has
 -- two intermediate lists in its definition which get fused away.
+
+-- Yale Haskell (tools/gen/import-containers.py):
+
+deriving instance Yale.Data vertex => Yale.Data (SCC vertex)
+deriving instance Yale.Generic (SCC vertex)
+deriving instance Yale.Generic1 SCC

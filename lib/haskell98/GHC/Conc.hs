@@ -9,11 +9,15 @@ module GHC.Conc (numCapabilities, getNumCapabilities, setNumCapabilities,
                  readTVarIO, writeTVar, closeFdWith, threadWaitReadSTM, threadWaitWriteSTM,
                  getAllocationCounter, setAllocationCounter,
                  enableAllocationLimit, disableAllocationLimit,
-                 module Control.Concurrent) where
+                 ThreadId(..), forkIO, forkIOWithUnmask, forkOn,
+                 forkOnWithUnmask, killThread, throwTo, myThreadId, yield,
+                 threadDelay, threadWaitRead, threadWaitWrite,
+                 threadCapability, mkWeakThreadId, registerDelay, withMVar) where
 
 import Control.Concurrent
 import Control.Monad.STM
-import Control.Concurrent.STM (TVar, newTVar, newTVarIO, readTVar, readTVarIO, writeTVar, threadWaitReadSTM, threadWaitWriteSTM)
+import STMBase (unsafeIOToSTM)
+import Control.Concurrent.STM (TVar, newTVar, newTVarIO, readTVar, readTVarIO, writeTVar, registerDelay)
 import Control.Parallel (par, pseq)
 import ConcurrentBase (ThreadId(..))
 import ConcurrentPrims (primThreadStatus, primNextThread)

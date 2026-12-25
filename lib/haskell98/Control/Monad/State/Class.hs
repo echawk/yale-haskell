@@ -13,6 +13,8 @@ import Control.Monad.Trans.Except (ExceptT)
 import qualified Control.Monad.Trans.RWS.Lazy as RWSL
 import qualified Control.Monad.Trans.RWS.Strict as RWSS
 import qualified Control.Monad.Trans.Writer.Strict as WS
+import Control.Monad.Trans.Cont (ContT)
+import Control.Monad.Trans.Identity (IdentityT)
 
 class Monad m => MonadState s m | m -> s where
   get   :: m s
@@ -83,6 +85,16 @@ instance (Monoid w, Monad m) => MonadState s (RWSS.RWST r w s m) where
   state = RWSS.state
 
 instance (Monoid w, Monad m, MonadState s m) => MonadState s (WS.WriterT w m) where
+  get = lift get
+  put s = lift (put s)
+  state f = lift (state f)
+
+instance MonadState s m => MonadState s (IdentityT m) where
+  get = lift get
+  put s = lift (put s)
+  state f = lift (state f)
+
+instance MonadState s m => MonadState s (ContT r m) where
   get = lift get
   put s = lift (put s)
   state f = lift (state f)

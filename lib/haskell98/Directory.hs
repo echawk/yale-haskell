@@ -8,12 +8,6 @@
 -- Permissions apply to the current user.  setPermissions sets the
 -- owner's read, write and execute bits (execute from executable or
 -- searchable) and leaves the group and other bits alone.
---
--- Stopgaps until the compiler has records and the Prelude is H98:
---   * Permissions is a positional constructor
---     (Permissions readable writable executable searchable) with
---     hand-written field selectors; record syntax is not available.
---   * FilePath is not in the Prelude yet; names are Strings.
 
 module Directory (
     Permissions(Permissions), readable, writable, executable, searchable,
@@ -28,14 +22,9 @@ import PreludeIO (thenIO, returnIO)
 import Time
 import DirectoryPrims
 
-data Permissions = Permissions Bool Bool Bool Bool
-                   deriving (Eq, Ord, Show, Read)
-
-readable, writable, executable, searchable :: Permissions -> Bool
-readable   (Permissions x _ _ _) = x
-writable   (Permissions _ x _ _) = x
-executable (Permissions _ _ x _) = x
-searchable (Permissions _ _ _ x) = x
+data Permissions = Permissions {
+    readable, writable, executable, searchable :: Bool
+  } deriving (Eq, Ord, Show, Read)
 
 createDirectory         :: String -> IO ()
 createDirectory         =  primCreateDirectory

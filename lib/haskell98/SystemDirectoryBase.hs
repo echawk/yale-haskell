@@ -109,10 +109,10 @@ makeRelativeToCurrentDirectory p = do
             else if a == cwd then "." else p)
 
 data XdgDirectory = XdgData | XdgConfig | XdgCache | XdgState
-  deriving (Eq, Ord, Read, Show)
+  deriving (Bounded, Enum, Eq, Ord, Read, Show)
 
 data XdgDirectoryList = XdgDataDirs | XdgConfigDirs
-  deriving (Eq, Ord, Read, Show)
+  deriving (Bounded, Enum, Eq, Ord, Read, Show)
 
 -- | $XDG_DATA_DIRS or $XDG_CONFIG_DIRS (colon separated), or their defaults.
 getXdgDirectoryList :: XdgDirectoryList -> IO [FilePath]

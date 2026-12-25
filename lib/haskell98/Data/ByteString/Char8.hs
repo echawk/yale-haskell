@@ -16,12 +16,16 @@ module Data.ByteString.Char8 (
     zipWith, unzip, readInt, readInteger, copy,
     fromStrict, toStrict, fromChunks, toChunks,
     putStr, putStrLn, getLine, getContents, interact, readFile, writeFile,
-    appendFile, hPutStr, hPutStrLn, hPut, hGetLine, hGetContents, hGet, hGetSome, hGetNonBlocking
+    appendFile, hPutStr, hPutStrLn, hPut, hGetLine, hGetContents, hGet, hGetSome, hGetNonBlocking,
+    findIndexEnd, initsNE, tailsNE, packZipWith, scanl1, scanr, scanr1,
+    hPutNonBlocking,
+    -- for Data.ByteString
+    isValidUtf8, fromFilePath, toFilePath, StrictByteString
   ) where
 
 import Prelude hiding (head, last, tail, init, null, length, map, reverse,
                        foldl, foldl1, foldr, foldr1, concat, concatMap, any,
-                       all, maximum, minimum, scanl, replicate, take, drop,
+                       all, maximum, minimum, scanl, scanl1, scanr, scanr1, replicate, take, drop,
                        splitAt, takeWhile, dropWhile, span, break, lines,
                        words, unlines, unwords, elem, notElem, filter, zip,
                        zipWith, unzip, putStr, putStrLn, getLine,
@@ -35,7 +39,10 @@ import System.IO (Handle)
 import Data.ByteString.Rep
 import qualified Data.Text as T
 import Data.Text.Rep (Text(..))
-import TextPrims (primBytesReadFile, primBytesHGetContents, primBytesHPutStr)
+import TextPrims (primBytesReadFile, primBytesHGetContents, primBytesHPutStr,
+                  primBytesHGet, primBytesHGetLine)
+import Data.List.NonEmpty (NonEmpty((:|)))
+import Data.Bits ((.&.))
 import IOBase (Handle(..))
 
 infixl 9 !?
@@ -338,23 +345,20 @@ hPutStrLn h b = hPutStr h (snoc b '\n')
 hPut = hPutStr
 
 hGetLine, hGetContents :: Handle -> IO ByteString
-hGetLine h = fmap pack (IO.hGetLine h)
+hGetLine (Handle h) = primBytesHGetLine h >>= return . BS . Text
 hGetContents (Handle h) = primBytesHGetContents h >>= return . BS . Text
 
--- | At most n bytes (here, as hGet, waiting for them).
-hGetSome, hGetNonBlocking :: Handle -> Int -> IO ByteString
-hGetSome = hGet
-hGetNonBlocking = hGet
+-- | N bytes, or those before the end; some of them, waiting only when
+-- there are none; those there are now.
+hGet, hGetSome, hGetNonBlocking :: Handle -> Int -> IO ByteString
+hGet = get "hGet" 0
+hGetSome = get "hGetSome" 1
+hGetNonBlocking = get "hGetNonBlocking" 2
 
-hGet :: Handle -> Int -> IO ByteString
-hGet h n = fmap pack (go n)
-  where go 0 = return []
-        go k = do
-          eof <- IO.hIsEOF h
-          if eof then return [] else do
-            c <- IO.hGetChar h
-            cs <- go (k - 1)
-            return (c : cs)
+get :: String -> Int -> Handle -> Int -> IO ByteString
+get fun mode (Handle h) n
+  | n < 0 = ioError (userError ("Data.ByteString." ++ fun ++ ": illegal ByteString size " ++ show n))
+  | otherwise = primBytesHGet h n mode >>= return . BS . Text
 
 -- | The characters in order.
 sort :: ByteString -> ByteString
@@ -367,3 +371,83 @@ mapAccumR f acc b = case L.mapAccumR f acc (unpack b) of (a, xs) -> (a, pack xs)
 foldl1', foldr1' :: (Char -> Char -> Char) -> ByteString -> Char
 foldl1' = foldl1
 foldr1' = foldr1
+
+type StrictByteString = ByteString
+
+findIndexEnd :: (Char -> Bool) -> ByteString -> Maybe Int
+findIndexEnd p b = go (length b - 1)
+  where go i | i < 0 = Nothing
+             | p (T.index (unT b) i) = Just i
+             | otherwise = go (i - 1)
+
+initsNE, tailsNE :: ByteString -> NonEmpty ByteString
+initsNE b = empty :| P.drop 1 (inits b)
+tailsNE b = b :| P.drop 1 (tails b)
+
+packZipWith :: (Char -> Char -> Char) -> ByteString -> ByteString -> ByteString
+packZipWith f a b = pack (zipWith f a b)
+
+scanl1, scanr1 :: (Char -> Char -> Char) -> ByteString -> ByteString
+scanl1 f = pack . P.scanl1 f . unpack
+scanr1 f = pack . P.scanr1 f . unpack
+
+scanr :: (Char -> Char -> Char) -> Char -> ByteString -> ByteString
+scanr f z = pack . P.scanr f z . unpack
+
+-- (all are written: a handle here has no non-blocking mode)
+hPutNonBlocking :: Handle -> ByteString -> IO ByteString
+hPutNonBlocking h b = hPut h b >> return empty
+
+-- (file names are UTF-8, as the locale's)
+fromFilePath :: FilePath -> IO ByteString
+fromFilePath = return . packUtf8
+  where packUtf8 = bsFromString . concatMap' utf8Char
+        concatMap' f = P.concatMap f
+
+toFilePath :: ByteString -> IO FilePath
+toFilePath = return . fromUtf8 . unpack
+
+utf8Char :: Char -> String
+utf8Char c
+  | n < 0x80 = [c]
+  | n < 0x800 = [lead 0xC0 6, cont 0]
+  | n < 0x10000 = [lead 0xE0 12, cont 6, cont 0]
+  | otherwise = [lead 0xF0 18, cont 12, cont 6, cont 0]
+  where n = C.ord c
+        lead tag k = C.chr (tag + n `div` 2 ^ k)
+        cont k = C.chr (0x80 + (n `div` 2 ^ k) `mod` 64)
+
+fromUtf8 :: String -> String
+fromUtf8 [] = []
+fromUtf8 s@(c : cs) = case sequenceAt s of
+  0 -> c : fromUtf8 cs
+  1 -> c : fromUtf8 cs
+  k -> let (a, r) = P.splitAt k s
+           bits = P.foldl (\n x -> n * 64 + C.ord x .&. 0x3F) (C.ord c `mod` 2 ^ (7 - k)) (P.drop 1 a)
+       in C.chr bits : fromUtf8 r
+
+isValidUtf8 :: ByteString -> Bool
+isValidUtf8 = go . unpack
+  where go [] = True
+        go s = case sequenceAt s of
+          0 -> False
+          k -> go (P.drop k s)
+
+-- the length of the valid UTF-8 sequence the bytes begin with, or 0
+sequenceAt :: String -> Int
+sequenceAt [] = 0
+sequenceAt (c : cs)
+  | b < 0x80 = 1
+  | b >= 0xC2 && b < 0xE0 = more 1 0x80 0xBF
+  | b == 0xE0 = more 2 0xA0 0xBF
+  | b == 0xED = more 2 0x80 0x9F
+  | b >= 0xE1 && b < 0xF0 = more 2 0x80 0xBF
+  | b == 0xF0 = more 3 0x90 0xBF
+  | b >= 0xF1 && b < 0xF4 = more 3 0x80 0xBF
+  | b == 0xF4 = more 3 0x80 0x8F
+  | otherwise = 0
+  where b = C.ord c
+        more k lo hi = case P.map C.ord (P.take k cs) of
+          x : xs | P.length xs == k - 1, x >= lo, x <= hi,
+                   P.all (\y -> y .&. 0xC0 == 0x80) xs -> k + 1
+          _ -> 0

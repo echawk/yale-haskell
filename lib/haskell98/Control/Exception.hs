@@ -11,8 +11,8 @@
 -- find them by type, as in base.  ExitCode is an Exception, for handlers
 -- that rethrow it (Agda's main), but exitWith is not caught.
 module Control.Exception (
-    SomeException(SomeException), IOException, ErrorCall(ErrorCall),
-    pattern ErrorCallWithLocation, ArithException(..),
+    SomeException(SomeException), IOException, ErrorCall(ErrorCall, ErrorCallWithLocation),
+    ArithException(..),
     PatternMatchFail(..), RecSelError(..), RecConError(..), RecUpdError(..),
     NoMethodError(..), TypeError(..),
     AsyncException(..), AssertionFailed(AssertionFailed),
@@ -20,6 +20,7 @@ module Control.Exception (
     asyncExceptionFromException, BlockedIndefinitelyOnMVar(..),
     BlockedIndefinitelyOnSTM(..), Deadlock(..), NonTermination(..),
     NestedAtomically(..), ArrayException(..), AllocationLimitExceeded(..),
+    CompactionFailed(..),
     interruptible,
     Exception(toException, fromException, displayException),
     Handler(Handler), catches, catchJust, handleJust, tryJust,
@@ -33,7 +34,7 @@ import Prelude hiding (catch)
 import PreludeIO (IOError(..))
 import BasePrims
 import Data.Typeable (Typeable)
-import Data.Dynamic (toDyn, fromDynamic)
+import Data.Dynamic (Dynamic, toDyn, fromDynamic)
 import System.Exit (ExitCode(ExitSuccess, ExitFailure))
 import ConcurrentBase (ThreadId(..), withMaskState)
 import ConcurrentPrims (primThrowTo, primGetMask)
@@ -409,3 +410,13 @@ uninterruptibleMask_ act = uninterruptibleMask (\_ -> act)
 assert :: Bool -> a -> a
 assert True x  = x
 assert False _ = error "Assertion failed"
+
+instance Functor Handler where
+  fmap f (Handler h) = Handler (fmap f . h)
+
+instance Exception Dynamic
+
+newtype CompactionFailed = CompactionFailed String
+instance Show CompactionFailed where
+  showsPrec _ (CompactionFailed why) = showString ("compaction failed: " ++ why)
+instance Exception CompactionFailed

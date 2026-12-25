@@ -1,3 +1,4 @@
+{-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE CPP #-}
 #include "containers.h"
 {-# LANGUAGE BangPatterns #-}
@@ -182,6 +183,10 @@ module Data.Sequence.Internal (
 #endif
     ) where
 
+-- Yale Haskell (tools/gen/import-containers.py):
+import qualified GHC.IsList as Yale
+
+
 import Utils.Containers.Internal.Prelude hiding (
     Functor(..),
 #if MIN_VERSION_base(4,11,0)
@@ -195,7 +200,7 @@ import Prelude ()
 import Control.Applicative ((<$>), (<**>),  Alternative,
                             liftA3)
 import qualified Control.Applicative as Applicative
-import Control.DeepSeq (NFData(rnf),NFData1(liftRnf))
+import ControlDeepSeqBase (NFData(rnf),NFData1(liftRnf))
 import Control.Monad (MonadPlus(..))
 import Data.Monoid (Monoid(..))
 import Data.Functor (Functor(..))
@@ -213,7 +218,7 @@ import Text.Read (Lexeme(Ident), lexP, parens, prec,
     readPrec, readListPrec, readListPrecDefault)
 #endif
 -- (Yale Haskell: Data.Data and Seq's Data instance, as Map's and Set's)
-import Data.Data
+import DataDataBase
 import Data.String (IsString(..))
 #ifdef __GLASGOW_HASKELL__
 import GHC.Exts (build)
@@ -5078,3 +5083,10 @@ fromList2 n = execState (replicateA n (State ht))
   where
     ht (x:xs) = (xs, x)
     ht []     = error "fromList2: short list"
+
+-- Yale Haskell (tools/gen/import-containers.py):
+
+instance Yale.IsList (Seq a) where
+  type Item (Seq a) = a
+  fromList = fromList
+  toList = toList

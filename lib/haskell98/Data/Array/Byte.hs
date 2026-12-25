@@ -7,7 +7,7 @@ import PreludeModern (Semigroup((<>)), Monoid(mempty, mconcat))
 import GHC.Exts
 import Data.Word (Word8)
 import Numeric (showHex)
-import Control.DeepSeq (NFData(..))
+import ControlDeepSeqBase (NFData(..))
 
 data ByteArray = ByteArray ByteArray#
 

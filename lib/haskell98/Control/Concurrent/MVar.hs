@@ -6,7 +6,7 @@ module Control.Concurrent.MVar (
     MVar, newMVar, newEmptyMVar, takeMVar, putMVar, readMVar, swapMVar,
     tryTakeMVar, tryPutMVar, tryReadMVar, isEmptyMVar, withMVar,
     withMVarMasked, modifyMVar_, modifyMVar, modifyMVarMasked_,
-    modifyMVarMasked, mkWeakMVar
+    modifyMVarMasked, mkWeakMVar, addMVarFinalizer
   ) where
 
 import ConcurrentPrims
@@ -97,3 +97,7 @@ modifyMVarMasked m f = mask_ $ do
 -- System.Mem.Weak)
 mkWeakMVar :: MVar a -> IO () -> IO (Weak (MVar a))
 mkWeakMVar m fin = mkWeak m m (Just fin)
+
+-- (as System.Mem.Weak: run by finalize alone)
+addMVarFinalizer :: MVar a -> IO () -> IO ()
+addMVarFinalizer m fin = mkWeak m m (Just fin) >> return ()

@@ -90,7 +90,7 @@ import           Text.PrettyPrint.Annotated.HughesPJ
                      ( TextDetails(..), Mode(..), Style(..), style )
 import qualified Text.PrettyPrint.Annotated.HughesPJ as Ann
 
-import Control.DeepSeq ( NFData(rnf) )
+import ControlDeepSeqBase ( NFData(rnf) )
 import Data.Function   ( on )
 import PreludeModern   ( Monoid(mempty, mappend) )
 #if __GLASGOW_HASKELL__ >= 803

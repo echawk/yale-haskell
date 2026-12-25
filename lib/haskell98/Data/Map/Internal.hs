@@ -1,3 +1,4 @@
+{-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE BangPatterns #-}
 #if defined(__GLASGOW_HASKELL__)
@@ -380,6 +381,11 @@ module Data.Map.Internal (
     , mapGentlyWhenMatched
     ) where
 
+-- Yale Haskell (tools/gen/import-containers.py):
+import qualified GHC.IsList as Yale
+import qualified DataDataBase as Yale
+
+
 import Data.Functor.Identity (Identity (..))
 import Control.Applicative (liftA3)
 import Data.Functor.Classes
@@ -389,7 +395,7 @@ import Data.Semigroup (Arg(..), Semigroup(stimes))
 import Data.Semigroup (Semigroup((<>)))
 #endif
 import Control.Applicative (Const (..))
-import Control.DeepSeq (NFData(rnf),NFData1(liftRnf),NFData2(liftRnf2))
+import ControlDeepSeqBase (NFData(rnf),NFData1(liftRnf),NFData2(liftRnf2))
 import qualified Data.Foldable as Foldable
 import Data.Bifoldable
 import Utils.Containers.Internal.Prelude hiding
@@ -4689,3 +4695,25 @@ splitRoot orig =
     Tip           -> []
     Bin _ k v l r -> [l, singleton k v, r]
 {-# INLINE splitRoot #-}
+
+-- Yale Haskell (tools/gen/import-containers.py):
+
+instance Ord k => Yale.IsList (Map k a) where
+  type Item (Map k a) = (k, a)
+  fromList = fromList
+  toList = toList
+
+instance (Yale.Data k, Yale.Data a, Ord k) => Yale.Data (Map k a) where
+  gfoldl f z m = z fromList `f` toList m
+  toConstr _ = yaleFromListConstr
+  gunfold k z c = case Yale.constrIndex c of
+    1 -> k (z fromList)
+    _ -> error "gunfold"
+  dataTypeOf _ = yaleDataType
+  dataCast2 f = Yale.gcast2 f
+
+yaleFromListConstr :: Yale.Constr
+yaleFromListConstr = Yale.mkConstr yaleDataType "fromList" [] Yale.Prefix
+
+yaleDataType :: Yale.DataType
+yaleDataType = Yale.mkDataType "Data.Map.Internal.Map" [yaleFromListConstr]

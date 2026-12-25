@@ -14,7 +14,7 @@ import qualified Data.Foldable as F
 import qualified Data.Traversable as T
 import Data.Hashable (Hashable(hash, hashWithSalt))
 import PreludeModern (Semigroup((<>)), Monoid(mempty), Applicative(pure), (<$>), liftA2)
-import Control.DeepSeq (NFData(rnf))
+import ControlDeepSeqBase (NFData(rnf))
 
 newtype HashMap k v = HashMap (IM.IntMap [(k, v)])
 

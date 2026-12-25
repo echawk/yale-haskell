@@ -31,16 +31,17 @@ data  Array a b = MkArray (a,a) {-#STRICT#-}
 array		:: (Ix a) => (a,a) -> [(a,b)] -> Array a b
 listArray	:: (Ix a) => (a,a) -> [b] -> Array a b
 (!)		:: (Ix a) => Array a b -> a -> b
-bounds		:: (Ix a) => Array a b -> (a,a)
+-- (bounds, elems and amap without the Report's Ix a, as base has them)
+bounds		:: Array a b -> (a,a)
 indices		:: (Ix a) => Array a b -> [a]
-elems		:: (Ix a) => Array a b -> [b]
+elems		:: Array a b -> [b]
 assocs		:: (Ix a) => Array a b -> [(a,b)]
 accumArray	:: (Ix a) => (b -> c -> b) -> b -> (a,a) -> [(a,c)]
 			     -> Array a b
 (//)		:: (Ix a) => Array a b -> [(a,b)] -> Array a b
 accum		:: (Ix a) => (b -> c -> b) -> Array a b -> [(a,c)]
 			     -> Array a b
-amap		:: (Ix a) => (b -> c) -> Array a b -> Array a c
+amap		:: (b -> c) -> Array a b -> Array a c
 ixmap		:: (Ix a, Ix b) => (a,a) -> (a -> b) -> Array b c
 			     -> Array a c
 
@@ -113,9 +114,9 @@ indices		      = range . bounds
 -- Again, when mapping array elements into a list, be smart and don't do 
 -- the full index computation for every element.
 
-elems a@(MkArray b@(bmin, bmax) v) =
+elems (MkArray _ v) =
   build (\ c n -> 
-          let size = rangeSize b
+          let size = primVectorLength v
 	      g j  = if (j == size)
 	                then n
 			else c (unBox (primVectorSel v j)) (g (j + 1))

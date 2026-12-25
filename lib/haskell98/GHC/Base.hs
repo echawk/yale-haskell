@@ -7,7 +7,7 @@ module GHC.Base (
     otherwise, id, const, (.), flip, ($), assert, IO(IO),
     module GHC.Err, Maybe(..), String, Eq(..), Ord(..), (&&), (||), not,
     Functor(..), Applicative(..), Alternative(..), Monad(..), MonadPlus(..),
-    Semigroup(..), Monoid(..), NonEmpty(..), Void, absurd, vacuous,
+    Semigroup(..), Monoid(..), NonEmpty(..), Void,
     liftA, liftA3, (<**>), (=<<), when, ap, join, liftM, liftM2, liftM3,
     liftM4, liftM5, mapM, sequence, map, (++), foldr, seq
   ) where

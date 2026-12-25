@@ -107,7 +107,20 @@ spliceTopDeclsText text = unsafePerformIO $ do
   return (if null ds then "" else pprint (yaleNames ds))
 
 yaleNames :: Data a => a -> a
-yaleNames = everywhere (splitClauses . unresolvedOp . resolvedOperand . builtinName)
+yaleNames = everywhere (splitClauses . unresolvedOp . resolvedOperand . charList . builtinName)
+
+-- a list of characters is a string, as in GHC's conversion of a splice,
+-- and neither OverloadedLists nor OverloadedStrings makes it another type
+charList :: forall a. Data a => a -> a
+charList x = case cast x of
+  Just (ListE es@(_ : _))
+    | Just s <- mapM char es
+    , Just y <- cast (SigE (LitE (StringL s)) (AppT ListT (ConT charName))) -> y
+  _ -> x
+  where
+    char (LitE (CharL c)) = Just c
+    char _                = Nothing
+    charName = mkNameG_tc "ghc-internal" "GHC.Internal.Types" "Char"
 
 -- a resolved operator's application in an unresolved one, in the
 -- parentheses that pprint leaves out

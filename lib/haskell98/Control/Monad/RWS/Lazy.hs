@@ -7,10 +7,11 @@ module Control.Monad.RWS.Lazy (
     MonadTrans(lift), MonadIO(liftIO), module Control.Monad, module Data.Monoid,
     MonadRWS,
     -- (mtl 2.2 re-exported it: JHC's MonadFix from Control.Monad.RWS)
-    module Control.Monad.Fix
+    module Control.Monad.Fix,
+    mapRWS, withRWS
   ) where
 
-import Control.Monad.Trans.RWS.Lazy (RWST(RWST, runRWST), RWS, rws, runRWS,
+import Control.Monad.Trans.RWS.Lazy (mapRWS, withRWS, RWST(RWST, runRWST), RWS, rws, runRWS,
     evalRWS, execRWS, evalRWST, execRWST, mapRWST, withRWST)
 import Control.Monad.Reader.Class
 import Control.Monad.RWS.Class (MonadRWS)

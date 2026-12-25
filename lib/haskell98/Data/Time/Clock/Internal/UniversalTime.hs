@@ -4,8 +4,8 @@
 
 module Data.Time.Clock.Internal.UniversalTime where
 
-import Control.DeepSeq
-import Data.Data
+import ControlDeepSeqBase
+import DataDataBase
 import GHC.Generics
 
 -- | The Modified Julian Date is the day with the fraction of the day, measured from UT midnight.

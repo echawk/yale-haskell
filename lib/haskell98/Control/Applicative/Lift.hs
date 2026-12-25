@@ -8,17 +8,35 @@ module Control.Applicative.Lift (
 import Prelude hiding (foldr)
 import PreludeModern
 import Data.Functor.Constant (Constant(Constant, getConstant))
+import Data.Functor.Classes
 
 data Lift f a = Pure a | Other (f a)
 
-instance (Eq a, Eq (f a)) => Eq (Lift f a) where
-  Pure x == Pure y = x == y
-  Other x == Other y = x == y
-  _ == _ = False
+instance Eq1 f => Eq1 (Lift f) where
+  liftEq eq (Pure x1) (Pure x2) = eq x1 x2
+  liftEq _ (Pure _) (Other _) = False
+  liftEq _ (Other _) (Pure _) = False
+  liftEq eq (Other y1) (Other y2) = liftEq eq y1 y2
 
-instance (Show a, Show (f a)) => Show (Lift f a) where
-  showsPrec d (Pure x) = showParen (d > 10) (showString "Pure " . showsPrec 11 x)
-  showsPrec d (Other x) = showParen (d > 10) (showString "Other " . showsPrec 11 x)
+instance Ord1 f => Ord1 (Lift f) where
+  liftCompare cmp (Pure x1) (Pure x2) = cmp x1 x2
+  liftCompare _ (Pure _) (Other _) = LT
+  liftCompare _ (Other _) (Pure _) = GT
+  liftCompare cmp (Other y1) (Other y2) = liftCompare cmp y1 y2
+
+instance Read1 f => Read1 (Lift f) where
+  liftReadsPrec rp rl = readsData (\k s ->
+    readsUnaryWith rp "Pure" Pure k s ++
+    readsUnaryWith (liftReadsPrec rp rl) "Other" Other k s)
+
+instance Show1 f => Show1 (Lift f) where
+  liftShowsPrec sp _ d (Pure x) = showsUnaryWith sp "Pure" d x
+  liftShowsPrec sp sl d (Other y) = showsUnaryWith (liftShowsPrec sp sl) "Other" d y
+
+instance (Eq1 f, Eq a) => Eq (Lift f a) where (==) = eq1
+instance (Ord1 f, Ord a) => Ord (Lift f a) where compare = compare1
+instance (Read1 f, Read a) => Read (Lift f a) where readsPrec = readsPrec1
+instance (Show1 f, Show a) => Show (Lift f a) where showsPrec = showsPrec1
 
 instance Functor f => Functor (Lift f) where
   fmap f (Pure x) = Pure (f x)

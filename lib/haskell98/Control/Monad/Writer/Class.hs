@@ -100,3 +100,9 @@ instance (Monad m, MonadWriter w m) => MonadWriter w (IdentityT m) where
   tell w = lift (tell w)
   listen m = IdentityT (listen (runIdentityT m))
   pass m = IdentityT (pass (runIdentityT m))
+
+instance Monoid w => MonadWriter w ((,) w) where
+  writer ~(a, w) = (w, a)
+  tell w = (w, ())
+  listen ~(w, a) = (w, (a, w))
+  pass ~(w, (a, f)) = (f w, a)

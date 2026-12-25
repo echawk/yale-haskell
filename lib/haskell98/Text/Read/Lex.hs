@@ -3,12 +3,13 @@
 module Text.Read.Lex (
     Lexeme(Char, String, Punc, Ident, Symbol, Number, EOF), Number,
     numberToInteger, numberToRational, numberToRangedRational, lex, expect,
-    hsLex, readIntP, readOctP, readDecP, readHexP
+    hsLex, readIntP, readOctP, readDecP, readHexP,
+    readBinP, isSymbolChar, lexChar, numberToFixed
   ) where
 
 import Prelude hiding (lex)
 import qualified Prelude as P
-import Data.Char (isAlpha, isDigit, isSpace, isOctDigit, isHexDigit, digitToInt)
+import Data.Char (isAlpha, isSymbol, isPunctuation, isDigit, isSpace, isOctDigit, isHexDigit, digitToInt, lexLitChar, readLitChar)
 import Data.Ratio ((%))
 import Text.ParserCombinators.ReadP (ReadP, readS_to_P, munch1)
 import qualified Text.ParserCombinators.ReadP as R
@@ -94,3 +95,21 @@ readOctP, readDecP, readHexP :: (Eq a, Num a) => ReadP a
 readOctP = readIntP 8 isOctDigit digitToInt
 readDecP = readIntP 10 isDigit digitToInt
 readHexP = readIntP 16 isHexDigit digitToInt
+
+readBinP :: (Eq a, Num a) => ReadP a
+readBinP = readIntP 2 (`elem` "01") digitToInt
+
+isSymbolChar :: Char -> Bool
+isSymbolChar c = c `notElem` "(),;[]`{}_\"'" && (isSymbol c || isPunctuation c)
+
+-- a character, perhaps escaped, as in a literal
+lexChar :: ReadP Lexeme
+lexChar = readS_to_P (\s -> [(Char c, rest) | (c, rest) <- readLitCharS s])
+  where readLitCharS s = P.concatMap one (lexLitChar s)
+        one (tok, rest) = [(c, rest) | (c, "") <- readLitChar tok]
+
+-- a number's integer part and its first N decimals, as an integer
+-- (Data.Fixed's reader)
+numberToFixed :: Integer -> Number -> Maybe (Integer, Integer)
+numberToFixed n (MkNumber r _) =
+  let i = truncate r in Just (i, truncate ((r - fromInteger i) * 10 ^ n))

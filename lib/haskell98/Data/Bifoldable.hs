@@ -4,11 +4,14 @@ module Data.Bifoldable (
     bifoldr', bifoldl', bitraverse_, bifor_, bimapM_, bisequence_,
     bisequenceA_, biasum, biList, binull, bilength, bielem, bisum,
     biproduct, biconcat, biconcatMap, biand, bior, biany, biall,
-    bimaximum, biminimum, bifind
+    bimaximum, biminimum, bifind,
+    bifoldr1, bifoldl1, bifoldrM, bifoldlM, biforM_, bimsum,
+    bimaximumBy, biminimumBy, binotElem
   ) where
 
 import Prelude hiding (foldr, maximum, minimum)
 import PreludeModern
+import qualified Prelude as P
 import Data.Functor.Const (Const(Const))
 import Data.Semigroup (Arg(Arg))
 import Data.Maybe (listToMaybe)
@@ -123,3 +126,31 @@ biminimum = minimum . biList
 
 bifind :: Bifoldable t => (a -> Bool) -> t a a -> Maybe a
 bifind p = listToMaybe . filter p . biList
+
+bifoldr1, bifoldl1 :: Bifoldable t => (a -> a -> a) -> t a a -> a
+bifoldr1 f t = case biList t of
+  [] -> error "bifoldr1: empty structure"
+  xs -> P.foldr1 f xs
+bifoldl1 f t = case biList t of
+  [] -> error "bifoldl1: empty structure"
+  xs -> P.foldl1 f xs
+
+bifoldrM :: (Bifoldable t, Monad m) => (a -> c -> m c) -> (b -> c -> m c) -> c -> t a b -> m c
+bifoldrM f g z0 xs = bifoldl (\k x z -> f x z >>= k) (\k x z -> g x z >>= k) return xs z0
+
+bifoldlM :: (Bifoldable t, Monad m) => (a -> b -> m a) -> (a -> c -> m a) -> a -> t b c -> m a
+bifoldlM f g z0 xs = bifoldr (\x k z -> f z x >>= k) (\x k z -> g z x >>= k) return xs z0
+
+biforM_ :: (Bifoldable t, Applicative f) => t a b -> (a -> f c) -> (b -> f d) -> f ()
+biforM_ = bifor_
+
+bimsum :: (Bifoldable t, Alternative f) => t (f a) (f a) -> f a
+bimsum = biasum
+
+-- (of equal greatest elements the last, of equal least the first)
+bimaximumBy, biminimumBy :: Bifoldable t => (a -> a -> Ordering) -> t a a -> a
+bimaximumBy cmp = bifoldr1 (\x y -> case cmp x y of { GT -> x; _ -> y })
+biminimumBy cmp = bifoldr1 (\x y -> case cmp x y of { GT -> y; _ -> x })
+
+binotElem :: (Bifoldable t, Eq a) => a -> t a a -> Bool
+binotElem x = not . bielem x

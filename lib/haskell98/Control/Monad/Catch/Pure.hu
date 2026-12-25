@@ -1,0 +1,3 @@
+:output $LIBRARYBIN/Control/Monad/Catch/
+:o= all
+Pure.hs

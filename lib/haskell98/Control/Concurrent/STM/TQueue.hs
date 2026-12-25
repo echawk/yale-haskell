@@ -4,4 +4,4 @@ module Control.Concurrent.STM.TQueue (
     unGetTQueue, peekTQueue, tryPeekTQueue
   ) where
 
-import Control.Concurrent.STM
+import ConcurrentSTMBase

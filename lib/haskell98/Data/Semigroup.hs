@@ -1,3 +1,4 @@
+{-# LANGUAGE DerivingStrategies, GeneralizedNewtypeDeriving, StandaloneDeriving #-}
 -- Data.Semigroup (base): Semigroup (PreludeModern's, with sconcat and
 -- stimes), and the semigroup newtypes.
 module Data.Semigroup (
@@ -128,3 +129,50 @@ instance Num a => Num (Max a) where
   abs (Max x) = Max (abs x)
   signum (Max x) = Max (signum x)
   fromInteger n = Max (fromInteger n)
+
+deriving newtype instance Bounded m => Bounded (WrappedMonoid m)
+instance Enum a => Enum (Min a) where
+  succ (Min a) = Min (succ a)
+  pred (Min a) = Min (pred a)
+  toEnum = Min . toEnum
+  fromEnum (Min a) = fromEnum a
+  enumFrom (Min a) = map Min (enumFrom a)
+  enumFromThen (Min a) (Min b) = map Min (enumFromThen a b)
+  enumFromTo (Min a) (Min b) = map Min (enumFromTo a b)
+  enumFromThenTo (Min a) (Min b) (Min c) = map Min (enumFromThenTo a b c)
+instance Enum a => Enum (Max a) where
+  succ (Max a) = Max (succ a)
+  pred (Max a) = Max (pred a)
+  toEnum = Max . toEnum
+  fromEnum (Max a) = fromEnum a
+  enumFrom (Max a) = map Max (enumFrom a)
+  enumFromThen (Max a) (Max b) = map Max (enumFromThen a b)
+  enumFromTo (Max a) (Max b) = map Max (enumFromTo a b)
+  enumFromThenTo (Max a) (Max b) (Max c) = map Max (enumFromThenTo a b c)
+instance Enum a => Enum (First a) where
+  succ (First a) = First (succ a)
+  pred (First a) = First (pred a)
+  toEnum = First . toEnum
+  fromEnum (First a) = fromEnum a
+  enumFrom (First a) = map First (enumFrom a)
+  enumFromThen (First a) (First b) = map First (enumFromThen a b)
+  enumFromTo (First a) (First b) = map First (enumFromTo a b)
+  enumFromThenTo (First a) (First b) (First c) = map First (enumFromThenTo a b c)
+instance Enum a => Enum (Last a) where
+  succ (Last a) = Last (succ a)
+  pred (Last a) = Last (pred a)
+  toEnum = Last . toEnum
+  fromEnum (Last a) = fromEnum a
+  enumFrom (Last a) = map Last (enumFrom a)
+  enumFromThen (Last a) (Last b) = map Last (enumFromThen a b)
+  enumFromTo (Last a) (Last b) = map Last (enumFromTo a b)
+  enumFromThenTo (Last a) (Last b) (Last c) = map Last (enumFromThenTo a b c)
+instance Enum a => Enum (WrappedMonoid a) where
+  succ (WrapMonoid a) = WrapMonoid (succ a)
+  pred (WrapMonoid a) = WrapMonoid (pred a)
+  toEnum = WrapMonoid . toEnum
+  fromEnum (WrapMonoid a) = fromEnum a
+  enumFrom (WrapMonoid a) = map WrapMonoid (enumFrom a)
+  enumFromThen (WrapMonoid a) (WrapMonoid b) = map WrapMonoid (enumFromThen a b)
+  enumFromTo (WrapMonoid a) (WrapMonoid b) = map WrapMonoid (enumFromTo a b)
+  enumFromThenTo (WrapMonoid a) (WrapMonoid b) (WrapMonoid c) = map WrapMonoid (enumFromThenTo a b c)

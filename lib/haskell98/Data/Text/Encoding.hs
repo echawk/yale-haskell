@@ -1,3 +1,4 @@
+{-# LANGUAGE PatternGuards #-}
 -- Data.Text.Encoding (text): Text to and from encoded ByteStrings.
 -- Yale Haskell's ByteStrings hold their bytes as Chars 0..255.
 module Data.Text.Encoding (
@@ -5,6 +6,8 @@ module Data.Text.Encoding (
     decodeLatin1, decodeASCII, encodeUtf16LE, encodeUtf16BE, encodeUtf32LE,
     encodeUtf32BE, decodeUtf16LE, decodeUtf16BE, decodeUtf32LE, decodeUtf32BE,
     utf8Bytes, utf8DecodeWith, encodeUtf8Builder, encodeUtf8BuilderEscaped,
+    decodeASCII', decodeASCIIPrefix, decodeUtf16LEWith, decodeUtf16BEWith,
+    decodeUtf32LEWith, decodeUtf32BEWith,
     Decoding(..), streamDecodeUtf8, streamDecodeUtf8With
   ) where
 
@@ -98,29 +101,56 @@ encodeUtf16BE t = bsFromString (utf16 True (T.unpack t))
 encodeUtf32LE t = bsFromString (concatMap (bytesOf 4 False . ord) (T.unpack t))
 encodeUtf32BE t = bsFromString (concatMap (bytesOf 4 True . ord) (T.unpack t))
 
-words16 :: Bool -> String -> [Int]
-words16 be (a : b : rest) =
-  (if be then ord a * 256 + ord b else ord b * 256 + ord a) : words16 be rest
-words16 _ _ = []
-
-fromUtf16 :: [Int] -> String
-fromUtf16 (h : l : rest)
-  | h >= 0xD800 && h < 0xDC00 && l >= 0xDC00 && l < 0xE000 =
-      chr (0x10000 + shiftL (h - 0xD800) 10 + (l - 0xDC00)) : fromUtf16 rest
-fromUtf16 (w : rest) = chr w : fromUtf16 rest
-fromUtf16 [] = []
-
 decodeUtf16LE, decodeUtf16BE, decodeUtf32LE, decodeUtf32BE :: B.ByteString -> T.Text
-decodeUtf16LE b = T.pack (fromUtf16 (words16 False (unBS b)))
-decodeUtf16BE b = T.pack (fromUtf16 (words16 True (unBS b)))
-decodeUtf32LE b = T.pack (words32 False (unBS b))
-decodeUtf32BE b = T.pack (words32 True (unBS b))
+decodeUtf16LE = decodeUtf16LEWith strictDecode
+decodeUtf16BE = decodeUtf16BEWith strictDecode
+decodeUtf32LE = decodeUtf32LEWith strictDecode
+decodeUtf32BE = decodeUtf32BEWith strictDecode
 
-words32 :: Bool -> String -> String
-words32 be (a : b : c : d : rest) =
-  let ws = map ord (if be then [a, b, c, d] else [d, c, b, a])
-  in chr (foldl (\x y -> x * 256 + y) 0 ws) : words32 be rest
-words32 _ _ = []
+decodeUtf16LEWith, decodeUtf16BEWith, decodeUtf32LEWith, decodeUtf32BEWith
+  :: OnDecodeError -> B.ByteString -> T.Text
+decodeUtf16LEWith h = T.pack . utf16Decode "UTF-16LE" h False . map ord . unBS
+decodeUtf16BEWith h = T.pack . utf16Decode "UTF-16BE" h True . map ord . unBS
+decodeUtf32LEWith h = T.pack . utf32Decode "UTF-32LE" h False . map ord . unBS
+decodeUtf32BEWith h = T.pack . utf32Decode "UTF-32BE" h True . map ord . unBS
+
+-- the handler's answer for an invalid unit at the bytes, one of which is
+-- passed over
+invalid :: String -> OnDecodeError -> ([Int] -> String) -> [Int] -> String
+invalid name h go bs = case h ("Data.Text.Internal.Encoding.Fusion.stream" ++ name ++ ": Invalid "
+                               ++ name ++ " stream") (Just (fromIntegral (head bs))) of
+  Just r -> r : go (drop 1 bs)
+  Nothing -> go (drop 1 bs)
+
+utf16Decode :: String -> OnDecodeError -> Bool -> [Int] -> String
+utf16Decode name h be = go
+  where
+    unit a b = if be then a * 256 + b else b * 256 + a
+    go [] = []
+    go bs@(a : b : r)
+      | u < 0xD800 || u > 0xDFFF = chr u : go r
+      | u < 0xDC00, c : d : r' <- r, l <- unit c d, l >= 0xDC00, l < 0xE000 =
+          chr (0x10000 + shiftL (u - 0xD800) 10 + (l - 0xDC00)) : go r'
+      where u = unit a b
+    go bs = invalid name h go bs
+
+utf32Decode :: String -> OnDecodeError -> Bool -> [Int] -> String
+utf32Decode name h be = go
+  where
+    go [] = []
+    go bs@(a : b : c : d : r)
+      | n < 0x110000 && (n < 0xD800 || n > 0xDFFF) = chr n : go r
+      where n = foldl (\x y -> x * 256 + y) 0 (if be then [a, b, c, d] else [d, c, b, a])
+    go bs = invalid name h go bs
+
+-- | Nothing when a byte is not ASCII.
+decodeASCII' :: B.ByteString -> Maybe T.Text
+decodeASCII' b = if B.all (< 0x80) b then Just (decodeLatin1 b) else Nothing
+
+-- | The longest ASCII prefix, and what is after it (with its first byte).
+decodeASCIIPrefix :: B.ByteString -> (T.Text, Maybe (Word8, B.ByteString))
+decodeASCIIPrefix b = case B.span (< 0x80) b of
+  (a, r) -> (decodeLatin1 a, fmap (\(w, _) -> (w, r)) (B.uncons r))
 
 encodeUtf8Builder :: T.Text -> BB.Builder
 encodeUtf8Builder = BB.byteString . encodeUtf8

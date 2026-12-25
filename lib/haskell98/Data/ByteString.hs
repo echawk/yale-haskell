@@ -1,3 +1,4 @@
+{-# LANGUAGE TypeFamilies #-}
 -- Data.ByteString (bytestring): ByteStrings as Word8s; the Char8
 -- functions with the bytes converted (Data.ByteString.Rep).
 module Data.ByteString (
@@ -15,7 +16,9 @@ module Data.ByteString (
     fromStrict, toStrict, fromChunks, toChunks,
     putStr, getLine, getContents, interact, readFile, writeFile,
     appendFile, hPutStr, hPut, hGetLine, hGetContents, hGet, hGetSome,
-    hGetNonBlocking
+    hGetNonBlocking, elemIndexEnd, findIndexEnd, initsNE, tailsNE,
+    packZipWith, scanl, scanl1, scanr, scanr1, isValidUtf8,
+    hPutNonBlocking, fromFilePath, toFilePath, StrictByteString
       , packCString, packCStringLen, useAsCString, useAsCStringLen
   ) where
 
@@ -23,7 +26,7 @@ import Prelude hiding (head, last, tail, init, null, length, map, reverse,
                        foldl, foldl1, foldr, foldr1, concat, concatMap, any,
                        all, maximum, minimum, replicate, take, drop,
                        splitAt, takeWhile, dropWhile, span, break, elem,
-                       notElem, filter, zip, zipWith, unzip, putStr,
+                       scanl, scanl1, scanr, scanr1, notElem, filter, zip, zipWith, unzip, putStr,
                        getLine, getContents, interact, readFile, writeFile,
                        appendFile)
 import qualified Prelude as P
@@ -35,7 +38,9 @@ import Data.ByteString.Char8 (empty, append, tail, init, null, length,
          isSuffixOf, isInfixOf, stripPrefix, stripSuffix, copy, fromStrict,
          toStrict, fromChunks, toChunks, putStr, getLine, getContents,
          interact, readFile, writeFile, appendFile, hPutStr, hPut,
-         hGetLine, hGetContents, hGet, hGetSome, hGetNonBlocking)
+         hGetLine, hGetContents, hGet, hGetSome, hGetNonBlocking,
+         initsNE, tailsNE, isValidUtf8, hPutNonBlocking, fromFilePath,
+         toFilePath, StrictByteString)
 import Data.ByteString.Rep
 import Data.Word (Word8)
 import Foreign.C.String (CString, CStringLen)
@@ -43,6 +48,8 @@ import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (peek, pokeByteOff)
 import Foreign.Marshal.Array (peekArray)
 import Foreign.Marshal.Alloc (allocaBytes)
+import qualified GHC.IsList
+import qualified DataDataBase as D
 
 infixl 9 !?
 
@@ -195,3 +202,38 @@ mapAccumR f acc b = case L.mapAccumR f acc (unpack b) of (a, xs) -> (a, pack xs)
 foldl1', foldr1' :: (Word8 -> Word8 -> Word8) -> ByteString -> Word8
 foldl1' = foldl1
 foldr1' = foldr1
+
+elemIndexEnd :: Word8 -> ByteString -> Maybe Int
+elemIndexEnd w = C.elemIndexEnd (w2c w)
+
+findIndexEnd :: (Word8 -> Bool) -> ByteString -> Maybe Int
+findIndexEnd p = C.findIndexEnd (onW p)
+
+packZipWith :: (Word8 -> Word8 -> Word8) -> ByteString -> ByteString -> ByteString
+packZipWith f a b = pack (zipWith f a b)
+
+scanl, scanr :: (Word8 -> Word8 -> Word8) -> Word8 -> ByteString -> ByteString
+scanl f z = pack . P.scanl f z . unpack
+scanr f z = pack . P.scanr f z . unpack
+
+scanl1, scanr1 :: (Word8 -> Word8 -> Word8) -> ByteString -> ByteString
+scanl1 f = pack . P.scanl1 f . unpack
+scanr1 f = pack . P.scanr1 f . unpack
+
+instance GHC.IsList.IsList ByteString where
+  type Item ByteString = Word8
+  fromList = pack
+  toList = unpack
+
+packConstr :: D.Constr
+packConstr = D.mkConstr packDataType "pack" [] D.Prefix
+packDataType :: D.DataType
+packDataType = D.mkDataType "Data.ByteString.ByteString" [packConstr]
+
+instance D.Data ByteString where
+  gfoldl f z s = z pack `f` unpack s
+  toConstr _ = packConstr
+  gunfold k z c = case D.constrIndex c of
+    1 -> k (z pack)
+    _ -> error "gunfold"
+  dataTypeOf _ = packDataType

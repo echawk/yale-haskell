@@ -2,8 +2,7 @@
 -- (Data.Typeable).
 module Data.Dynamic (
     Dynamic, toDyn, fromDynamic, fromDyn, dynTypeRep, dynApply, dynApp,
-    -- (base re-exports Data.Typeable: JHC's TypeRep)
-    module Data.Typeable
+    Typeable
   ) where
 
 import Data.Typeable

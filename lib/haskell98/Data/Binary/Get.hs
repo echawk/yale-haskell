@@ -12,7 +12,7 @@ module Data.Binary.Get (
     getWord32le, getWord32host, getWord64be, getWord64le, getWord64host,
     getWordhost, getInt8, getInt16be, getInt16le, getInt16host, getInt32be,
     getInt32le, getInt32host, getInt64be, getInt64le, getInt64host,
-    getInthost, getFloatbe, getFloatle, getFloathost, getDoublebe,
+    isolate, getInthost, getFloatbe, getFloatle, getFloathost, getDoublebe,
     getDoublele, getDoublehost,
     -- for Data.Binary.Put and Data.Binary
     word32ToFloat, word64ToDouble, getBytesString
@@ -66,7 +66,7 @@ instance MonadPlus Get where
   mplus = (<|>)
 
 input :: L.ByteString -> String
-input (LI.LBS b) = unBS b
+input = LI.unpackChars
 
 runGetOrFail :: Get a -> L.ByteString
              -> Either (L.ByteString, ByteOffset, String) (L.ByteString, ByteOffset, a)
@@ -75,7 +75,7 @@ runGetOrFail g lbs = case unGet g (input lbs) 0 of
   Left (rest, n, msg) -> Left (lazy rest, n, msg)
 
 lazy :: String -> L.ByteString
-lazy s = LI.LBS (bsFromString s)
+lazy = LI.packChars
 
 runGet :: Get a -> L.ByteString -> a
 runGet g lbs = case runGetOrFail g lbs of
@@ -99,7 +99,7 @@ pushChunk (Partial k) c = k (Just c)
 pushChunk d _ = d
 
 pushChunks :: Decoder a -> L.ByteString -> Decoder a
-pushChunks d (LI.LBS b) = pushChunk d b
+pushChunks d b = LI.foldlChunks pushChunk d b
 
 pushEndOfInput :: Decoder a -> Decoder a
 pushEndOfInput (Partial k) = k Nothing
@@ -230,3 +230,17 @@ getDoublehost = getDoublele
 -- | binary's old name for getByteString (JHC's).
 getBytes :: Int -> Get S.ByteString
 getBytes = getByteString
+
+-- | The parser run on the next N bytes alone, which it must use up.
+isolate :: Int -> Get a -> Get a
+isolate n0 act
+  | n0 < 0 = fail "isolate: negative size"
+  | otherwise = Get (\s n ->
+      let (a, b) = splitAt n0 s
+          short = length a < n0
+      in case unGet act a n of
+           Left (r, n', msg) -> Left (r ++ b, n', if short then "demandInput: not enough bytes" else msg)
+           Right (x, r, n')
+             | n' - n == fromIntegral n0 -> Right (x, b, n')
+             | otherwise -> Left (r ++ b, n', "isolate: the decoder consumed " ++ show (n' - n)
+                                  ++ " bytes which is less than the expected " ++ show n0 ++ " bytes"))

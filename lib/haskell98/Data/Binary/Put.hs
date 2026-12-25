@@ -1,6 +1,6 @@
 -- Data.Binary.Put (binary): encoding, a writer of Data.Binary.Builder.
 module Data.Binary.Put (
-    Put, PutM(..), runPut, runPutM, putBuilder, execPut, flush,
+    Put, PutM(..), unPut, putShortByteString, runPut, runPutM, putBuilder, execPut, flush,
     putWord8, putInt8, putByteString, putLazyByteString,
     putWord16be, putWord32be, putWord64be, putInt16be, putInt32be,
     putInt64be, putFloatbe, putDoublebe, putWord16le, putWord32le,
@@ -15,6 +15,7 @@ import PreludeModern (Semigroup((<>)), Monoid(mempty, mappend))
 import Control.Applicative (Applicative(pure, (<*>)))
 import qualified Data.ByteString as S
 import qualified Data.ByteString.Lazy as L
+import Data.ByteString.Short (ShortByteString)
 import Data.Binary.Builder (Builder, toLazyByteString)
 import qualified Data.Binary.Builder as B
 import Data.Int
@@ -68,6 +69,8 @@ putInt8 :: Int8 -> Put
 putInt8 = putWord8 . fromIntegral
 putByteString :: S.ByteString -> Put
 putByteString = tell . B.fromByteString
+putShortByteString :: ShortByteString -> Put
+putShortByteString = tell . B.fromShortByteString
 putLazyByteString :: L.ByteString -> Put
 putLazyByteString = tell . B.fromLazyByteString
 

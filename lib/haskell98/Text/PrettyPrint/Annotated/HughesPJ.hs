@@ -88,7 +88,7 @@ module Text.PrettyPrint.Annotated.HughesPJ (
     ) where
 #endif
 
-import Control.DeepSeq ( NFData(rnf) )
+import ControlDeepSeqBase ( NFData(rnf) )
 import Data.Function   ( on )
 import PreludeModern   ( Monoid(mempty, mappend) )
 #if __GLASGOW_HASKELL__ >= 803

@@ -26,7 +26,7 @@ module Text.Parsec.Pos
     , updatePosChar, updatePosString
     ) where
 
-import Data.Data (Data)
+import DataDataBase (Data)
 import Data.Typeable (Typeable)
 
 -- < Source positions: a file name, a line and a column

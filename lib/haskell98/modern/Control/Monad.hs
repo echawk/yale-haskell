@@ -7,7 +7,7 @@
 -- MonadFail's, as base's Control.Monad exports it (logict's import
 -- Control.Monad (Monad(..), fail)), not the core Monad's.
 module Control.Monad (
-    Functor(fmap), Monad((>>=), (>>), return), MonadFail(fail),
+    Functor(fmap, (<$)), Monad((>>=), (>>), return), MonadFail(fail),
     MonadPlus(mzero, mplus),
     mapM, mapM_, forM, forM_, sequence, sequence_, (=<<), (>=>), (<=<),
     forever, void, join, msum, filterM, mapAndUnzipM, zipWithM, zipWithM_,

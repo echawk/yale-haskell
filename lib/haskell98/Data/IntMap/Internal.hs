@@ -1,3 +1,4 @@
+{-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE BangPatterns #-}
 #ifdef __GLASGOW_HASKELL__
@@ -321,6 +322,11 @@ module Data.IntMap.Internal (
     , mapGentlyWhenMatched
     ) where
 
+-- Yale Haskell (tools/gen/import-containers.py):
+import qualified GHC.IsList as Yale
+import qualified DataDataBase as Yale
+
+
 import Data.Functor.Identity (Identity (..))
 import Data.Semigroup (Semigroup(stimes))
 #if !(MIN_VERSION_base(4,11,0))
@@ -329,7 +335,7 @@ import Data.Semigroup (Semigroup((<>)))
 import Data.Semigroup (stimesIdempotentMonoid)
 import Data.Functor.Classes
 
-import Control.DeepSeq (NFData(rnf),NFData1(liftRnf))
+import ControlDeepSeqBase (NFData(rnf),NFData1(liftRnf))
 import Data.Bits
 import qualified Data.Foldable as Foldable
 import Data.Maybe (fromMaybe)
@@ -4552,3 +4558,25 @@ withEmpty bars = "   ":bars
 --
 -- Writing `GHC.Exts.inline unionWith` doesn't also inline the body of
 -- unionWithKey. If the user wants that, they have to use unionWithKey instead.
+
+-- Yale Haskell (tools/gen/import-containers.py):
+
+instance Yale.IsList (IntMap a) where
+  type Item (IntMap a) = (Int, a)
+  fromList = fromList
+  toList = toList
+
+instance Yale.Data a => Yale.Data (IntMap a) where
+  gfoldl f z m = z fromList `f` toList m
+  toConstr _ = yaleFromListConstr
+  gunfold k z c = case Yale.constrIndex c of
+    1 -> k (z fromList)
+    _ -> error "gunfold"
+  dataTypeOf _ = yaleDataType
+  dataCast1 f = Yale.gcast1 f
+
+yaleFromListConstr :: Yale.Constr
+yaleFromListConstr = Yale.mkConstr yaleDataType "fromList" [] Yale.Prefix
+
+yaleDataType :: Yale.DataType
+yaleDataType = Yale.mkDataType "Data.IntMap.Internal.IntMap" [yaleFromListConstr]

@@ -58,3 +58,12 @@ unsafeIOToST = ST
 
 unsafeSTToIO :: ST s a -> IO a
 unsafeSTToIO (ST io) = io
+
+instance Semigroup a => Semigroup (ST s a) where
+  (<>) = liftA2 (<>)
+
+instance Monoid a => Monoid (ST s a) where
+  mempty = pure mempty
+
+instance Show (ST s a) where
+  showsPrec _ _ = showString "<<ST action>>"

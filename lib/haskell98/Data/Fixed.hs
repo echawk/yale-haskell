@@ -7,6 +7,8 @@ module Data.Fixed (
     E0, Uni, E1, Deci, E2, Centi, E3, Milli, E6, Micro, E9, Nano, E12, Pico
   ) where
 
+import ControlDeepSeqBase (NFData(rnf))
+
 div' :: (Real a, Integral b) => a -> a -> b
 div' n d = floor (toRational n / toRational d)
 
@@ -117,3 +119,6 @@ showFixed chopZeros fa@(MkFixed a)
         ds = let s = show d in replicate (digits - length s) '0' ++ s
         ds' = if chopZeros then reverse (dropWhile (== '0') (reverse ds)) else ds
         frac = if digits == 0 || null ds' then "" else '.' : ds'
+
+instance NFData (Fixed a) where
+  rnf x = x `seq` ()

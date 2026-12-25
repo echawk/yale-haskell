@@ -2,7 +2,8 @@
 -- transformer.
 module Control.Monad.Trans.Cont (
     ContT(ContT, runContT), Cont, cont, runCont, evalContT, evalCont,
-    mapContT, withContT, callCC, resetT, shiftT, reset, shift
+    mapContT, withContT, callCC, resetT, shiftT, reset, shift,
+    mapCont, withCont, liftLocal
   ) where
 
 import PreludeModern
@@ -63,3 +64,19 @@ instance MonadTrans (ContT r) where
 
 instance MonadIO m => MonadIO (ContT r m) where
   liftIO = lift . liftIO
+
+mapCont :: (r -> r) -> Cont r a -> Cont r a
+mapCont f = mapContT (Identity . f . runIdentity)
+
+withCont :: ((b -> r) -> (a -> r)) -> Cont r a -> Cont r b
+withCont f = withContT ((Identity .) . f . (runIdentity .))
+
+-- a local environment for the continuation's monad (a reader's local)
+liftLocal :: Monad m => m r' -> ((r' -> r') -> m r -> m r) ->
+             (r' -> r') -> ContT r m a -> ContT r m a
+liftLocal ask local f m = ContT (\c -> do
+  r <- ask
+  local f (runContT m (local (const r) . c)))
+
+instance MonadFail m => MonadFail (ContT r m) where
+  fail msg = ContT (\_ -> fail msg)

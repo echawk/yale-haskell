@@ -4,7 +4,7 @@ module Control.Arrow (
     returnA, (^>>), (>>^), (<<^), (^<<), (>>>), (<<<),
     ArrowZero(zeroArrow), ArrowPlus((<+>)),
     ArrowChoice(left, right, (+++), (|||)), ArrowApply(app),
-    ArrowLoop(loop), Category,
+    ArrowLoop(loop),
     ArrowMonad(ArrowMonad), leftApp
   ) where
 
@@ -13,6 +13,7 @@ import qualified Prelude as P
 import Control.Category
 import Monad (MonadPlus(mzero, mplus))
 import PreludeModern (Applicative(pure, (<*>)), Alternative(empty, (<|>)))
+import Control.Monad.Fix (MonadFix(mfix))
 
 infixr 5 <+>
 infixr 3 ***
@@ -52,16 +53,20 @@ instance Monad m => Arrow (Kleisli m) where
   first (Kleisli f) = Kleisli (\ ~(b, d) -> f b >>= \c -> return (c, d))
   second (Kleisli f) = Kleisli (\ ~(d, b) -> f b >>= \c -> return (d, c))
 
-instance Monad m => Functor (Kleisli m a) where
-  fmap f (Kleisli g) = Kleisli (\x -> g x >>= (return P.. f))
+instance Functor m => Functor (Kleisli m a) where
+  fmap f (Kleisli g) = Kleisli (\x -> fmap f (g x))
 
-instance Monad m => Applicative (Kleisli m a) where
-  pure x = Kleisli (\_ -> return x)
-  Kleisli f <*> Kleisli g = Kleisli (\x -> f x >>= \h -> g x >>= (return P.. h))
+instance Applicative m => Applicative (Kleisli m a) where
+  pure x = Kleisli (\_ -> pure x)
+  Kleisli f <*> Kleisli g = Kleisli (\x -> f x <*> g x)
 
-instance MonadPlus m => Alternative (Kleisli m a) where
-  empty = Kleisli (\_ -> mzero)
-  Kleisli f <|> Kleisli g = Kleisli (\x -> f x `mplus` g x)
+instance Alternative m => Alternative (Kleisli m a) where
+  empty = Kleisli (\_ -> empty)
+  Kleisli f <|> Kleisli g = Kleisli (\x -> f x <|> g x)
+
+-- (value recursion: the result fed back is mfix's)
+instance MonadFix m => ArrowLoop (Kleisli m) where
+  loop (Kleisli f) = Kleisli (\b -> mfix (\ ~(_, d) -> f (b, d)) >>= return P.. fst)
 
 instance Monad m => Monad (Kleisli m a) where
   Kleisli f >>= k = Kleisli (\x -> f x >>= \a -> runKleisli (k a) x)

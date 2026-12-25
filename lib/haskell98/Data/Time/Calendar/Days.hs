@@ -4,8 +4,8 @@
 
 module Data.Time.Calendar.Days where
 
-import Control.DeepSeq
-import Data.Data
+import ControlDeepSeqBase
+import DataDataBase
 import Data.Ix
 import Data.Time.Calendar.Private
 import GHC.Generics

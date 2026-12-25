@@ -1,7 +1,8 @@
 -- Data.Bitraversable (base): traversals of the two parameters of a type.
 module Data.Bitraversable (
     Bitraversable(bitraverse), bisequenceA, bisequence, bimapM, bifor,
-    bimapDefault, bifoldMapDefault
+    bimapDefault, bifoldMapDefault,
+    biforM, bimapAccumL, bimapAccumR
   ) where
 
 import PreludeModern
@@ -59,3 +60,31 @@ bimapDefault f g = runIdentity . bitraverse (Identity . f) (Identity . g)
 
 bifoldMapDefault :: (Bitraversable t, Monoid m) => (a -> m) -> (b -> m) -> t a b -> m
 bifoldMapDefault f g = getConst . bitraverse (Const . f) (Const . g)
+
+biforM :: (Bitraversable t, Applicative f) => t a b -> (a -> f c) -> (b -> f d) -> f (t c d)
+biforM = bifor
+
+newtype StateL s a = StateL (s -> (s, a))
+runStateL :: StateL s a -> s -> (s, a)
+runStateL (StateL f) = f
+instance Functor (StateL s) where
+  fmap f (StateL k) = StateL (\s -> let (s', v) = k s in (s', f v))
+instance Applicative (StateL s) where
+  pure x = StateL (\s -> (s, x))
+  StateL kf <*> StateL kv =
+    StateL (\s -> let { (s', f) = kf s; (s'', v) = kv s' } in (s'', f v))
+
+newtype StateR s a = StateR (s -> (s, a))
+runStateR :: StateR s a -> s -> (s, a)
+runStateR (StateR f) = f
+instance Functor (StateR s) where
+  fmap f (StateR k) = StateR (\s -> let (s', v) = k s in (s', f v))
+instance Applicative (StateR s) where
+  pure x = StateR (\s -> (s, x))
+  StateR kf <*> StateR kv =
+    StateR (\s -> let { (s', v) = kv s; (s'', f) = kf s' } in (s'', f v))
+
+bimapAccumL, bimapAccumR :: Bitraversable t
+  => (a -> b -> (a, c)) -> (a -> d -> (a, e)) -> a -> t b d -> (a, t c e)
+bimapAccumL f g s t = runStateL (bitraverse (\b -> StateL (\a -> f a b)) (\d -> StateL (\a -> g a d)) t) s
+bimapAccumR f g s t = runStateR (bitraverse (\b -> StateR (\a -> f a b)) (\d -> StateR (\a -> g a d)) t) s

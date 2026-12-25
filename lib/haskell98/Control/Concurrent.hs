@@ -7,15 +7,19 @@ module Control.Concurrent (
     ThreadId, myThreadId, forkIO, forkFinally, forkIOWithUnmask, forkOS,
     forkOSWithUnmask, forkOnWithUnmask,
     forkOn, killThread, throwTo, yield, threadDelay, getNumCapabilities,
-    threadWaitRead, threadWaitWrite,
+    threadWaitRead, threadWaitWrite, threadWaitReadSTM, threadWaitWriteSTM,
     setNumCapabilities, rtsSupportsBoundThreads, isCurrentThreadBound,
     runInBoundThread, runInUnboundThread,
     threadCapability, mkWeakThreadId,
-    module Control.Concurrent.MVar, module Control.Concurrent.Chan
+    module Control.Concurrent.MVar, module Control.Concurrent.Chan,
+    module Control.Concurrent.QSem, module Control.Concurrent.QSemN
   ) where
 
 import Control.Concurrent.MVar
 import Control.Concurrent.Chan
+import Control.Concurrent.QSem
+import Control.Concurrent.QSemN
+import STMBase (STM, atomically, retry, throwSTM, newTVarIO, readTVar, writeTVar)
 import Control.Exception (SomeException, AsyncException(ThreadKilled), try,
                           throwTo, fromException, mask, mask_, bracket_)
 import System.IO (hPutStrLn, stderr)
@@ -109,3 +113,20 @@ threadWaitRead, threadWaitWrite :: Fd -> IO ()
 threadWaitRead (Fd n) = primWaitFd (fromIntegral n) True
 threadWaitWrite (Fd n) = primWaitFd (fromIntegral n) False
 
+-- an STM action that waits until the descriptor is ready, and one that
+-- gives the waiting up
+threadWaitReadSTM, threadWaitWriteSTM :: Fd -> IO (STM (), IO ())
+threadWaitReadSTM = waitSTM threadWaitRead
+threadWaitWriteSTM = waitSTM threadWaitWrite
+
+waitSTM :: (Fd -> IO ()) -> Fd -> IO (STM (), IO ())
+waitSTM wait fd = do
+  v <- newTVarIO Nothing
+  t <- mask_ $ forkIO $ do
+    r <- try (withMaskState 0 (wait fd))
+    atomically (writeTVar v (Just r))
+  let ready = readTVar v >>= \r -> case r of
+        Nothing -> retry
+        Just (Right ()) -> return ()
+        Just (Left e) -> throwSTM (e :: SomeException)
+  return (ready, killThread t)

@@ -2,7 +2,8 @@
 module Control.Monad.Trans.Reader (
     ReaderT(ReaderT, runReaderT), Reader, runReader, mapReaderT, withReaderT,
     reader, ask, local, asks,
-    liftCallCC, liftCatch
+    liftCallCC, liftCatch,
+    mapReader, withReader
   ) where
 
 import Control.Monad.Fix (MonadFix(mfix))
@@ -13,6 +14,7 @@ import Monad (MonadPlus(mzero, mplus))
 import Control.Monad.Trans.Class
 import Control.Monad.IO.Class
 import Data.Functor.Identity
+import Control.Monad.Zip (MonadZip(mzipWith))
 
 newtype ReaderT r m a = ReaderT { runReaderT :: r -> m a }
 
@@ -81,3 +83,12 @@ instance Contravariant m => Contravariant (ReaderT r m) where
 
 instance MonadFix m => MonadFix (ReaderT r m) where
   mfix f = ReaderT (\r -> mfix (\a -> runReaderT (f a) r))
+
+mapReader :: (a -> b) -> Reader r a -> Reader r b
+mapReader f = mapReaderT (Identity . f . runIdentity)
+
+withReader :: (r' -> r) -> Reader r a -> Reader r' a
+withReader = withReaderT
+
+instance MonadZip m => MonadZip (ReaderT r m) where
+  mzipWith f (ReaderT m) (ReaderT n) = ReaderT (\a -> mzipWith f (m a) (n a))

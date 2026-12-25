@@ -1,3 +1,4 @@
+{-# LANGUAGE DerivingStrategies, GeneralizedNewtypeDeriving, StandaloneDeriving #-}
 -- Data.Ord (base)
 module Data.Ord (
     Ord(compare, (<), (<=), (>), (>=), max, min), Ordering(LT, EQ, GT),
@@ -5,6 +6,7 @@ module Data.Ord (
   ) where
 
 import qualified PreludeModern as M
+import Data.Bits (Bits, FiniteBits)
 
 comparing :: Ord a => (b -> a) -> b -> b -> Ordering
 comparing f x y = compare (f x) (f y)
@@ -56,3 +58,22 @@ instance Num a => Num (Down a) where
   abs (Down x) = Down (abs x)
   signum (Down x) = Down (signum x)
   fromInteger n = Down (fromInteger n)
+
+deriving newtype instance Ix a => Ix (Down a)
+deriving newtype instance Real a => Real (Down a)
+deriving newtype instance Fractional a => Fractional (Down a)
+deriving newtype instance Floating a => Floating (Down a)
+deriving newtype instance RealFrac a => RealFrac (Down a)
+deriving newtype instance RealFloat a => RealFloat (Down a)
+
+-- (since 4.14 the least is the greatest of a)
+instance Bounded a => Bounded (Down a) where
+  minBound = Down maxBound
+  maxBound = Down minBound
+
+instance Read a => Read (Down a) where
+  readsPrec d = readParen (d > 10)
+    (\r -> [(Down x, t) | ("Down", s) <- lex r, (x, t) <- readsPrec 11 s])
+
+deriving newtype instance Bits a => Bits (Down a)
+deriving newtype instance FiniteBits a => FiniteBits (Down a)

@@ -233,6 +233,14 @@ formatRealFloat fmt decs x
                    [d]   -> d : ".0e" ++ show (e-1)
                    d:ds  -> d : '.' : ds ++ 'e':show (e-1)
           
+              Just dec | dec <= 0 ->	-- base's: one digit and no point
+                case is of
+                  [] -> "0e0"
+                  _ ->
+                    let (ei, is') = roundTo base 1 is
+                        d:_ = map intToDigit
+                                  (if ei > 0 then init is' else is')
+                    in d : 'e' : show (e-1+ei)
               Just dec ->
                 let dec' = max dec 1 in
                 case is of
@@ -273,14 +281,16 @@ formatRealFloat fmt decs x
     
 
 roundTo :: Int -> Int -> [Int] -> (Int, [Int])
-roundTo base d is = case f d is of
+-- (a tie goes to the even digit, as in GHC; the Report's code rounds it up)
+roundTo base d is = case f d True is of
                 (0, is) -> (0, is)
                 (1, is) -> (1, 1 : is)
   where b2 = base `div` 2
-        f n [] = (0, replicate n 0)
-        f 0 (i:_) = (if i >= b2 then 1 else 0, [])
-        f d (i:is) = 
-            let (c, ds) = f (d-1) is
+        f n _ [] = (0, replicate n 0)
+        f 0 e (i:is) | i == b2 && e && all (== 0) is = (0, [])
+                     | otherwise = (if i >= b2 then 1 else 0, [])
+        f d _ (i:is) = 
+            let (c, ds) = f (d-1) (even i) is
                 i' = c + i
             in  if i' == base then (1, 0:ds) else (0, i':ds)
 

@@ -3,12 +3,13 @@
 module GHC.Float (
     castDoubleToWord64, castWord64ToDouble, castFloatToWord32,
     castWord32ToFloat, float2Double, double2Float, int2Double, double2Int,
-    int2Float, float2Int, word2Double, word2Float, floatToDigits, showFloat, log1p, expm1,
+    int2Float, float2Int, word2Double, word2Float, floatToDigits, showFloat,
     RealFloat(..), Floating(..)
   ) where
 
 import Data.Word (Word, Word32, Word64)
 import Numeric (floatToDigits, showFloat)
+import PreludeCore (Floating(..))
 
 float2Double :: Float -> Double
 float2Double = realToFrac
@@ -33,10 +34,6 @@ word2Double = fromIntegral
 
 word2Float :: Word -> Float
 word2Float = fromIntegral
-
-log1p, expm1 :: Floating a => a -> a
-log1p x = log (1 + x)
-expm1 x = exp x - 1
 
 -- The IEEE bits of a float with M mantissa bits, bias B, W bits in all.
 ieeeBits :: RealFloat a => Int -> Int -> a -> Integer

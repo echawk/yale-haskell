@@ -14,6 +14,8 @@ import Monad (MonadPlus(mzero, mplus))
 import Control.Monad.Trans.Class
 import Control.Monad.IO.Class
 import Data.Functor.Identity
+import Data.Functor.Classes
+import Control.Monad.Zip (MonadZip(mzipWith))
 
 newtype ExceptT e m a = ExceptT (m (Either e a))
 
@@ -128,3 +130,28 @@ instance Traversable f => Traversable (ExceptT e f) where
 instance MonadFix m => MonadFix (ExceptT e m) where
   mfix f = ExceptT (mfix (runExceptT . f . either (const bomb) id))
     where bomb = error "mfix (ExceptT): inner computation returned Left value"
+
+-- transformers' instances
+instance (Eq e, Eq1 m) => Eq1 (ExceptT e m) where
+  liftEq eq x y = liftEq (liftEq eq) (runExceptT x) (runExceptT y)
+
+instance (Ord e, Ord1 m) => Ord1 (ExceptT e m) where
+  liftCompare cmp x y = liftCompare (liftCompare cmp) (runExceptT x) (runExceptT y)
+
+instance (Read e, Read1 m) => Read1 (ExceptT e m) where
+  liftReadsPrec rp rl = readsData (readsUnaryWith (liftReadsPrec rp' rl') "ExceptT" ExceptT)
+    where rp' = liftReadsPrec rp rl
+          rl' = liftReadList rp rl
+
+instance (Show e, Show1 m) => Show1 (ExceptT e m) where
+  liftShowsPrec sp sl d m = showsUnaryWith (liftShowsPrec sp' sl') "ExceptT" d (runExceptT m)
+    where sp' = liftShowsPrec sp sl
+          sl' = liftShowList sp sl
+
+instance (Eq e, Eq1 m, Eq a) => Eq (ExceptT e m a) where (==) = eq1
+instance (Ord e, Ord1 m, Ord a) => Ord (ExceptT e m a) where compare = compare1
+instance (Read e, Read1 m, Read a) => Read (ExceptT e m a) where readsPrec = readsPrec1
+instance (Show e, Show1 m, Show a) => Show (ExceptT e m a) where showsPrec = showsPrec1
+
+instance MonadZip m => MonadZip (ExceptT e m) where
+  mzipWith f (ExceptT a) (ExceptT b) = ExceptT (mzipWith (liftA2 f) a b)
