@@ -236,13 +236,10 @@
 
 (define (prim.open-file-1 name mode)
   (let ((path  (native-pathname name)))
-    (when (lisp:ignore-errors
-	   (let ((p  (lisp:probe-file path)))
-	     (and p (null? (lisp:pathname-name p))
-		  (null? (lisp:pathname-type p)))))
-      (raise-io-error 'illegal-operation "openFile" "is a directory" name))
+    (when (directory-name? name)
+      (raise-io-error 'inappropriate-type "openFile" "is a directory" name))
     (when (and (eqv? mode 0) (not (lisp:probe-file path)))
-      (raise-io-error 'does-not-exist "openFile" "" name))
+      (raise-io-error 'does-not-exist "openFile" "No such file or directory" name))
     (with-host-io-errors "openFile" name
       (let ((stream
 	     (case mode

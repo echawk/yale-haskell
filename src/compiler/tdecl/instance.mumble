@@ -1056,7 +1056,14 @@
 			      (generate-dictionary-type inst (make-instance-type inst))
 			      (generate-mp-dictionary-type inst)))))
     (setf (signature-mcontext sig) (instance-mcontext inst))
-    (when (instance-has-ambiguous-method? inst)
+    ;; the dictionary's parameters are in the order of the head's type
+    ;; variables, as generate-dict-ref passes them: a multi-parameter
+    ;; constraint's variables would be numbered first (Cabal's
+    ;; instance (Newtype a b, Sep sep, Parsec b) => Parsec (List sep b a))
+    (when (or (instance-has-ambiguous-method? inst)
+	      (and (null? (instance-mp-types inst))
+		   (not (null? (instance-mcontext inst)))
+		   (not (null? (instance-context inst)))))
       (setf (signature-foralls sig) (instance-tyvars inst)))
     sig))
 
@@ -1171,7 +1178,7 @@
 ;;; context of an instance for every type gives no Eq or Show (instance
 ;;; (Container a b, Num b) => Num a).
 (define (num-stub-superclass? inst super)
-  (and (modern-module?)
+  (and (or (modern-module?) (dynamic *compiling-library?*))
        (eq? (instance-class inst) (core-symbol "Num"))
        (memq super (list (core-symbol "Eq") (core-symbol "Show")))
        (if (instance-catch-all? inst)
@@ -1179,7 +1186,12 @@
 	   (let ((super-inst (lookup-instance (instance-algdata inst) super)))
 	     (and super-inst
 		  (not (null? (instance-mcontext super-inst)))
-		  (null? (instance-mcontext inst)))))))
+		  ;; (Num (f a) => Num (Alt f a), Data.Monoid's: Num gives
+		  ;; no Eq in modern modules, as in GHC)
+		  (every (lambda (c)
+			   (eq? (class-ref-class (mp-context-class c))
+				(core-symbol "Num")))
+			 (instance-mcontext inst)))))))
 
 ;;; Whether a constraint of INST's context, or a superclass of one, is of
 ;;; class SUPER.

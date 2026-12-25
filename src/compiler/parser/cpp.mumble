@@ -163,13 +163,15 @@
 					(substring d (1+ eq) (string-length d))))
 	(cpp-define-line (string-append d " 1")))))
 
+;;; (a line's end may be CR LF: the CR is dropped, or a directive's last
+;;; word would have it)
 (define (read-file-text filename)
   (lisp:with-output-to-string (out)
     (call-with-input-file filename
       (lambda (port)
 	(do ((line (read-line port) (read-line port)))
 	    ((eof-object? line))
-	  (write-string line out)
+	  (write-string (lisp:string-right-trim '(#\return) line) out)
 	  (write-char #\newline out))))))
 
 ;;; Bird-style literate code (Report 9.4), as GHC's unlit: code lines lose

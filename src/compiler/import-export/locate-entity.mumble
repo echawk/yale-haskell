@@ -82,8 +82,10 @@
     (if (eq? group '#f)
 	(if (not force-error?)
 	    'not-found
-	    (remember-context entity
-	      (signal-entity-not-found name (module-name mod))))
+	    (begin
+	      (remember-context entity
+		(signal-entity-not-found name (module-name mod)))
+	      'error))
 	(let ((def (group-definition group)))
 	  (cond ((is-type? 'entity-var entity)
 		 group)

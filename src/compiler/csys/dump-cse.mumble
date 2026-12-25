@@ -145,7 +145,13 @@
 					 ,(cse-ref-code (dump-gtype-list (tuple-2-2 c)))))
 				(gtype-mcontext g))))))))
 	((ntyvar? g)
-	 (dump-gtype-1 (prune g)))
+	 (let ((ty (prune g)))
+	   ;; a variable that nothing decided, in the type of a binding the
+	   ;; monomorphism restriction keeps monomorphic (quick = (!), used
+	   ;; at Array Int (Acc u), in alex's lexers): GHC makes it Any
+	   (dump-gtype-1 (if (ntyvar? ty)
+			     (**ntycon (core-symbol "UnitType") '())
+			     ty))))
 	((ntyapp? g)
 	 (let* ((fun (dump-gtype-1 (ntyapp-fun g)))
 		(args (dump-gtype-list (ntyapp-args g))))

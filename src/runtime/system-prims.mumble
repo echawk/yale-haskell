@@ -325,7 +325,7 @@
 (define (check-rename-source location from want)
   (let ((kind  (file-kind from)))
     (cond ((not kind)
-	   (raise-io-error 'does-not-exist location "" from))
+	   (raise-io-error 'does-not-exist location "No such file or directory" from))
 	  ((not (eq? kind want))
 	   (raise-io-error 'illegal-operation location
 			   (if (eq? want 'file)
@@ -420,7 +420,9 @@
 (define (prim.set-current-directory name)
   (unless (eq? (file-kind name) 'directory)
     (raise-io-error (if (file-kind name) 'illegal-operation 'does-not-exist)
-		    "setCurrentDirectory" "" name))
+		    "setCurrentDirectory"
+		    (if (file-kind name) "Not a directory" "No such file or directory")
+		    name))
   (with-host-io-errors "setCurrentDirectory" name
     (if-posix (posix chdir name) '#f)
     (setf lisp:*default-pathname-defaults*

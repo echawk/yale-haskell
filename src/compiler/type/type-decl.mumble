@@ -25,7 +25,10 @@
 ;;; used polymorphically (polymorphic recursion).  Each signed variable
 ;;; gets its signature as its type first; the bindings without
 ;;; signatures are typed as a recursive group, then each signed binding
-;;; on its own, its body seeing its own variable at the signature.
+;;; on its own, its body seeing its own variable at the signature.  (A
+;;; signature of the enclosing binding's scoped variables alone gives no
+;;; polytype, and its context no dictionary: its binding is one of those
+;;; without signatures.  scoped-tyvars.mumble)
 
 (define (type-recursive-group decls)
   (let ((signed    '())
@@ -36,7 +39,11 @@
 	(type-recursive decls)
 	(begin
 	  (dolist (d signed)
-	    (let ((var  (decl-var d)))
+	    (let* ((var  (decl-var d))
+		   (sig  (var-signature var)))
+	      ;; (a use before its own turn sees it as it will be then)
+	      (when (scoped-gtype? sig)
+		(setf (var-signature var) (partial-scoped-signature sig)))
 	      (setf (var-type var) (var-signature var))))
 	  (when (not (null? unsigned))
 	    (type-unsigned-groups (reverse unsigned)))
@@ -64,7 +71,9 @@
     (and (pair? vars)
 	 (null? (cdr vars))
 	 (is-type? 'var-pat (valdef-lhs decl))
-	 (not (eq? (var-signature (var-ref-var (car vars))) '#f)))))
+	 (let ((sig  (var-signature (var-ref-var (car vars)))))
+	   (and sig (or (not (scoped-gtype? sig))
+			(not (eq? (partial-scoped-signature sig) '#f))))))))
 
 ;;; This typechecks a mutually recursive group of declarations (valdefs).
 ;;; Generate a monomorphic variable for each declaration and unify it with
@@ -567,6 +576,7 @@
 ;;; only (recursion-schemes' lambek :: (Recursive t, Corecursive t) => t
 ;;; -> Base t t, whose Base t t decides embed's type).
 (define (retry-family-equalities/given)
+  (retry-family-contexts)
   (when (not (null? *deferred-family-equalities*))
     (retry-family-equalities)))
 

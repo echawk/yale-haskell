@@ -122,6 +122,7 @@
     (when (lisp:probe-file errnos)
       (load-plain-cl-file errnos))))
 (load-plain-cl-file "src/base/base-runtime.lisp")
+(load-plain-cl-file "src/base/text-case.lisp")
 (load-plain-cl-file "src/base/text-runtime.lisp")
 (load-plain-cl-file "src/base/posix-runtime.lisp")
 ;;; Threads, parallel evaluation and GHC's primops, over CFFI's memory and

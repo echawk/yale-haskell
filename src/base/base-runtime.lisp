@@ -36,6 +36,20 @@
 (cl:defun prim.weak-alive (w)
   (cl:nth-value 1 (host-weak-pointer-value w)))
 
+;;; Stable names (System.Mem.StableName): each object named has a number,
+;;; as long as it is alive.  X may be a thunk: an evaluated one's value is
+;;; named, an unevaluated one itself.
+(cl:defvar *stable-names* (host-make-weak-key-table))
+(cl:defvar *stable-names-lock* (bordeaux-threads:make-lock "stable names"))
+(cl:defvar *stable-name-count* 0)
+
+(cl:defun prim.stable-name (x)
+  (cl:let ((object (if (forced? x) (unbox x) x)))
+    (bordeaux-threads:with-lock-held (*stable-names-lock*)
+      (cl:or (cl:gethash object *stable-names*)
+	     (cl:setf (cl:gethash object *stable-names*)
+		      (cl:incf *stable-name-count*))))))
+
 ;;; Mutable arrays (Data.Array.Base): simple vectors of unevaluated values,
 ;;; or, for an unboxed (element-strict) array whose newArray value is a
 ;;; Bool, a bit vector (see prim.vector-sel in array-prims.mumble).  Of
@@ -438,12 +452,16 @@
   0)
 
 (cl:defun prim.copy-file (from to)
-  (cl:with-open-file (in from :element-type '(cl:unsigned-byte 8))
-    (cl:with-open-file (out to :element-type '(cl:unsigned-byte 8)
-			       :direction :output :if-exists :supersede)
-      (cl:let ((buf (cl:make-array 65536 :element-type '(cl:unsigned-byte 8))))
-	(cl:loop for n = (cl:read-sequence buf in)
-		 while (cl:plusp n) do (cl:write-sequence buf out :end n)))))
+  (with-host-io-errors "copyFile" from
+    (cl:when (directory-name? from)
+      (raise-io-error 'inappropriate-type "copyFile" "is a directory" from))
+    (cl:with-open-file (in (native-pathname from) :element-type '(cl:unsigned-byte 8))
+      (with-host-io-errors "copyFile" to
+	(cl:with-open-file (out (native-pathname to) :element-type '(cl:unsigned-byte 8)
+						     :direction :output :if-exists :supersede)
+	  (cl:let ((buf (cl:make-array 65536 :element-type '(cl:unsigned-byte 8))))
+	    (cl:loop for n = (cl:read-sequence buf in)
+		     while (cl:plusp n) do (cl:write-sequence buf out :end n)))))))
   0)
 
 (cl:defun prim.find-executable (name)

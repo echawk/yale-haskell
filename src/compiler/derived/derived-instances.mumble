@@ -336,7 +336,10 @@
 		(setf insts (add-derivable-instance insts alg class '#f)))
 	       ;; Data (data.mumble), when every field has an instance
 	       ((and (data-class? class) (data-derivable? alg class))
-		(setf insts (add-derivable-instance insts alg class '#f)))
+		(let ((before insts))
+		  (setf insts (add-derivable-instance insts alg class '#f))
+		  (when (not (eq? insts before))
+		    (add-data-parameter-context (car insts) alg class))))
 	       ;; DeriveAnyClass (GHC): an empty instance, as GHC prefers
 	       ;; it to newtype deriving when both are on.  NFData,
 	       ;; Typeable and Lift too (GHC.Generics has only the class).

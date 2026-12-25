@@ -368,6 +368,7 @@
 	(cond ((family-app? etype)
 	       ;; undecided yet (TypeFamilies): the dictionaries are
 	       ;; looked for when the placeholders are resolved
+	       (defer-family-context etype classes)
 	       'OK)
 	      ((ntycon? etype)
 	       ;; (but those a polymorphic argument's context gives at the
@@ -783,6 +784,29 @@
 	 (and (> (length args1) arity)
 	      (eqv? (length args1) (length args2))
 	      (mp-types-equal? (list-head args1 arity) (list-head args2 arity))))))
+
+;;; The constraints a variable had when it became an undecided family
+;;; application, (application . classes): once that reduces to a variable,
+;;; they are that variable's, so that it can be defaulted (OverloadedLists'
+;;; Set.fromList [1], the literal's type Item l until l is [a]).
+
+(define *deferred-family-contexts* '())
+
+(define (defer-family-context type classes)
+  (when (< (length *deferred-family-contexts*) 200)
+    (push (cons type classes) *deferred-family-contexts*)))
+
+(define (retry-family-contexts)
+  (when (not (null? *deferred-family-contexts*))
+    (let ((pairs *deferred-family-contexts*))
+      (setf *deferred-family-contexts* '())
+      (dolist (p pairs)
+	(let ((type (prune (expand-ntype-synonym (prune (car p))))))
+	  (cond ((and (ntyvar? type) (not (ntyvar-read-only? type)))
+		 (setf (ntyvar-context type)
+		       (merge-contexts (cdr p) (ntyvar-context type))))
+		((family-app? type)
+		 (push p *deferred-family-contexts*))))))))
 
 (define (retry-family-equalities)
   ;; until none is decided: deciding one (Rep1 k y = Rep1 w (h x), with
