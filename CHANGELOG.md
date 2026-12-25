@@ -153,6 +153,9 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
     export.
   - Errors of files say what GHC's do: `f: openFile: does not exist (No
     such file or directory)`.
+  - **Threads:** a thread that waits to read one handle no longer stops the
+    others from using theirs; programs that run several processes could hang.
+    `timeout` ends a `readProcess` that takes too long.
   - **Compiler:** two local functions that call each other, with
     constraints on the enclosing signature's variables; the order of an
     instance's dictionaries when its context has a multi-parameter

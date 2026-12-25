@@ -351,8 +351,9 @@
 (cl:defun prim.text-h-put-str (h s)
   (check-writable h "hPutStr")
   (with-handle-errors "hPutStr" h
-    (cl:write-string s (handle-stream h))
-    (after-output h (cl:find #\Newline s)))
+    (with-write-lock h
+      (cl:write-string s (handle-stream h))
+      (after-output h (cl:find #\Newline s))))
   0)
 
 ;;; ByteString IO (Data.ByteString.Char8): a ByteString is a string of
