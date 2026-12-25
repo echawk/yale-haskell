@@ -1,0 +1,10 @@
+("Maybe Int","Maybe","Int")
+("Either [Char] Bool","Either [Char]","Bool")
+("Either (Maybe Int) Char","Either (Maybe Int)","Char")
+(Either Char Int,[Char,Int],Either Char)
+((Int,[Char]),[Int,[Char]],(,) Int)
+<<Maybe Char>>
+Just (Just 'c')
+Nothing
+True
+Just (Just 'x')

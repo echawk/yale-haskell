@@ -1,0 +1,30 @@
+("abcabcabca",'a',"\a\a\a\a")
+"1,2,3,4,5,6,"
+("xyzxy",["ab","cd","ab"])
+(4,"hello world and all that",True,GT,GT)
+(24,'h','t',"ello world and all that","hello world and all tha",Just ('h',"ello world and all that"),Just ("hello world and all tha",'t'))
+("HELLO WORLD AND ALL THAT","taht lla dna dlrow olleh","h-e-l-l-o- -w-o-r-l-d- -a-n-d- -a-l-l- -t-h-a-t")
+(("hello wo","rld and all that"),"orld and all that","l that","hello world and al")
+(("hello ","world and all that"),("hello world and all that",""),("hello world and all ","that"),("hello world and"," all that"))
+(["hello","world","and","all","that"],["hello","world","and","all","that"],["he","",""," w","r","d and a",""," that"],[],["","b",""])
+(["a","","b"],["a","","b"],"hello world and all that\nhello world and all that\n","hello world and all that  hello world and all that")
+(["aa","b","ccc"],["hello"," ","world"," ","and"," ","all"," ","that"])
+(["","a","ab","abc"],["abc","bc","c",""])
+(Just "orld and all that",Just "hello world and all ",True,False)
+(Just 6,Just 18,[2,3,9,17,18],Just 5,5,'l',Nothing)
+("hello world and all that",2265,'w',' ','w',' ')
+((24,"HeLlO WoRlD AnD AlL ThAt"),(24,"hElLo wOrLd aNd aLl tHaT"))
+("ahhlloowwwwwwwwwwwwwwwwww","hhlloowwwwwwwwwwwwwwwwww","wwwwwwwttttttttttttttttta","wwwwwwwttttttttttttttttt")
+([('h','x'),('e','y'),('l','z')],"zzz",("helloworldandallthat","    "),"heo word and a that","aabbcc")
+(Just (-12," rest"),Just (123456789012345678901,"x"),Nothing,["ad","be","c"],"hello world and all that, hello world and all that")
+([1,2,3,4],100000,GT)
+(Just 2,"\NUL\SOH\ETX\ACK","\ACK\ENQ\ETX",["","\SOH","\SOH\STX"],"\b\SI")
+[True,True,False,False,False,True,False,True]
+"caf\195\169"
+"\195\169\226\130\172x\NULH,"
+"01ff3fc00000c000000000000000"
+["1234.5","1.2345e3","1234.57","0.01","1.0e10","0.1"]
+("\ENQ\ETX\t","\ACK\EOT\n",Just (5,"\ETX\t"),("\ENQ","\ETX\t"),[5,3,9],Just 2,"\ENQ\ETX\t\ENQ\ETX\t\ENQ\ETX\t")
+(100000,4,12742320)
+("\NUL\SOH\STX\ETX\EOT",70000,29998,"\159end")
+True

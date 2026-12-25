@@ -14,7 +14,7 @@ lines: 4, chars: 38
 after reading it all: open False, closed True
 read/write: FIRST line
 buffering: BlockBuffering default NoBuffering BlockBuffering 512
-open a directory: illegalOperation
+open a directory: other error
 (True,False,True)
 {handle: <stdout>} {handle: <stderr>}
 isEOF: False

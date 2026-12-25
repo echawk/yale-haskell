@@ -1,0 +1,51 @@
+-- numbers
+(Identity 3,5 % 2,Down 4.0,[Identity 'a',Identity 'b',Identity 'c',Identity 'd'])
+(Down True,Sum {getSum = True},(All {getAll = False},Any {getAny = True}))
+([Identity 1,Identity 2,Identity 3],3,False)
+(8,Const 2,Down 16)
+(Ap {getAp = Just 11},(Ap {getAp = Identity False},Ap {getAp = Identity True}),Alt {getAlt = [1,2,3]})
+(Max {getMax = 4},[Min {getMin = 1},Min {getMin = 2},Min {getMin = 3},Min {getMin = 4}],97)
+-- read
+Identity (-3)
+  read back
+Just (Const "x")
+  read back
+[Down 2.5]
+  read back
+(Sum {getSum = 1},Product {getProduct = 2},Dual {getDual = "d"},All {getAll = True},Any {getAny = False})
+  read back
+(First {getFirst = Just 1},Last {getLast = Nothing})
+  read back
+Compose [Just 1,Nothing]
+  read back
+Pair [1] (Just 2)
+  read back
+[InL (Just 1),InR [2,3]]
+  read back
+(Alt {getAlt = Just 1},Ap {getAp = [2]})
+  read back
+U1 :*: Par1 {unPar1 = 'x'}
+  read back
+(Refl,HRefl)
+  read back
+-- storable
+(16,8,1.5 :+ 2.5)
+(4,4,Identity 3)
+(4,4,Down 'c')
+-- monads
+(("ac","bd",2),("ps","qt","ru",42))
+(Sum {getSum = (1,'x')},(1,3) :+ (2,4),(Dual {getDual = 1},Dual {getDual = 'c'}))
+(Right [1,2,4,8],[1,1,1])
+[1,1,1] :| [[2,2,2]]
+3
+[3,3,3]
+(Right 'a',Just "xy")
+-- lifted classes
+(GT,False,LT)
+(1 :+ 2)(Down 'x')(1,'c',"s")(1,2,'c',"s")
+[((1,'c',5)," rest")]
+(Just Refl,Just (Sum {getSum = 3}))
+-- the rest
+Stats {count = Sum {getSum = 4}, best = Max {getMax = 2}, names = ["a","b"]}
+(Identity "abc",[],[Proxy])
+(Identity [1,2],Compose Nothing)

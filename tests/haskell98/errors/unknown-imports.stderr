@@ -1,0 +1,23 @@
+tests/haskell98/errors/unknown-imports.hs:3:19: error: [ENTITY-NOT-FOUND]
+    The module Data.Char does not export `toUpperr'.
+    Perhaps you meant `toUpper'.
+  |
+3 | import Data.Char (toUpperr, isDigit)
+  |                   ^^^^^^^^
+tests/haskell98/errors/unknown-imports.hs:4:19: error: [ENTITY-NOT-FOUND]
+    The module Data.List does not export `sortt'.
+    Perhaps you meant `sort', `sortBy' or `sortOn'.
+  |
+4 | import Data.List (sortt, nub)
+  |                   ^^^^^
+tests/haskell98/errors/unknown-imports.hs:5:20: error: [MISSING-CONSTITUENT]
+    Maybe has no constructor Nada.
+  |
+5 | import Data.Maybe (Maybe (Nada), fromMayb)
+  |                    ^^^^^^^^^^^^
+tests/haskell98/errors/unknown-imports.hs:5:34: error: [ENTITY-NOT-FOUND]
+    The module Data.Maybe does not export `fromMayb'.
+    Perhaps you meant `fromMaybe'.
+  |
+5 | import Data.Maybe (Maybe (Nada), fromMayb)
+  |                                  ^^^^^^^^

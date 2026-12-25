@@ -1,0 +1,14 @@
+readFile: does not exist does not exist (No such file or directory) [does not exist]
+writeFile: does not exist does not exist (No such file or directory) [does not exist]
+appendFile: does not exist does not exist (No such file or directory) [does not exist]
+openFile: does not exist does not exist (No such file or directory) [does not exist]
+openBinaryFile: does not exist does not exist (No such file or directory) [does not exist]
+bytes readFile: does not exist does not exist (No such file or directory) [does not exist]
+text readFile: does not exist does not exist (No such file or directory) [does not exist]
+a directory: inappropriate type inappropriate type (is a directory)
+a directory, bytes: inappropriate type inappropriate type (is a directory)
+removeFile: does not exist does not exist (No such file or directory) [does not exist]
+listDirectory: does not exist does not exist (No such file or directory) [does not exist]
+renameFile: does not exist does not exist (No such file or directory) [does not exist]
+copyFile: does not exist does not exist (No such file or directory) [does not exist]
+setCurrentDirectory: does not exist does not exist (No such file or directory) [does not exist]

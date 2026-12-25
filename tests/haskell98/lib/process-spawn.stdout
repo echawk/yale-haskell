@@ -1,0 +1,6 @@
+from the shell
+ExitFailure 3
+hi
+ExitSuccess
+echoed
+ExitSuccess
