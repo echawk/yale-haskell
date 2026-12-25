@@ -77,7 +77,7 @@
 (define-syntax (c-fence)
   '(when *parallel-active*
      (ext:with-backend
-       :c/c++ (ffi:c-inline () () ':void "__sync_synchronize()" ':one-liner lisp:t)
+       :c/c++ (ffi:c-inline () () :void "__sync_synchronize()" :one-liner lisp:t)
        :bytecodes '#f)))
 
 (define-syntax (memory-barrier)

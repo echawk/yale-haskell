@@ -26,6 +26,10 @@ The owner asked for real Haskell programs after YHS-3.15.  Forty programs were f
 - Each handle has its own locks.  One lock served all, so a thread that waited in a read stopped every other thread's output, and a program running several processes could hang (GHC's process/T1780, a third of the time on a busy machine).
 - `readProcess` and its kin under `timeout`: the exception ends the process, as in GHC, instead of being reported as a program that does not exist or waited out (process/T8343).
 
+**ECL**
+- A file that ECL could not compile was passed over and its last good output loaded, so two builds ran with old code: `runtime-utils.mumble` since YHS-0.7 (a quoted keyword in the memory fence) and `base-runtime.lisp` in this ticket.  Both compile now, and a file that does not is an error.
+- `copyFile`, a program that does not exist, words outside ASCII in a command, and the case of a few letters (title-case digraphs, Georgian) as on SBCL.
+
 **Library**
 - About 610 instances of base, containers, mtl, transformers, deepseq and template-haskell, and 54 modules.  `ControlDeepSeqBase` and `DataDataBase` hold the classes NFData and Data without the instances that need half of the library, so that importing Control.Monad.State does not load it.
 - Lazy ByteString and lazy Text are lists of strict chunks (`tools/gen/lazy-chunked.py`, which replaces `lazy-bytestring.py`).

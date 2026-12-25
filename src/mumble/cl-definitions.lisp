@@ -1140,11 +1140,14 @@
   (let ((*compile-verbose* nil)
 	(*compile-print* nil))
     (handler-bind (#+sbcl (sb-ext:compiler-note #'muffle-warning))
-      (if binary
-	  (compile-file filename
-			:output-file
-			(ensure-directories-exist (expand-filename binary)))
-	  (compile-file filename)))))
+      ;; NIL is a file that could not be compiled (ECL): an old one's
+      ;; output is not to be taken for it
+      (or (if binary
+	      (compile-file filename
+			    :output-file
+			    (ensure-directories-exist (expand-filename binary)))
+	      (compile-file filename))
+	  (error "~A could not be compiled." filename)))))
 
 
 ;;; See cl-init.lisp for initialization of *lisp-binary-file-type*.
@@ -1604,16 +1607,26 @@
   #-(or sbcl abcl)
   (lambda (string)
     (let ((entry (assoc (char-code (char string 0))
-                        (if upper? *upcase-exceptions* '()))))
+                        (if upper? *upcase-exceptions* *downcase-exceptions*))))
       (if entry (string (code-char (cdr entry))) string))))
 
-;;; Lower-case letters whose Unicode upper case is not their CL
-;;; char-upcase (the mapping is not inverse), for hosts without a Unicode
-;;; database.
+;;; Letters whose Unicode upper or lower case is not their CL char-upcase
+;;; or char-downcase (the mapping is not inverse), for hosts without a
+;;; Unicode database; and Georgian's (Unicode 11), newer than their tables.
 (defparameter *upcase-exceptions*
-  '((181 . 924) (305 . 73) (383 . 83) (837 . 921) (962 . 931) (976 . 914)
-    (977 . 920) (981 . 934) (982 . 928) (1008 . 922) (1009 . 929)
-    (1013 . 917) (7835 . 7776) (8126 . 921)))
+  (append
+   '((181 . 924) (305 . 73) (383 . 83) (837 . 921) (962 . 931) (976 . 914)
+     (977 . 920) (981 . 934) (982 . 928) (1008 . 922) (1009 . 929)
+     (1013 . 917) (7835 . 7776) (8126 . 921)
+     (453 . 452) (456 . 455) (459 . 458) (498 . 497))
+   (loop for c from #x10D0 to #x10FF
+         unless (<= #x10FB c #x10FC) collect (cons c (+ c #xBC0)))))
+(defparameter *downcase-exceptions*
+  (append
+   '((304 . 105) (453 . 454) (456 . 457) (459 . 460) (498 . 499)
+     (1012 . 952) (7838 . 223) (8486 . 969) (8490 . 107) (8491 . 229))
+   (mapcar (lambda (p) (cons (cdr p) (car p)))
+           (remove #x10D0 *upcase-exceptions* :key #'car :test #'>))))
 
 ;;; Wrap an integer to a signed BITS-bit two's-complement value.
 

@@ -36,20 +36,6 @@
 (cl:defun prim.weak-alive (w)
   (cl:nth-value 1 (host-weak-pointer-value w)))
 
-;;; Stable names (System.Mem.StableName): each object named has a number,
-;;; as long as it is alive.  X may be a thunk: an evaluated one's value is
-;;; named, an unevaluated one itself.
-(cl:defvar *stable-names* (host-make-weak-key-table))
-(cl:defvar *stable-names-lock* (bordeaux-threads:make-lock "stable names"))
-(cl:defvar *stable-name-count* 0)
-
-(cl:defun prim.stable-name (x)
-  (cl:let ((object (if (forced? x) (unbox x) x)))
-    (bordeaux-threads:with-lock-held (*stable-names-lock*)
-      (cl:or (cl:gethash object *stable-names*)
-	     (cl:setf (cl:gethash object *stable-names*)
-		      (cl:incf *stable-name-count*))))))
-
 ;;; Mutable arrays (Data.Array.Base): simple vectors of unevaluated values,
 ;;; or, for an unboxed (element-strict) array whose newArray value is a
 ;;; Bool, a bit vector (see prim.vector-sel in array-prims.mumble).  Of
@@ -277,9 +263,26 @@
 
 (cl:defun process-command (argv has-env? env)
   (cl:let ((words (split-nul argv)))
-    (cl:if has-env?
-	   (cl:append (cl:list "/usr/bin/env" "-i") (split-nul env) words)
-	   words)))
+    (check-program (cl:first words))
+    (cl:mapcar #'process-word
+	       (cl:if has-env?
+		      (cl:append (cl:list "/usr/bin/env" "-i") (split-nul env) words)
+		      words))))
+
+;;; ECL starts a process before it knows whether there is such a program,
+;;; and wants the words as strings of the bytes.
+(cl:defun check-program (name)
+  #-ecl (cl:declare (cl:ignore name))
+  #+ecl
+  (cl:when (cl:if (cl:find #\/ name)
+		  (cl:not (cl:ignore-errors (cl:probe-file name)))
+		  (cl:string= (prim.find-executable name) ""))
+    (cl:error (make-io-error 'does-not-exist "createProcess"
+			     "No such file or directory" name cl:nil))))
+
+(cl:defun process-word (word)
+  #-ecl word
+  #+ecl (cl:map 'cl:base-string #'cl:identity (text-to-bytes word)))
 
 (cl:defun process-stream-arg (mode h)
   (cl:case mode
