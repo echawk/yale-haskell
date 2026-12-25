@@ -243,8 +243,9 @@ be accepted.
 - **Data.Text, Data.ByteString**: packed (2026-10-14): a Text is a
   Lisp string, a ByteString a Lisp string of characters 0..255
   (lib/haskell98/TextPrims.hi, src/base/text-runtime.lisp), the common
-  operations primitives, files read in one piece.  The lazy variants
-  are the strict types.  Pointer-level access (Data.ByteString.Unsafe,
+  operations primitives, files read in one piece.  The lazy variants are
+  lists of strict chunks, as GHC's (YHS-3.16; tools/gen/lazy-chunked.py).
+  Pointer-level access (Data.ByteString.Unsafe,
   .Internal's ForeignPtr) is not provided.
 - **Control.Concurrent, STM**: real threads (2026-10-26).  `forkIO`
   starts a host thread (bordeaux-threads; src/base/concurrent-runtime.lisp),
