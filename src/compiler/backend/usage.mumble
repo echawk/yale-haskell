@@ -1,0 +1,153 @@
+;;; usage.mumble -- a module's own functions that are used once, or not at all
+;;;
+;;; A function that its module does not export, and calls in one place, is
+;;; inlined there however big it is (within *once-max-size*): nothing is
+;;; copied, since the function itself is then gone.  Its caller's arguments
+;;; meet its body, and full laziness (float-out.mumble) sees through it:
+;;;
+;;;   go n = cdraw n . quadoct . octcsg n
+;;;   main = replicateM_ 1000 (.. go n pic ..)      -- octcsg n pic's part
+;;;                                                 -- without n: once
+;;;
+;;; as GHC does ("pre-inline unconditionally").  One that nothing refers to,
+;;; often because every call of it was inlined or specialized, is dropped,
+;;; which leaves less code to compile.
+;;;
+;;; The pass walks from the bindings that must stay: what the module
+;;; exports, and all that the compiler named itself (dictionaries, methods,
+;;; specializations: something other than the module's code may refer to
+;;; them).  It runs after some of the optimizer's passes; those it finds
+;;; used once, the next one inlines.  `--optimizers -once' turns it off.
+;;;
+;;; Not in the library, some of whose names the compiler puts in programs
+;;; (call-stacks.mumble's pushCallSite); nor in a module with Template Haskell, whose splices, here and in the
+;;; modules that import it, can name what is not exported; nor in one with
+;;; foreign exports, nor in the interactive system, where every name of a
+;;; program can be asked for.
+
+(define *once-max-size* 200)
+
+(define *usage-calls* '#f)	; variable -> its calls with all arguments
+(define *usage-others* '#f)	; variable -> its other references
+
+(define (removable-bindings? object)
+  (and (dynamic *haskell-batch-mode*)
+       (not (dynamic *compiling-library?*))
+       (let ((ok '#t)
+	     (last '#f))
+	 (dolist (var (flic-let-bindings object))
+	   (when (and ok (not (eq? (def-module var) last)))
+	     (setf last (def-module var))
+	     (let ((mod (table-entry *modules* last)))
+	       (when (or (not mod)
+			 (not (null? (module-foreign-exports mod)))
+			 (mem-string "TemplateHaskell" (module-extensions mod))
+			 (mem-string "TemplateHaskellQuotes" (module-extensions mod)))
+		 (setf ok '#f)))))
+	 ok)))
+
+(define (removable-binding? var)
+  (and (not (def-exported? var))
+       (not (method-var? var))
+       (haskell-identifier? (symbol->string (def-name var)))
+       (not (and (eq? (def-name var) (cdr *main-is*))
+		 (eq? (def-module var) (car *main-is*))))))
+
+;;; Whether a name is one that a program can give (the compiler's own have a
+;;; - or @ or ; in them, or are operators here: those stay).
+(define (haskell-identifier? name)
+  (and (> (string-length name) 0)
+       (lisp:every (lambda (c)
+		     (or (lisp:alphanumericp c) (memv c '(#\_ #\'))))
+		   name)))
+
+;;; Drops the unused bindings of OBJECT, a module's top-level let, and sets
+;;; *used-once*.  CONSTANTS are bindings that will be added to it.
+
+(define (find-usage object constants)
+  (setf *used-once* '())
+  (when (removable-bindings? object)
+    (let ((queue '())
+	  (live  (lisp:make-hash-table :test 'lisp:eq))
+	  (own   (lisp:make-hash-table :test 'lisp:eq)))
+      (dynamic-let ((*usage-calls*  (lisp:make-hash-table :test 'lisp:eq))
+		    (*usage-others* (lisp:make-hash-table :test 'lisp:eq)))
+	(flet ((mark (var)
+		 (when (not (lisp:gethash var live))
+		   (lisp:setf (lisp:gethash var live) '#t)
+		   (push var queue))))
+	  (dolist (var (flic-let-bindings object))
+	    (if (removable-binding? var)
+		(lisp:setf (lisp:gethash var own) '#t)
+		(mark var)))
+	  (dolist (var constants) (mark var))
+	  (let ((seen (lambda (var) (when (lisp:gethash var own) (mark var)))))
+	    (do () ((null? queue))
+	      (let ((var (pop queue)))
+		(when (var-value var)
+		  (dynamic-let ((*usage-calls* (if (small-exported? var)
+						   (dynamic *usage-others*)
+						   (dynamic *usage-calls*))))
+		    (usage-walk (var-value var) seen)))
+		(when (var-inline-value var)
+		  (usage-walk (var-inline-value var) seen))))))
+	(setf (flic-let-bindings object)
+	      (lisp:remove-if
+		(lambda (var)
+		  (and (lisp:gethash var own) (not (lisp:gethash var live))))
+		(flic-let-bindings object)))
+	(dolist (var (flic-let-bindings object))
+	  (when (and (lisp:gethash var own)
+		     (eqv? (lisp:gethash var (dynamic *usage-calls*) 0) 1)
+		     (eqv? (lisp:gethash var (dynamic *usage-others*) 0) 0)
+		     (is-type? 'flic-lambda (var-value var))
+		     (not (var-inline-value var))
+		     (<= (flic-size (var-value var) *once-max-size*)
+			 *once-max-size*))
+	    (push var *used-once*)))))))
+
+;;; An exported function small enough to be inlined in other modules stays
+;;; so: nothing is inlined into it for being used once.
+(define (small-exported? var)
+  (and (def-exported? var)
+       (is-type? 'flic-lambda (var-value var))
+       (can-inline? (var-value var) (list var) '#t)))
+
+(define (usage-count table var)
+  (lisp:incf (lisp:gethash var table 0)))
+
+;;; Counts the references in EXP; SEEN is called with each variable.
+(define (usage-walk exp seen)
+  (typecase exp
+    (flic-ref
+     (usage-count (dynamic *usage-others*) (flic-ref-var exp))
+     (funcall seen (flic-ref-var exp)))
+    (flic-lambda (usage-walk (flic-lambda-body exp) seen))
+    (flic-let
+     (dolist (v (flic-let-bindings exp)) (usage-walk (var-value v) seen))
+     (usage-walk (flic-let-body exp) seen))
+    (flic-app
+     (let* ((fn  (flic-app-fn exp))
+	    (var (and (is-type? 'flic-ref fn) (flic-ref-var fn)))
+	    (val (and var (var-value var))))
+       (if (and val
+		(is-type? 'flic-lambda val)
+		(>= (length (flic-app-args exp))
+		    (the fixnum (length (flic-lambda-vars val)))))
+	   (begin
+	     (usage-count (dynamic *usage-calls*) var)
+	     (funcall seen var))
+	   (usage-walk fn seen)))
+     (dolist (a (flic-app-args exp)) (usage-walk a seen)))
+    (flic-case-block
+     (dolist (e (flic-case-block-exps exp)) (usage-walk e seen)))
+    (flic-return-from (usage-walk (flic-return-from-exp exp) seen))
+    (flic-and (dolist (e (flic-and-exps exp)) (usage-walk e seen)))
+    (flic-if
+     (usage-walk (flic-if-test-exp exp) seen)
+     (usage-walk (flic-if-then-exp exp) seen)
+     (usage-walk (flic-if-else-exp exp) seen))
+    (flic-sel (usage-walk (flic-sel-exp exp) seen))
+    (flic-is-constructor (usage-walk (flic-is-constructor-exp exp) seen))
+    (flic-con-number (usage-walk (flic-con-number-exp exp) seen))
+    (else '#f)))

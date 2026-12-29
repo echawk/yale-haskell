@@ -34,7 +34,9 @@
 ;;; call-arity.mumble)
 ;;; float: computing once what a function computes at each call
 ;;; (float-out.mumble)
-(define *all-optimizers* '(foldr inline constant lisp arity float))
+;;; once: inlining a module's own functions that are called once, and
+;;; dropping the unused ones (usage.mumble)
+(define *all-optimizers* '(foldr inline constant lisp arity float once))
 (define *optimizers* *all-optimizers*)
 
 
@@ -149,6 +151,16 @@
 
 
 (predefine (float-out-top object))	; in backend/float-out.mumble
+(predefine (find-usage object constants)) ; in backend/usage.mumble
+
+;;; The passes after which find-usage runs: not the first, which leave
+;;; small functions in the form they are seen to be small in; early, so that what an inlined
+;;; body and its place make of each other goes through the other passes,
+;;; and in the end.
+(define *usage-iterations* '(3 4 5 6))
+
+;;; The functions that the next pass inlines at their one call.
+(define *used-once* '())
 
 ;;; This is the main entry point.
 
@@ -200,6 +212,11 @@
 		(append (flic-let-bindings object)
 			(nreverse (dynamic *new-specializations*))))
 	  (setf (dynamic *new-specializations*) '()))
+	(setf *used-once* '())
+	(when (and (memv i *usage-iterations*)
+		   (do-optimization? 'once)
+		   (do-optimization? 'inline))
+	  (find-usage object (dynamic *structured-constants*)))
 	;; once foldr and build are gone and their loops made; the passes
 	;; left tidy up
 	(when (and (do-optimization? 'float)
@@ -210,6 +227,9 @@
 	(push (flic-size object (optimize-growth-limit start-size)) sizes)
 	(setf stopped? (optimize-runaway? object i sizes))))))
     (remove-unused-specializations object)
+    (when (and (do-optimization? 'once) (do-optimization? 'inline))
+      (find-usage object (dynamic *structured-constants*))
+      (setf *used-once* '()))
     (setf (flic-let-bindings object)
 	  (nconc (nreverse (dynamic *structured-constants*))
 		 (flic-let-bindings object))))
@@ -446,6 +466,7 @@
 			     ;; a loop breaker, as in GHC
 			     '#f)
 			    ((var-force-inline? var) '#t)
+			    ((and toplevel? (memq var *used-once*)) '#t)
 			    (else
 			     (and (not (var-selector-fn? var))
 				  (can-inline?
