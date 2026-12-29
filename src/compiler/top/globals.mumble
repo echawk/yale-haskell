@@ -264,7 +264,9 @@
 (define *hidden-prelude-names*
   '(|readPrec| |readListPrec| |ReadPrec| |;MkReadPrec| |<$|
     ;; Floating's (Numeric and GHC.Float export them)
-    |log1p| |expm1| |log1pexp| |log1mexp|))
+    |log1p| |expm1| |log1pexp| |log1mexp|
+    ;; Integral's: gcd
+    |gcdOf|))
 
 ;;; The type families of constraints declared (by name), and whether the
 ;;; kind parsed last ended in Constraint (parser/typedecl-parser.mumble).

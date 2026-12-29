@@ -99,6 +99,8 @@ primDivModInt :: Int -> Int -> (Int, Int)
 primDivModInteger :: Integer -> Integer -> (Integer, Integer)
 primEvenInt, primOddInt :: Int -> Bool
 primEvenInteger, primOddInteger :: Integer -> Bool
+primGcdInteger :: Integer -> Integer -> Integer
+primGcdInt :: Int -> Int -> Int
 primShowsInt :: Int -> [Char] -> [Char]
 primShowsInteger :: Integer -> [Char] -> [Char]
 primIntegerToInt :: Integer -> Int
@@ -270,6 +272,8 @@ primDivModInt ::    LispName("prim.div-mod-int")
 primDivModInteger :: LispName("prim.div-mod-integer")
 primEvenInt ::      LispName("prim.even-int"), Complexity(2)
 primOddInt ::       LispName("prim.odd-int"), Complexity(2)
+primGcdInteger  ::  LispName("prim.gcd-integer"), Complexity(3)
+primGcdInt      ::  LispName("prim.gcd-int"), Complexity(3)
 primEvenInteger ::  LispName("prim.even-integer"), Complexity(2)
 primOddInteger ::   LispName("prim.odd-integer"), Complexity(2)
 primShowsInt ::     LispName("prim.shows-integer"), Strictness("S,N"), NoConversion

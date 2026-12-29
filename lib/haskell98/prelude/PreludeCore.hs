@@ -5,7 +5,8 @@ module PreludeCore (
     Ord((<), (<=), (>=), (>), max, min, compare),
     Bounded(minBound, maxBound),
     Num((+), (-), (*), negate, abs, signum, fromInteger),
-    Integral(quot, rem, div, mod, quotRem, divMod, even, odd, toInteger),
+    Integral(quot, rem, div, mod, quotRem, divMod, even, odd, toInteger,
+	     gcdOf),
     Fractional((/), recip, fromRational),
     Floating(pi, exp, log, sqrt, (**), logBase,
 	     sin, cos, tan, asin, acos, atan,
@@ -137,6 +138,13 @@ class  (Real a, Enum a) => Integral a  where
     quotRem, divMod	:: a -> a -> (a,a)
     even, odd		:: a -> Bool
     toInteger		:: a -> Integer
+    -- gcd; hidden from programs (globals.mumble's *hidden-prelude-names*)
+    gcdOf		:: a -> a -> a
+
+    -- gcd 0 0 is 0, as in Haskell 2010 and GHC (Haskell 98 left it undefined)
+    gcdOf x y		=  gcd' (abs x) (abs y)
+			   where gcd' x 0  =  x
+				 gcd' x y  =  gcd' y (x `rem` y)
 
     n `quot` d		=  q  where (q,r) = quotRem n d
     n `rem` d		=  r  where (q,r) = quotRem n d
@@ -683,6 +691,7 @@ instance  Integral Int	where
     even		=  primEvenInt
     odd			=  primOddInt
     toInteger		=  primIntToInteger
+    gcdOf		=  primGcdInt
 
 instance  Integral Integer  where
     quot		=  primQuotInteger
@@ -694,6 +703,7 @@ instance  Integral Integer  where
     even		=  primEvenInteger
     odd			=  primOddInteger
     toInteger x		=  x
+    gcdOf		=  primGcdInteger
 
 instance  Ix Int  where
     range (m,n)		=  [m..n]
