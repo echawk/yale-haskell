@@ -583,7 +583,9 @@
      (is-foldr-or-build-app? (flic-let-body exp)))
     (flic-ref
      (let ((val  (var-value (flic-ref-var exp))))
-       (and val (is-foldr-or-build-app? val))))
+       (and val
+	    (not (alias-of-itself? (flic-ref-var exp)))
+	    (is-foldr-or-build-app? val))))
     (else
      '#f)))
 
@@ -2682,7 +2684,7 @@
      ;; See if we can determine anything about the value the variable
      ;; is bound to.
      (let ((value  (var-value (flic-ref-var exp))))
-       (if value
+       (if (and value (not (alias-of-itself? (flic-ref-var exp))))
 	   (is-constructor-app? value)
 	   '#f)))
     (flic-let
@@ -2756,7 +2758,8 @@
 
 (define (constructor-inside-let? exp)
   (typecase exp
-    (flic-ref  (constructor-inside-let? (var-value (flic-ref-var exp))))
+    (flic-ref  (and (not (alias-of-itself? (flic-ref-var exp)))
+		    (constructor-inside-let? (var-value (flic-ref-var exp)))))
     (flic-let  '#t)
     (else      '#f)))
 
@@ -2921,6 +2924,7 @@
 
 (define (is-selector? con i exp)
   (or (and (is-type? 'flic-ref exp)
+	   (not (alias-of-itself? (flic-ref-var exp)))
 	   (is-selector? con i (var-value (flic-ref-var exp))))
       (and (is-type? 'flic-sel exp)
 	   (eq? (flic-sel-con exp) con)
@@ -3099,6 +3103,7 @@
        (or (memq var stack)
 	   (var-toplevel? var)
 	   (and (memq var recursive-vars)
+		(not (alias-of-itself? var))
 		(structured-constant-recursive?
 		 (var-value var) recursive-vars (cons var stack))))))
     (flic-pack
@@ -3113,6 +3118,17 @@
      (lambda-hoistable? object))
     (else
      '#f)))
+
+;;; a = a, or a = b with b = a: no constant, whatever refers to it.
+(define (alias-of-itself? var)
+  (let ((seen  '())
+	(val   (make-flic-ref var)))
+    (do () ((not (is-type? 'flic-ref val)) '#f)
+      (let ((v  (flic-ref-var val)))
+	(when (memq v seen)
+	  (return-from alias-of-itself? '#t))
+	(push v seen)
+	(setf val (var-value v))))))
 
 (define (structured-constant-app-recursive? fn args recursive-vars stack)
   (and (is-type? 'flic-pack fn)
