@@ -15,3 +15,7 @@ That made array loops three times slower, as the dictionary of a class with one 
 | bench/modern/starray | 0.54 | 1.9 | 0.55 |
 
 Not done: a `UArray` made by `listArray` with too few elements still has errors in the rest (GHC: zeros), as `UArray` is `Array` here.
+
+## After the metamorphic runs (2026-12-29)
+
+A bit vector (an unboxed array of `Bool`) refused a value that came as an evaluated thunk, which it does where the write is not inlined (`--optimizers=-inline`, or none); now that `newArray_` makes one too, `lib/unboxed-bool-array` showed it. `bool-bit` forces such a value.

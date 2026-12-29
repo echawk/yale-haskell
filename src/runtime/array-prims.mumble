@@ -30,13 +30,20 @@
 	   (setf (vector-ref ,v ,j) ,x))
        ,x)))
 
-;;; A Bool's bit; any other value cannot go in a bit vector.
+;;; A Bool's bit; any other value cannot go in a bit vector.  X may be a
+;;; thunk (one evaluated already, where the write is not inlined).
 (define-syntax (bool-bit x)
   (let ((v (gensym)))
     `(let ((,v ,x))
        (cond ((eq? ,v '#t) 1)
 	     ((eq? ,v '#f) 0)
-	     (else (unboxed-element-error))))))
+	     (else (thunk-bool-bit ,v))))))
+
+(define (thunk-bool-bit x)
+  (let ((v (force x)))
+    (cond ((eq? v '#t) 1)
+	  ((eq? v '#f) 0)
+	  (else (unboxed-element-error)))))
 
 (define (unboxed-element-error)
   (haskell-runtime-error
