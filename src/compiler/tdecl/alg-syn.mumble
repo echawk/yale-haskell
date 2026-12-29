@@ -52,10 +52,10 @@
 			     (dolist (v tyvars1)
 			       (if (not (or (memq v tyvars) (memq v exist-tyvars)))
 				   (signal-bad-algdata-tyvar v)))
-			     (setf con-vars (append tyvars1 tyvars-referenced))
+			     (setf con-vars (append tyvars1 con-vars))
 			     (setf tyvars-referenced
 				   (append tyvars1 tyvars-referenced))))
-			 (push (tuple constr con-vars) all-con-vars)
+			 (push (tuple constr-def con-vars) all-con-vars)
 			 (update-slots con constr-def
 		           (arity c-arity)
 			   (types (reverse all-types))

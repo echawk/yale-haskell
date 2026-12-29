@@ -1063,7 +1063,7 @@
 (define-syntax (wrap-word64 x)
   `(the-word64 (lisp:ldb (lisp:byte 64 0) ,x)))
 
-(define-syntax (wrap-int64 x)
+(define-syntax (word64->int64 x)
   #+sbcl `(the-int64 (sb-c::mask-signed-field 64 (lisp:ldb (lisp:byte 64 0) ,x)))
   #-sbcl `(the-int64 (wrap-signed 64 ,x)))
 
@@ -1128,11 +1128,11 @@
 		   (if (eqv? r 0) 0 (lisp:ash x (- r 64)))))))
 
 (define-syntax (prim.plus-int64 x y)
-  `(wrap-int64 (lisp:+ (the-int64 ,x) (the-int64 ,y))))
+  `(word64->int64 (lisp:+ (the-int64 ,x) (the-int64 ,y))))
 (define-syntax (prim.minus-int64 x y)
-  `(wrap-int64 (lisp:- (the-int64 ,x) (the-int64 ,y))))
+  `(word64->int64 (lisp:- (the-int64 ,x) (the-int64 ,y))))
 (define-syntax (prim.mul-int64 x y)
-  `(wrap-int64 (lisp:* (the-int64 ,x) (the-int64 ,y))))
+  `(word64->int64 (lisp:* (the-int64 ,x) (the-int64 ,y))))
 (define-syntax (prim.and-int64 x y)
   `(the-int64 (lisp:logand (the-int64 ,x) (the-int64 ,y))))
 (define-syntax (prim.or-int64 x y)
@@ -1149,7 +1149,7 @@
   `(lisp:<= (the-int64 ,x) (the-int64 ,y)))
 (define-syntax (prim.shift-left-int64 x n)
   (if (and (integer? n) (<= 0 n 63))
-      `(wrap-int64 (lisp:ash (wrap-word64 (the-int64 ,x)) ,n))
+      `(word64->int64 (lisp:ash (wrap-word64 (the-int64 ,x)) ,n))
       `(shift-left-int64 ,x ,n)))
 (define-syntax (prim.shift-right-int64 x n)
   (if (and (integer? n) (<= 0 n 63))
@@ -1161,7 +1161,7 @@
   (cond ((< n 0) (int-overflow))
 	((> n 63) 0)
 	(else
-	 (wrap-int64 (lisp:ash (wrap-word64 x) (lisp:the (lisp:integer 0 63) n))))))
+	 (word64->int64 (lisp:ash (wrap-word64 x) (lisp:the (lisp:integer 0 63) n))))))
 (define (shift-right-int64 x n)
   (declare (type (lisp:signed-byte 64) x) (type fixnum n))
   (if (< n 0)
