@@ -39,10 +39,12 @@
   (incf *failures*)
   (format t "~&  FAIL: ~?~%" fmt args))
 
-(defmacro check (form &optional (fmt "~s") &rest args)
-  `(progn (incf *checks*)
-          (handler-case (unless ,form (fail ,fmt ,@args))
-            (error (e) (fail "~a: ~a" (format nil ,fmt ,@args) e)))))
+(defmacro check (form &optional (fmt "~s" fmt-given) &rest args)
+  ;; without a message, the form
+  (let ((args (if fmt-given args (list `',form))))
+    `(progn (incf *checks*)
+            (handler-case (unless ,form (fail ,fmt ,@args))
+              (error (e) (fail "~a: ~a" (format nil ,fmt ,@args) e))))))
 
 (defmacro section (name &body body)
   `(progn (format t "~&~a~%" ,name)
@@ -265,19 +267,20 @@ here instead of reporting them (see RECORD-EXPECTED-PARSE-FAILURES).")
                               :consts (list (cons "len" (parse-sort-string "func(1, [[@(0)]; int])"))))
                  :valid))))
   (section "per-query Z3 timeout (YHS-0.2)"
-    ;; Factoring a 64-bit semiprime by bit-vector multiplication takes Z3 far
+    ;; Factoring (2^61-1)(2^62-57) by bit-vector multiplication takes Z3 far
     ;; longer than 50 ms; the query must come back unknown, reported, not hang.
     (let ((yale-liquid:*z3-timeout-ms* 50)
           (yale-liquid:*z3-query-label* "unit test: bv factoring"))
       (yale-liquid:with-z3 (z)
         (dolist (c '("(declare-const a (_ BitVec 128))" "(declare-const b (_ BitVec 128))"
-                     "(assert (= (bvmul a b) (_ bv18446744030759878681 128)))"
+                     "(assert (= (bvmul a b) (_ bv10633823966279326847185718938634813497 128)))"
                      "(assert (bvugt a (_ bv1 128)))" "(assert (bvugt b (_ bv1 128)))"
-                     "(assert (bvult a (_ bv4294967296 128)))" "(assert (bvult b (_ bv4294967296 128)))"))
+                     "(assert (bvult a (_ bv18446744073709551616 128)))" "(assert (bvult b (_ bv18446744073709551616 128)))"))
           (yale-liquid:z3-command z c))
         (let ((r (let ((*error-output* (make-broadcast-stream))) (yale-liquid:z3-check-sat z))))
-          (check (eq r :unknown))
-          (check (= 1 (yale-liquid:z3-timeouts z))))))
+          (check (eq r :unknown) "factoring: ~s, not :unknown" r)
+          (check (= 1 (yale-liquid:z3-timeouts z)) "factoring: ~d timeouts, not 1"
+                 (yale-liquid:z3-timeouts z)))))
     ;; A solver that ignores its timeout (as Z3 does on fq/pos/hex.ts.fq): the
     ;; clock watch kills it, restarts it and still answers unknown.
     (let ((yale-liquid:*z3-timeout-ms* 100)
