@@ -65,20 +65,19 @@ before CPP and the base libraries).  real + gc + shootout: 40 pass.
 
 ## GHC's testsuite: what still fails (2026-12-29)
 
-YHS-3.2, YHS-3.11 to YHS-3.17.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
-`compile_and_run` tests: 842 of 1,054 pass (599 before YHS-3.3, 720 before YHS-3.11, 775 before YHS-3.15, 794 before YHS-3.16, 802 before YHS-3.17;
-doc/harness/baselines.md).  Of the other 212:
+YHS-3.2, YHS-3.11 to YHS-3.26.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
+`compile_and_run` tests: 874 of 1,054 pass (599 before YHS-3.3, 720 before YHS-3.11, 775 before YHS-3.15, 794 before YHS-3.16, 802 before YHS-3.17, 842 before YHS-3.18;
+doc/harness/baselines.md).  Of the other 180:
 
 | Tests, about | Cause | Example | Where |
 |---|---|---|---|
 | 52 | Template Haskell: how `pprint` lays declarations out (about 30: fresh names `T_0`, kinds, layout), GHC's own plugins and C sources, quotes of pattern synonyms, `Solo` | th/T1835, T10734 | `lib/haskell98/Language/Haskell/TH/`, `src/compiler/th/` |
-| 17 | Type system: superclasses found through several instances, functional dependencies, kinds in a `TypeRep`, constraint synonyms partly applied, a family of constraints decided by a GADT match | T3731-short, T13750, tcrun043 | `src/compiler/type/`, `tdecl/` |
+| 17 | Type system: superclasses found through several instances, functional dependencies, kinds in a `TypeRep`, constraint synonyms partly applied | T3731-short, T13750 | `src/compiler/type/`, `tdecl/` |
 | 17 | GHC's rewrite rules and other simplifier effects that a program can see.  **Allowed:** a program may not rely on them | simplrun008 | none |
-| 16 | Unboxed and unlifted types: Show of `#` fields, unlifted newtypes and data types evaluated at once, `StablePtr` and `Addr#` casts | T10104, UnliftedNewtypesRun, UnlGadt1 | `derived/text-binary.mumble`, `GHC/PrimOps*` |
+| 13 | Unboxed and unlifted types: unlifted newtypes and data types evaluated at once, `StablePtr` and `Addr#` casts | UnliftedNewtypesRun, UnlGadt1 | `GHC/PrimOps*` |
 | 14 | 64-bit `Int`: ours has 63 bits (62 of magnitude and a sign).  **Allowed** by the Report | arith003 | none |
-| 10 | Deferred type errors, typed holes | T7023, T9497a-run | `type/` |
 | 9 | Implicit parameters and call stacks: which of two bindings of `?x` is seen, a pattern synonym's own `HasCallStack`, `show` of an error with its stack | IPRun, T19289, T10846 | `type/call-stacks.mumble`, `lib/haskell98/GHC/Stack.hs` |
-| 9 | Threads: a deadlocked thread is found only when no other can run (GHC's collector finds it at once); stack overflow in a thread; allocation limits | conc019, conc012, allocLimit2 | `src/base/concurrent-runtime.lisp` |
+| 9 | Threads: a deadlocked thread is found only when no other can run (GHC's collector finds it at once); allocation limits | conc019, allocLimit2 | `src/base/concurrent-runtime.lisp` |
 | 8 | Foreign imports: all `wrapper` types, `getProgArgv`, tests that link C given to GHCi | fed001, ffi022 | `backend/interface-codegen.mumble` |
 | 7 | Processes: `runProcess`; tests with helper programs in C that the runner does not build | process007 | `lib/haskell98/System/Process.hs` |
 | 7 | Modules of GHC's own: GHC.Num.BigNat, GHC.Utils | T18359 | `lib/haskell98/GHC/` |
@@ -86,7 +85,7 @@ doc/harness/baselines.md).  Of the other 212:
 | 5 | Static pointers | T12622 | |
 | 4 | Records: `''R` of a type that a splice declares, record pattern synonyms that share a field, `getField` in an instance whose variable only its context mentions | T11228, overloadedrecfldsrun07 | `src/compiler/tdecl/` |
 | 4 | Slower than 90 s | quotRem2Large, ffi020 | |
-| the rest | One each: TransformListComp (2), or-patterns with a view pattern, partial type constructors, ... | dsrun022, Or5 | |
+| the rest | One each: TransformListComp (2), partial type constructors, ... | dsrun022 | |
 
 Four that were faults of the compiler rather than missing features are
 fixed: T2985 (`(Num a, Num b, a ~ b) =>`: wrong code) and gadt2 (a literal
