@@ -1149,10 +1149,24 @@
       (add-dump-init `(setf (module-instance-defs ,mod-exp) '())))
     (add-dump-init `(setf (module-default ,mod-exp)
 			  ,(dump-object (module-default module))))
+    (when (module-exported-default-types module)
+      (add-dump-init `(setf (module-exported-default-types ,mod-exp)
+			    (list ,@(map (function dump-default-types)
+					 (module-exported-default-types module))))))
     (add-dump-init `(setf (module-uses-standard-prelude? ,mod-exp)
 			  ,(dump-object
 			    (module-uses-standard-prelude? module))))
     ))
+
+;;; (class . types), the types without variables
+
+(define (dump-default-types d)
+  `(cons ,(dump-object (car d))
+	 (list ,@(map (function dump-default-type) (cdr d)))))
+
+(define (dump-default-type ty)
+  `(**ntycon ,(dump-object (ntycon-tycon ty))
+	     (list ,@(map (function dump-default-type) (ntycon-args ty)))))
 
 (define (make-fixity a p)
   (make fixity (associativity a) (precedence p)))

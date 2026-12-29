@@ -108,7 +108,7 @@ StrictData and Strict (2026-10-24: fields, and function and lambda
 arguments, strict but those marked `~`; Strict's let and where bindings
 are strict too), LinearTypes (`%1 ->`, `%m ->`, `⊸`; multiplicities not
 checked), ExtendedLiterals (`42#Int8`), MultilineStrings and
-OrPatterns (GHC 9.12; an or-pattern is a view pattern), QualifiedDo (`M.do` uses M's `>>=`, `>>`, `fail`), LexicalNegation (`f -x`, `(- x)`), NamedDefaults (`default C (T)` is class C's defaulting list), StaticPointers (`static e`; no key table), NoFieldSelectors, TypeAbstractions (type binders in constructor patterns and data heads are skipped), OverloadedLabels
+OrPatterns (GHC 9.12; an or-pattern is a view pattern), QualifiedDo (`M.do` uses M's `>>=`, `>>`, `fail`), LexicalNegation (`f -x`, `(- x)`), NamedDefaults (`default C (T)` is class C's defaulting list; exported by name, imported with the module), StaticPointers (`static e`; no key table), NoFieldSelectors, TypeAbstractions (type binders in constructor patterns and data heads are skipped), OverloadedLabels
 (`#x` is `fromLabel @"x"`), TypeData (a data type whose constructors are
 promoted),
 BinaryLiterals, NumericUnderscores, HexFloatLiterals, NumDecimals,

@@ -37,6 +37,8 @@
 ;;; This does the non-local importing from previously defined modules
 
 (define (import-non-local)
+  (setf (module-default-sources *module*)
+	(map (function import-decl-module) (module-imports *module*)))
   (setf (module-imports *module*)
 	(process-non-local-imports (module-imports *module*))))
 

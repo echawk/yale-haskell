@@ -1,0 +1,7 @@
+tests/haskell98/errors/named-defaults-conflict.hs:9:23: error: [AMBIGUOUS-TYPE]
+    The type used here is ambiguous: it must be in Applicative and Foldable,
+    but nothing says which type it is.
+    A type signature decides it, as in (read s :: Int).
+  |
+9 | main = print (toList (pure 21))
+  |                       ^^^^

@@ -84,7 +84,10 @@
      (dolist (nd (module-named-defaults *module*))
        (when (is-type? 'class-ref (car nd))
 	 (resolve-class (car nd))
-	 (dolist (ty (cdr nd)) (resolve-type ty)))))))
+	 ;; (type constructors too: default Foldable ([], Maybe))
+	 (dolist (ty (cdr nd)) (resolve-type-1 ty '() '#t))))
+     (dolist (c (module-exported-defaults *module*))
+       (resolve-class c)))))
    ))
 
 
