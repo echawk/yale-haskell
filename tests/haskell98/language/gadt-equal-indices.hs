@@ -41,9 +41,23 @@ eval (Plus x y) s = eval x s + eval y s
 eval (Var Z) (x, _) = x
 eval (Var (S v)) (_, y) = eval (Var v) y
 
+-- the class at the index of a pattern's variable, which only the match gives
+data Rec a
+data Sum a b
+data I a where
+  Rec :: a -> I (Rec a)
+  Inl :: I a -> I (Sum a b)
+  Inr :: I b -> I (Sum a b)
+class Size a where size :: I a -> Int
+instance Show a => Size (Rec a) where size (Rec a) = length (show a)
+instance (Size a, Size b) => Size (Sum a b) where
+  size (Inl x) = size x
+  size (Inr x) = 100 + size x
+
 main :: IO ()
 main = do
   let l = zipL (Cons 1 (Cons 2 Nil)) (Cons 'a' (Cons 'b' Nil))
   print (toList l, nat l)
   print (eval (Plus (Var Z) (Plus (IntC 1) (Var (S Z)))) (10, (20, ())))
   print (update (S Z) 'x' (True, ('y', ())))
+  print (size (Inr (Inl (Rec 'c')) :: I (Sum (Rec Int) (Sum (Rec Char) (Rec Bool)))))

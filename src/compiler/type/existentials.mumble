@@ -616,6 +616,27 @@
 	(funcall equate (car r) (cdr r))))
     env))
 
+;;; The type that the matches around make equal to a type variable of which
+;;; nothing else is known, or #f: a1 is the instance's a in
+;;;   instance (GSize a, GSize b) => GSize (SUM a b) where
+;;;     gsize (Inl x) = gsize x
+;;; with Inl :: I a1 -> I (SUM a1 b1).
+(define (gadt-equal-type tyvar)
+  (and (not (null? (dynamic *gadt-index-refinements*)))
+       (let* ((env (gadt-refinement-env))
+	      (ty  (prune (refine-ntype tyvar env))))
+	 (cond ((not (eq? ty tyvar))
+		(and (not (occurs-in-type tyvar ty)) ty))
+	       (else
+		(let ((b (lisp:find-if
+			   (lambda (b)
+			     (and (not (eq? (prune (car b)) tyvar))
+				  (ntyvar? (prune (car b)))
+				  (not (null? (ntyvar-dict-params (prune (car b)))))
+				  (eq? (prune (refine-ntype (cdr b) env)) tyvar)))
+			   env)))
+		  (and b (prune (car b)))))))))
+
 ;;; Whether the matches around make two types equal, one of them a rigid
 ;;; variable: p and q in z (C x xs) (C y ys), where C :: Show p => a ->
 ;;; L a p -> L a (S p), and L a (S p) and L b (S q) have the same index.

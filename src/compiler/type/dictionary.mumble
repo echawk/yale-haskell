@@ -304,6 +304,9 @@
 	   ;; types: Dot char of ListLikeProcessIO text char, text the
 	   ;; enclosing signature's (process-extras' doOutput)
 	   (cons p deferred))
+	  ((gadt-equal-type type)
+	   (instantiate-tyvar type (gadt-equal-type type))
+	   (process-placeholder p deferred decls))
 	  (else
 	   ;; Since default types are monotypes, no new vars will
 	   ;; be added to old-placeholders
