@@ -159,7 +159,7 @@
     "primIntegerToInt" "primIntToInteger"
     "primRationalToFloat" "primRationalToDouble"
     "primFloatToRational" "primDoubleToRational"
-    "primFloatToDouble" "primDoubleToFloat"
+    "primFloatToDouble" "primDoubleToFloat" "primRealToFrac"
     "primEncodeFloat" "primEncodeDouble"
     "primNegInt" "primNegInteger" "primNegFloat" "primNegDouble" 
     "foldr" "build" "inlineFoldr" "inlineBuild" 

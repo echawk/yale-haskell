@@ -53,6 +53,7 @@ primRationalToDouble :: Rational -> Double
 primFloatToRational :: Float -> Rational
 primDoubleToRational :: Double -> Rational
 primFloatToDouble :: Float -> Double
+primRealToFrac :: Rational -> Rational
 primDoubleToFloat :: Double -> Float
 primFloatDigits :: Int
 primFloatRadix :: Integer
@@ -202,6 +203,7 @@ primRationalToFloat  :: LispName("prim.rational-to-float"), Complexity(3)
 primRationalToDouble :: LispName("prim.rational-to-double"), Complexity(3)
 primFloatToRational  :: LispName("prim.float-to-rational"), Complexity(3)
 primDoubleToRational :: LispName("prim.double-to-rational"), Complexity(3)
+primRealToFrac       :: LispName("prim.real-to-frac"), Complexity(1)
 primFloatToDouble    :: LispName("prim.float-to-double"), Complexity(2)
 primDoubleToFloat    :: LispName("prim.double-to-float"), Complexity(2)
 primFloatDigits ::  LispName("prim.float-digits")

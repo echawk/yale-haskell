@@ -45,6 +45,16 @@
 
 ;;; If type2 is a tyvar and type1 is not they are switched.
 
+;;; Whether the rigid variable RIGID belongs to a scope around TYVAR's, a
+;;; lambda variable's: a polymorphic argument's variable and a lambda's
+;;; inside the argument (type-check-polytype-argument).  The scopes'
+;;; variables are pushed on *non-generic-tyvars*, the innermost first.
+(define (of-enclosing-scope? rigid tyvar)
+  (let ((types (lisp:member-if (lambda (ty) (occurs-in-type tyvar ty))
+			       (dynamic *non-generic-tyvars*))))
+    (and (pair? types)
+	 (occurs-in-type/l rigid types))))
+
 (define (unify-1 type1 type2)
     (cond ((eq? type1 type2)  ;; this catches variable to variable unify
 	   'OK)
@@ -103,7 +113,8 @@
 		 ((and (ntyvar? type2)
 		       (ntyvar-read-only? type2)
 		       (not (ntyvar-existential? type2))
-		       (non-generic? type1))
+		       (non-generic? type1)
+		       (not (of-enclosing-scope? type2 type1)))
 		  (type-error
  "Type signature cannot be used: monomorphic type variables present."))
 		 ;; (a rigid variable, a signature's instance's or a scoped one,

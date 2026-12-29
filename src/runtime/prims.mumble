@@ -356,7 +356,9 @@
 (define-integrable prim.pi-double (lisp:coerce lisp:pi 'lisp:double-float))
 
 
-;;; realToFrac between Float and Double (backend/optimize.mumble)
+;;; realToFrac between Float and Double (backend/optimize.mumble), and the
+;;; mark on the fraction in between that says it is realToFrac's
+(define-syntax (prim.real-to-frac x) x)
 (define-syntax (prim.float-to-double x)
   `(the-double-float (lisp:coerce (the-single-float ,x) 'lisp:double-float)))
 (define-syntax (prim.double-to-float x)

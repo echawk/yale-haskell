@@ -1436,14 +1436,23 @@
 	  (else
 	   (values fn args)))))
 
-;;; realToFrac = fromRational . toRational: between Float and Double the
-;;; conversion itself, as GHC's rules have it with -O (an infinity and a
-;;; NaN, which are no Rationals, stay what they are).
 (define (app-of-primitive? exp prim)
   (and (is-type? 'flic-app exp)
        (is-type? 'flic-ref (flic-app-fn exp))
        (eq? (flic-ref-var (flic-app-fn exp)) prim)
        (null? (cdr (flic-app-args exp)))))
+
+;;; realToFrac, fromRational . primRealToFrac . toRational, between Float
+;;; and Double: the conversion itself, as GHC's rules have it with -O, so
+;;; that an infinity or a NaN, which is no Rational, stays what it is.
+;;; (primRealToFrac, the identity, tells it from fromRational . toRational
+;;; in a program, whose Rational of a NaN is seen.)
+(define (real-to-frac-of? exp to-rational)
+  (and (app-of-primitive? exp (core-symbol "primRealToFrac"))
+       (app-of-primitive? (car (flic-app-args exp)) to-rational)))
+
+(define (real-to-frac-operand exp)
+  (car (flic-app-args (car (flic-app-args exp)))))
 
 (predefine (prim.rational-to-float-aux n d))   ; in prims.mumble
 (predefine (prim.rational-to-double-aux n d))  ; in prims.mumble
@@ -1458,13 +1467,13 @@
 		       (prim.rational-to-float-aux (car value) (cadr value)))
 		 (values arg (cdr args)))
 	       (error "Bad argument ~s to primRationalToFloat." arg)))
-	  ((app-of-primitive? arg (core-symbol "primFloatToRational"))
+	  ((real-to-frac-of? arg (core-symbol "primFloatToRational"))
 	   (record-hack 'float-to-float-identity)
-	   (values (car (flic-app-args arg)) (cdr args)))
-	  ((app-of-primitive? arg (core-symbol "primDoubleToRational"))
+	   (values (real-to-frac-operand arg) (cdr args)))
+	  ((real-to-frac-of? arg (core-symbol "primDoubleToRational"))
 	   (record-hack 'double-to-float)
 	   (values (make-flic-ref (core-symbol "primDoubleToFloat"))
-		   (cons (car (flic-app-args arg)) (cdr args))))
+		   (cons (real-to-frac-operand arg) (cdr args))))
 	  (else
 	   (values fn args)))))
 
@@ -1478,13 +1487,13 @@
 		       (prim.rational-to-double-aux (car value) (cadr value)))
 		 (values arg (cdr args)))
 	       (error "Bad argument ~s to primRationalToDouble." arg)))
-	  ((app-of-primitive? arg (core-symbol "primDoubleToRational"))
+	  ((real-to-frac-of? arg (core-symbol "primDoubleToRational"))
 	   (record-hack 'double-to-double-identity)
-	   (values (car (flic-app-args arg)) (cdr args)))
-	  ((app-of-primitive? arg (core-symbol "primFloatToRational"))
+	   (values (real-to-frac-operand arg) (cdr args)))
+	  ((real-to-frac-of? arg (core-symbol "primFloatToRational"))
 	   (record-hack 'float-to-double)
 	   (values (make-flic-ref (core-symbol "primFloatToDouble"))
-		   (cons (car (flic-app-args arg)) (cdr args))))
+		   (cons (real-to-frac-operand arg) (cdr args))))
 	  (else
 	   (values fn args)))))
 

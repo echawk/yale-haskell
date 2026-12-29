@@ -1,0 +1,7 @@
+(1,2)
+(1,2)
+(1,40)
+Node (Leaf 2) "a" (Node (Leaf 3) "b" (Leaf 4))
+Node (Leaf 1) "bdf" (Leaf 2)
+(["a","b"],[[True]])
+("c",[1])

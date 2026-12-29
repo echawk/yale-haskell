@@ -3,7 +3,7 @@
 (Infinity,10000000000,0)
 (3.141592653589793,True,-0.0,-0.0)
 (True,True,True)
-(Infinity,-Infinity,3.402823669209385e38)
+(Infinity,-Infinity,Infinity)
 (True,True)
 (0.5,1025,Infinity,True)
 ("3.141592653589793",NaN,Infinity,False,GT,1.0,Infinity,-0.0)

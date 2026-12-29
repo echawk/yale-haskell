@@ -151,7 +151,15 @@
 
 ;;; The argument patterns of the declaration being checked: a case in it may
 ;;; refine their types (f :: a -> Vector n a, n refined by the alternative).
+;;; So it may those of a lambda whose type is known (polytypes.mumble's
+;;; use-expected-argument-types).
+(define *expected-lambda-patterns* '())
+
 (define (enclosing-argument-patterns)
+  (append (dynamic *expected-lambda-patterns*)
+	  (enclosing-clause-patterns)))
+
+(define (enclosing-clause-patterns)
   (let ((decl (and (pair? (dynamic *enclosing-decls*)) (car (dynamic *enclosing-decls*)))))
     (if (valdef? decl)
 	(lisp:mapcan (lambda (def) (append (single-fun-def-args def) '()))
