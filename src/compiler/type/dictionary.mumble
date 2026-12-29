@@ -420,9 +420,6 @@
 	     (setf dict (**app dict (dict-reference-code c param-vars))))
 	   dict))))
 
-;;; ((variable . n) . class) of what signal-no-dictionary has reported.
-(define *reported-missing* '())
-
 ;;; In place of a dictionary whose lack has been reported.
 (define (no-dictionary-exp)
   (if (deferring-type-errors?)

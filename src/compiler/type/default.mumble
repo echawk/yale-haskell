@@ -223,10 +223,6 @@
 (define (extended-default-rules? module)
   (extension-of-module? module "ExtendedDefaultRules"))
 
-(define (extension-of-module? module name)
-  (let ((m (table-entry *modules* module)))
-    (and m (mem-string name (module-extensions m)))))
-
 ;;; OverloadedStrings and ExtendedDefaultRules allow a plain `default' of
 ;;; module M types that are not in Num (String).  Whether one fits is seen
 ;;; where it would be used.

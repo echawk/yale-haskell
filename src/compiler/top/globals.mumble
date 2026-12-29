@@ -243,6 +243,11 @@
   (and (dynamic *module*)
        (mem-string name (module-extensions (dynamic *module*)))))
 
+;;; The same for the module named MODULE.
+(define (extension-of-module? module name)
+  (let ((m (table-entry *modules* module)))
+    (and m (mem-string name (module-extensions m)))))
+
 ;;; YALE_HASKELL_LINT=1: check the intermediate code after every pass
 ;;; (flic/lint-flic.mumble, grin/grin-lint.mumble).
 
