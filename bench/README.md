@@ -47,3 +47,9 @@ Run `make bench` on an idle machine, then update `bench/RESULTS.md`: date,
 of the plan adds a section rather than overwriting the baseline.  Do not
 change program sizes without re-recording the baseline (and regenerate
 `.stdout` only after checking the new answer independently).
+
+## Other scripts
+
+- `bench/compile-time`: how long programs take to compile when the library
+  modules they import are not in the unit cache yet, and which modules take
+  longest.

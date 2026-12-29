@@ -199,11 +199,14 @@
 ;;; real seconds, go to stderr when main returns (not when the program
 ;;; ends with exitWith).  YALE_HASKELL_PROFILE=1: main runs under SBCL's
 ;;; statistical profiler, whose flat report goes to stderr (=alloc: its
-;;; allocation mode).
+;;; allocation mode; =compile: the compiler instead, to find what a
+;;; compilation or a start takes its time for).
 
 (define (run-program name)
   (let ((t0  (timing-point)))
-    (if (compile/load name)
+    (if (if (equal? (getenv "YALE_HASKELL_PROFILE") "compile")
+	    (call-profiled (lambda () (compile/load name)))
+	    (compile/load name))
 	(let* ((main-mod (table-entry *modules* '|Main|))
 	       (t1       (begin (put-compiler-data-aside) (timing-point))))
 	  (if main-mod
@@ -211,7 +214,9 @@
 		(if main-var
 		    (begin
 		      (setf *program-running?* '#t)
-		      (if (env-flag? "YALE_HASKELL_PROFILE")
+		      (if (and (env-flag? "YALE_HASKELL_PROFILE")
+			       (not (equal? (getenv "YALE_HASKELL_PROFILE")
+					    "compile")))
 			  (profile-main main-var)
 			  (apply-exec main-var))
 		      (when (env-flag? "YALE_HASKELL_TIME")
@@ -225,6 +230,9 @@
 ;;; in Haskell terms.
 
 (define (profile-main main-var)
+  (call-profiled (lambda () (apply-exec main-var))))
+
+(define (call-profiled thunk)
   #+sbcl
   (let ((sprof  (lisp:find-package "SB-SPROF")))
     ;; YALE_HASKELL_PROFILE=alloc: where the allocation happens instead
@@ -232,13 +240,13 @@
 		  :mode (if (equal? (getenv "YALE_HASKELL_PROFILE") "alloc") :alloc :cpu)
 		  :sample-interval 0.001 :max-samples 200000)
     (lisp:unwind-protect
-	(apply-exec main-var)
+	(funcall thunk)
       (lisp:funcall (lisp:intern "STOP-PROFILING" sprof))
       (lisp:force-output)
       (lisp:funcall (lisp:intern "REPORT" sprof) :type :flat :max 40
 		    :stream lisp:*error-output*)))
   #-sbcl
-  (apply-exec main-var))
+  (funcall thunk))
 
 ;;; (cpu-seconds real-seconds bytes-allocated gc-seconds)
 

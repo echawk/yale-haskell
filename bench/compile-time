@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Time the first and the next compilation of programs that import libraries.
+
+    bench/compile-time [--yale FILE] [-j JOBS] [NAME ...]
+
+A library module is compiled when a program first imports it and is in the
+unit cache from then on.  For each set of imports below, with a cache of its
+own that starts empty, printed:
+
+  first    CPU seconds of a program's first run: every module is compiled
+  modules  how many that is
+  front    of `first', the Haskell compiler up to its generated Lisp
+  code     the Lisp compiler on the generated code
+  iface    writing the interfaces (types, and what may be inlined)
+  next     CPU seconds of the second run, all from the cache
+
+and at the end the five modules that took longest (roadmap YHS-3.6).
+"""
+import collections, concurrent.futures, os, re, resource, shutil, subprocess, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SETS = collections.OrderedDict([
+    ('none', ''),
+    ('lists', 'Data.List Data.Char Data.Maybe Data.Ord Data.Function'),
+    ('containers', 'Data.Map Data.Set Data.IntMap Data.Sequence Data.Tree'),
+    ('monads', 'Control.Monad.State Control.Monad.Reader Control.Monad.Writer '
+               'Control.Monad.Except'),
+    ('text', 'Data.Text Data.Text.IO Data.ByteString Data.ByteString.Builder'),
+    ('arrays', 'Data.Array Data.Array.ST Data.Array.Unboxed Data.STRef'),
+    ('system', 'System.IO System.Directory System.Process Control.Exception '
+               'Control.Concurrent.STM Text.Printf'),
+])
+PHASE = re.compile(r'^\s+([A-Z][A-Z0-9-]*(?: \S+)?): ([0-9.e+-]+) s$')
+
+
+def run(yale, src, cache):
+    env = dict(os.environ, YALE_HASKELL_CACHE_DIR=cache, YALE_HASKELL_TRACE='1',
+               YALE_HASKELL_TIME='1')
+    r = subprocess.run([yale, '--ghc2021', src], env=env, capture_output=True)
+    err = r.stderr.decode('utf-8', 'replace') + r.stdout.decode('utf-8', 'replace')
+    m = re.search(r'compile ([0-9.]+) s cpu', err)
+    if r.returncode or not m:
+        sys.exit('%s: %s' % (src, err[-500:]))
+    return float(m.group(1)), err
+
+
+def measure(yale, name):
+    tmp = tempfile.mkdtemp(prefix='yh-compile-time.')
+    try:
+        src = os.path.join(tmp, 'Imports.hs')
+        with open(src, 'w') as f:
+            f.write(''.join('import qualified %s\n' % m for m in SETS[name].split())
+                    + 'main :: IO ()\nmain = print ()\n')
+        first, log = run(yale, src, os.path.join(tmp, 'cache'))
+        later, _ = run(yale, src, os.path.join(tmp, 'cache'))
+    finally:
+        shutil.rmtree(tmp)
+    units, unit, spent = collections.OrderedDict(), None, collections.Counter()
+    for line in log.split('\n'):
+        if line.startswith('Compiling unit '):
+            unit = line.split()[2].replace('$HASKELL_LIBRARY/', '')
+            units.setdefault(unit, 0.0)
+            continue
+        m = PHASE.match(line)
+        if m and unit:
+            what, t = m.group(1), float(m.group(2))
+            kind = ('front' if not what.startswith('LISP-COMPILE')
+                    else 'iface' if what.endswith('-hci') else 'code')
+            spent[kind] += t
+            units[unit] += t
+    return name, first, later, spent, units
+
+
+def main():
+    argv, yale, jobs, names = sys.argv[1:], os.path.join(ROOT, 'bin', 'yale-haskell'), 1, []
+    while argv:
+        a = argv.pop(0)
+        if a == '--yale': yale = os.path.abspath(argv.pop(0))
+        elif a == '-j': jobs = int(argv.pop(0))
+        elif a in SETS: names.append(a)
+        else: sys.exit(__doc__)
+    print('%-12s %7s %8s %7s %7s %7s %7s' % ('imports', 'first', 'modules', 'front', 'code',
+                                             'iface', 'next'))
+    slow = {}
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        for name, first, later, spent, units in pool.map(lambda n: measure(yale, n), names or SETS):
+            print('%-12s %7.2f %8d %7.2f %7.2f %7.2f %7.2f' % (
+                name, first, len(units), spent['front'], spent['code'], spent['iface'], later),
+                flush=True)
+            slow.update(units)
+    print('\nslowest modules')
+    for t, u in sorted(((t, u) for u, t in slow.items()), reverse=True)[:5]:
+        print('%7.2f  %s' % (t, u))
+
+
+if __name__ == '__main__':
+    main()

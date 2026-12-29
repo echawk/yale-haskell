@@ -1046,3 +1046,52 @@ Whole numbers written for a Double or Float (`0`, `2`) are constants now, not
 
 Still slow, and not for this reason: mandel2 (0.7 s; GHC finds that the whole
 picture is computed again and does it once), fulsom, parstof, lambda.
+
+## Compile time, and interfaces as data (YHS-3.6, 2026-12-29)
+
+`bench/compile-time`: CPU seconds until a program that only imports the named
+libraries has run, with an empty unit cache (`first`), and again (`next`).
+See the script for the imports and columns.  SBCL 2.6.10, three jobs on four
+cores, both builds in one session.
+
+Before:
+
+```
+imports        first  modules   front    code   iface    next
+none            4.06        8    0.11    1.32    2.51    0.06
+lists           5.52       19    0.13    1.72    3.52    0.09
+containers     66.27      135    1.65   19.21   43.33    1.16
+monads         23.53       79    0.56    6.76   15.69    0.45
+text           36.37       96    0.77    8.77   25.89    0.64
+arrays          9.80       28    0.23    3.02    6.25    0.26
+system         58.41      169    1.40   14.94   40.34    1.07
+```
+
+Two thirds of the time went into compiling the *interface* files: code that
+builds a module's types and definitions when it is loaded, once.  They hold
+that code as a constant now, and a small interpreter runs it
+(`csys/interface-data.mumble`).  After:
+
+```
+imports        first  modules   front    code   iface    next
+none            1.82        8    0.11    1.43    0.14    0.05
+lists           2.36       19    0.14    1.82    0.23    0.08
+containers     27.07      135    2.08   20.45    2.37    0.99
+monads          9.06       79    0.54    6.90    1.02    0.38
+text           12.34       96    0.79    9.05    1.44    0.51
+arrays          4.11       28    0.23    3.18    0.39    0.18
+system         21.78      169    1.51   15.87    2.32    0.80
+
+slowest modules
+   3.70  Data/Sequence/Internal.hu
+   2.05  GHC/Generics.hu
+   1.92  Data/IntMap/Internal.hu
+   1.37  Data/Map/Internal.hu
+   1.03  Foreign/C/Types.hu
+```
+
+A first compile takes 0.37 to 0.45 of the time, a start from the cache 0.75 to
+0.95, and the cache about half the space.  What is left is SBCL's
+compiler on the generated code (`YALE_HASKELL_PROFILE=compile`: a flat profile,
+17% in its constraint and type passes), so the way on is less code, not a
+faster phase of ours.  `make warm` compiles the common modules ahead of time.
