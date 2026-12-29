@@ -278,11 +278,14 @@
 ;;; Also the multi-parameter constraints, as (class . ntypes).
 (define (instantiate-gtype/mp g)
   (mlet (((type tyvars) (instantiate-gtype/newvars g)))
-    (values type tyvars
-	    (map (lambda (c)
-		   (tuple (tuple-2-1 c)
-			  (map (lambda (gt) (copy-gtype gt tyvars)) (tuple-2-2 c))))
-		 (gtype-mcontext g)))))
+    (values type tyvars (gtype-mcontext-at g tyvars))))
+
+;;; G's multi-parameter constraints, its variables TYVARS.
+(define (gtype-mcontext-at g tyvars)
+  (map (lambda (c)
+	 (tuple (tuple-2-1 c)
+		(map (lambda (gt) (copy-gtype gt tyvars)) (tuple-2-2 c))))
+       (gtype-mcontext g)))
 
 (define (create-new-tyvars ctxts)
   (if (null? ctxts)

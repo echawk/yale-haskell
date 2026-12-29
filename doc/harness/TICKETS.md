@@ -111,6 +111,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-3.20 | Implicit parameters bound more than once in a definition | YHS-3.19 | done | GHC's tcrun023, T18627. See `notes/YHS-3.20.md`, `notes/YHS-6.6.review.md`. |
 | YHS-3.21 | A new unboxed array holds zeros | YHS-3.20 | done | GHC's arr018; the dictionary of a one-method class may be a constant. See `notes/YHS-3.21.md`, `notes/YHS-6.6.review.md`. |
 | YHS-3.22 | A stack overflow is an exception, and the stack has its guard pages | YHS-3.21 | done | GHC's conc012. See `notes/YHS-3.22.md`, `notes/YHS-6.6.review.md`. |
+| YHS-3.23 | Typeable of applied variables; contexts at whole types in methods | YHS-3.22 | done | GHC's T25998. See `notes/YHS-3.23.md`. |
 | GATE-3 | Milestone 3 gate | YHS-3.1–3.6 | todo | |
 
 ## Milestone 4 — Pandoc chain I: basement, memory, crypton (Track P)
