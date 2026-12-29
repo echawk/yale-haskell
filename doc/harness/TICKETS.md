@@ -115,6 +115,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-3.23 | Typeable of applied variables; contexts at whole types in methods | YHS-3.22 | done | GHC's T25998. See `notes/YHS-3.23.md`. |
 | YHS-3.24 | Type errors put off; a constraint family settled by a match; unboxed fields shown | YHS-3.23 | done | Eleven of GHC's test programs. See `notes/YHS-3.24.md`, `notes/YHS-1.8.review.md`. |
 | YHS-3.25 | Template Haskell's look at the module's own fields and methods | YHS-3.24 | done | Splices run in the text's order; `deriving .. via` a type of several words. See `notes/YHS-3.25.md`, `notes/YHS-1.8.review.md`. |
+| YHS-3.26 | Odds and ends that GHC's test programs show: derived instances of existential constructors, views in or-patterns, superclasses at applied types | YHS-6.12 | done | A superclass's dictionary passed twice was a crash. See `notes/YHS-3.26.md`, `notes/YHS-1.8.review.md`. |
 | GATE-3 | Milestone 3 gate | YHS-3.1–3.6 | todo | |
 
 ## Milestone 4 — Pandoc chain I: basement, memory, crypton (Track P)
@@ -155,6 +156,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-6.9 | gcd by the host, for exact fractions | YHS-6.8 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.9.md`, `notes/YHS-6.6.review.md`. |
 | YHS-6.10 | The list monad's steps merged, and Double's methods by the host | YHS-6.9 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.10.md`, `notes/YHS-6.6.review.md`. |
 | YHS-6.11 | Numbers and tuples shown by ordinary code; Word to Double; small safe expressions computed at once | YHS-6.10 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.11.md`, `notes/YHS-1.8.review.md`. |
+| YHS-6.12 | Small functions inlined more; a recursive let's strict values in the order they need each other | YHS-6.11, YHS-3.25 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.12.md`, `notes/YHS-1.8.review.md`. |
 | GATE-6 | Milestone 6 gate | YHS-6.1–6.4 | todo | |
 
 ## Milestone 7 — Runtime performance II
