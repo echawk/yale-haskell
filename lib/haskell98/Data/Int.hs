@@ -86,6 +86,8 @@ instance Bits Int8 where
   xor          = liftInt82 xor
   complement   = liftInt81 complement
   shift (Int8 x) i = Int8 (normInt8 (shift x i))
+  shiftL (Int8 x) i = Int8 (normInt8 (shiftL x i))
+  shiftR (Int8 x) i = Int8 (shiftR x i)
   rotate (Int8 x) i = let { j = i `mod` 8; u = (x `mod` 256) }
                      in Int8 (normInt8 ((u `shiftL` j) .|. (u `shiftR` (8 - j))))
   testBit (Int8 x) i = i < 8 && testBit x i
@@ -166,6 +168,8 @@ instance Bits Int16 where
   xor          = liftInt162 xor
   complement   = liftInt161 complement
   shift (Int16 x) i = Int16 (normInt16 (shift x i))
+  shiftL (Int16 x) i = Int16 (normInt16 (shiftL x i))
+  shiftR (Int16 x) i = Int16 (shiftR x i)
   rotate (Int16 x) i = let { j = i `mod` 16; u = (x `mod` 65536) }
                      in Int16 (normInt16 ((u `shiftL` j) .|. (u `shiftR` (16 - j))))
   testBit (Int16 x) i = i < 16 && testBit x i
@@ -246,6 +250,8 @@ instance Bits Int32 where
   xor          = liftInt322 xor
   complement   = liftInt321 complement
   shift (Int32 x) i = Int32 (normInt32 (shift x i))
+  shiftL (Int32 x) i = Int32 (normInt32 (shiftL x i))
+  shiftR (Int32 x) i = Int32 (shiftR x i)
   rotate (Int32 x) i = let { j = i `mod` 32; u = (x `mod` 4294967296) }
                      in Int32 (normInt32 ((u `shiftL` j) .|. (u `shiftR` (32 - j))))
   testBit (Int32 x) i = i < 32 && testBit x i
@@ -326,6 +332,8 @@ instance Bits Int64 where
   xor          = liftInt642 xor
   complement   = liftInt641 complement
   shift (Int64 x) i = Int64 (normInt64 (shift x i))
+  shiftL (Int64 x) i = Int64 (normInt64 (shiftL x i))
+  shiftR (Int64 x) i = Int64 (shiftR x i)
   rotate (Int64 x) i = let { j = i `mod` 64; u = (x `mod` 18446744073709551616) }
                      in Int64 (normInt64 ((u `shiftL` j) .|. (u `shiftR` (64 - j))))
   testBit (Int64 x) i = i < 64 && testBit x i

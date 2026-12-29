@@ -52,6 +52,8 @@ primRationalToFloat :: Rational -> Float
 primRationalToDouble :: Rational -> Double
 primFloatToRational :: Float -> Rational
 primDoubleToRational :: Double -> Rational
+primFloatToDouble :: Float -> Double
+primDoubleToFloat :: Double -> Float
 primFloatDigits :: Int
 primFloatRadix :: Integer
 primFloatMinExp :: Int
@@ -200,6 +202,8 @@ primRationalToFloat  :: LispName("prim.rational-to-float"), Complexity(3)
 primRationalToDouble :: LispName("prim.rational-to-double"), Complexity(3)
 primFloatToRational  :: LispName("prim.float-to-rational"), Complexity(3)
 primDoubleToRational :: LispName("prim.double-to-rational"), Complexity(3)
+primFloatToDouble    :: LispName("prim.float-to-double"), Complexity(2)
+primDoubleToFloat    :: LispName("prim.double-to-float"), Complexity(2)
 primFloatDigits ::  LispName("prim.float-digits")
 primFloatRadix ::   LispName("prim.float-radix")
 primFloatMinExp ::  LispName("prim.float-min-exp")

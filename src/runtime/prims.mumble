@@ -356,6 +356,12 @@
 (define-integrable prim.pi-double (lisp:coerce lisp:pi 'lisp:double-float))
 
 
+;;; realToFrac between Float and Double (backend/optimize.mumble)
+(define-syntax (prim.float-to-double x)
+  `(the-double-float (lisp:coerce (the-single-float ,x) 'lisp:double-float)))
+(define-syntax (prim.double-to-float x)
+  `(the-single-float (narrow-double (the-double-float ,x))))
+
 ;;; Assumes rationals are represented as a 2-tuple of integers
 
 (define (prim.rational-to-float x)
@@ -383,6 +389,18 @@
 
 (define-integrable prim.float-1 (lisp:coerce 1.0 'lisp:single-float))
 (define-integrable prim.double-1 (lisp:coerce 1.0 'lisp:double-float))
+
+(define (narrow-double x)
+  (declare (type lisp:double-float x))
+  #+sbcl (lisp:coerce x 'lisp:single-float)   ; an infinity if too large
+  #-sbcl
+  (cond ((float-nan? x) (float-nan-like prim.float-1))
+	((lisp:= (lisp:abs x) (float-infinity-like x))
+	 (if (lisp:> x 0)
+	     (float-infinity-like prim.float-1)
+	     (lisp:- (float-infinity-like prim.float-1))))
+	((lisp:= x 0) (lisp:coerce x 'lisp:single-float))
+	(else (rational->float (lisp:rational x) 'lisp:single-float))))
 
 (define-integrable prim.float-digits
   (lisp:float-digits prim.float-1))
@@ -616,8 +634,9 @@
 (define (divide-by-zero)
   (lisp:error 'lisp:division-by-zero ':operation 'lisp:/ ':operands (list 1 0)))
 
-;;; The one quotient that is no Int: minBound by -1, an overflow as in GHC.
-(define (int-quotient-overflow)
+;;; An arithmetic overflow: minBound divided by -1, a shift by a negative
+;;; count.
+(define (int-overflow)
   (lisp:error (prim.make-arith-error 0)))
 
 (define-syntax (checked-int-quotient op i1 i2)
@@ -631,7 +650,7 @@
 	       (,y (the-divisor ,i2)))
 	   (declare (type fixnum ,x ,y))
 	   (if (and (eq? ,y -1) (eq? ,x lisp:most-negative-fixnum))
-	       (the-fixnum (int-quotient-overflow))
+	       (the-fixnum (int-overflow))
 	       (the-fixnum (values (,op ,x ,y))))))))
 
 (define-syntax (prim.quot-int i1 i2)
@@ -891,11 +910,40 @@
 (define-syntax (prim.test-bit-int x i)
   `(lisp:logbitp (the-fixnum ,i) (the-fixnum ,x)))
 
-(define (prim.shift-int x n)
+;;; Most counts are constants, for which one instruction or two do.
+(define-syntax (prim.shift-int x n)
+  (cond ((and (integer? n) (<= -60 n 0))
+	 `(the-fixnum (lisp:ash (the-fixnum ,x) ,n)))
+	#+sbcl
+	((and (integer? n) (<= 1 n 60)
+	      (= prim.int-bits sb-vm:n-fixnum-bits))
+	 `(the-fixnum (sb-c::mask-signed-field
+			sb-vm:n-fixnum-bits
+			(lisp:ash (the-fixnum ,x) ,n))))
+	(else `(shift-int ,x ,n))))
+
+(define (shift-int x n)
   (declare (type fixnum x n))
   (cond ((<= n 0) (lisp:ash x (lisp:max n (- prim.int-bits))))
 	((>= n prim.int-bits) 0)
 	(else (wrap-signed prim.int-bits (lisp:ash x n)))))
+
+;;; shiftL and shiftR: a negative count is an Overflow, as in GHC.
+(define (prim.shift-left-int x n)
+  (declare (type fixnum x n))
+  (if (< n 0) (int-overflow) (shift-int x n)))
+
+(define (prim.shift-right-int x n)
+  (declare (type fixnum x n))
+  (if (< n 0) (int-overflow) (shift-int x (- n))))
+
+(define (prim.shift-left-integer x n)
+  (declare (type integer x) (type fixnum n))
+  (if (< n 0) (int-overflow) (lisp:ash x n)))
+
+(define (prim.shift-right-integer x n)
+  (declare (type integer x) (type fixnum n))
+  (if (< n 0) (int-overflow) (lisp:ash x (- n))))
 
 (define (prim.rotate-int x n)
   (declare (type fixnum x n))

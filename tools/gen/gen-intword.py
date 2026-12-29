@@ -85,6 +85,8 @@ instance Bits {t} where
   xor          = lift{t}2 xor
   complement   = lift{t}1 complement
   shift ({t} x) i = {t} (norm{t} (shift x i))
+  shiftL ({t} x) i = {t} (norm{t} (shiftL x i))
+  shiftR ({t} x) i = {t} (shiftR x i)
   rotate ({t} x) i = let {{ j = i `mod` {n}; u = {uns} }}
                      in {t} (norm{t} ((u `shiftL` j) .|. (u `shiftR` ({n} - j))))
   testBit ({t} x) i = i < {n} && testBit x i
@@ -93,7 +95,45 @@ instance Bits {t} where
   popCount ({t} x) = popCount {uns}
 """
 
-def module(name, exports, types, doc):
+def finite(types):
+    return "\n" + "".join(f"instance FiniteBits {t[0]} where finiteBitSize = bitSize\n" for t in types)
+
+OVERFLOW = """import BasePrims (primThrowExc, primMakeArithError)
+
+-- base's ArithException Overflow
+overflow :: a
+overflow = primThrowExc (primMakeArithError 0)
+"""
+
+WORD_SWAPS = """
+byteSwap16 :: Word16 -> Word16
+byteSwap16 w = (w `shiftL` 8) .|. (w `shiftR` 8)
+
+byteSwap32 :: Word32 -> Word32
+byteSwap32 w = (w `shiftL` 24) .|. ((w .&. 0xff00) `shiftL` 8)
+               .|. ((w `shiftR` 8) .&. 0xff00) .|. (w `shiftR` 24)
+
+byteSwap64 :: Word64 -> Word64
+byteSwap64 w = foldl (\\ acc i -> (acc `shiftL` 8) .|. ((w `shiftR` (8 * i)) .&. 0xff)) 0 [0 .. 7]
+
+-- the bits in the opposite order
+bitReverse8 :: Word8 -> Word8
+bitReverse8 = reversed 8
+
+bitReverse16 :: Word16 -> Word16
+bitReverse16 = reversed 16
+
+bitReverse32 :: Word32 -> Word32
+bitReverse32 = reversed 32
+
+bitReverse64 :: Word64 -> Word64
+bitReverse64 = reversed 64
+
+reversed :: (Num a, Bits a) => Int -> a -> a
+reversed n w = foldl (\\ acc i -> (acc `shiftL` 1) .|. ((w `shiftR` i) .&. 1)) 0 [0 .. n - 1]
+"""
+
+def module(name, exports, types, doc, overflow="", tail=""):
     body = "".join(type_code(*ty) for ty in types)
     return f"""-- {name}: the Haskell 2010 library module (Report 2010), for Yale
 -- Haskell's Haskell 98 dialect.  {doc}
@@ -102,17 +142,12 @@ module {name} ({exports}) where
 
 import Ix
 import Data.Bits
-import BasePrims (primThrowExc, primMakeArithError)
-
--- base's ArithException Overflow
-overflow :: a
-overflow = primThrowExc (primMakeArithError 0)
-{body}"""
+{overflow}{body}{finite(types)}{tail}"""
 
 ints = [("Int8","Int",8,True),("Int16","Int",16,True),("Int32","Int",32,True),("Int64","Integer",64,True)]
 words = [("Word8","Int",8,False),("Word16","Int",16,False),("Word32","Int",32,False),
          ("Word64","Integer",64,False),("Word","Integer",64,False)]
 open(f"{root}/Data/Int.hs","w").write(module("Data.Int", "Int, Int8, Int16, Int32, Int64", ints,
-  "Each type is a newtype\n-- over Int (Int64 over Integer, since Int is a 63-bit fixnum) holding the\n-- value normalised to its range, so arithmetic wraps."))
-open(f"{root}/Data/Word.hs","w").write(module("Data.Word", "Word, Word8, Word16, Word32, Word64", words,
-  "Each type is a newtype\n-- over Int (Word64 and Word over Integer) holding the value reduced\n-- modulo 2^n, so arithmetic wraps.  Word is 64 bits, as in GHC."))
+  "Each type is a newtype\n-- over Int (Int64 over Integer, since Int is a 63-bit fixnum) holding the\n-- value normalised to its range, so arithmetic wraps.", OVERFLOW))
+open(f"{root}/Data/Word.hs","w").write(module("Data.Word", "Word, Word8, Word16, Word32, Word64, byteSwap16, byteSwap32, byteSwap64,\n                  bitReverse8, bitReverse16, bitReverse32, bitReverse64", words,
+  "Each type is a newtype\n-- over Int (Word64 and Word over Integer) holding the value reduced\n-- modulo 2^n, so arithmetic wraps.  Word is 64 bits, as in GHC.", tail=WORD_SWAPS))

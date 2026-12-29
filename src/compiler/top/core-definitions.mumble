@@ -158,6 +158,8 @@
     "error" "primErrorAt" "primSharedString"
     "primIntegerToInt" "primIntToInteger"
     "primRationalToFloat" "primRationalToDouble"
+    "primFloatToRational" "primDoubleToRational"
+    "primFloatToDouble" "primDoubleToFloat"
     "primEncodeFloat" "primEncodeDouble"
     "primNegInt" "primNegInteger" "primNegFloat" "primNegDouble" 
     "foldr" "build" "inlineFoldr" "inlineBuild" 
