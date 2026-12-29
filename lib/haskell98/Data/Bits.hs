@@ -73,8 +73,8 @@ instance Bits Int where
   xor        = primXorInt
   complement = primComplementInt
   shift      = primShiftInt
-  shiftL     = primShiftInt
-  shiftR x i = primShiftInt x (negate i)
+  shiftL     = primShiftLeftInt
+  shiftR     = primShiftRightInt
   rotate     = primRotateInt
   testBit    = primTestBitInt
   bitSize _  = primIntBits
@@ -87,8 +87,8 @@ instance Bits Integer where
   xor        = primXorInteger
   complement = primComplementInteger
   shift      = primShiftInteger
-  shiftL     = primShiftInteger
-  shiftR x i = primShiftInteger x (negate i)
+  shiftL     = primShiftLeftInteger
+  shiftR     = primShiftRightInteger
   rotate     = primShiftInteger
   testBit    = primTestBitInteger
   bitSize _  = error "Data.Bits.bitSize(Integer)"

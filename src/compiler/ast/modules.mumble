@@ -100,6 +100,12 @@
     ;; NamedDefaults: default C (T1, ..): (class-ref . types), then
     ;; (class-def . types) once resolved
     (named-defaults (type list) (default '()))
+    ;; the classes that `default C' in the export list names (class-refs),
+    ;; and what they come to: (class . ntypes), type/default.mumble
+    (exported-defaults (type list) (default '()))
+    (exported-default-types (type list) (default '()))
+    ;; the modules imported, for the defaults that they export
+    (default-sources (type list) (default '()))
     ;; signatures, pattern, function bindings
     (decls (type (list decl)) (default '()))
     ;; foreign import declarations (Haskell 2010 FFI), and the Lisp code

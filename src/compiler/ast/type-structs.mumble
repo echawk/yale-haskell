@@ -158,7 +158,9 @@
    (exist-context (type (list context)) (default '()))
    (exist-mcontext (type (list mp-context)) (default '()))
    ;; GADTs: the declared result type, T r1 ... rn (type/gadts.mumble)
-   (gadt-result (type t) (default '#f))))
+   (gadt-result (type t) (default '#f))
+   ;; declared as C :: t1 -> .. -> T
+   (gadt-syntax? (type bool) (default '#f))))
 
 
 ;;; <class-decl> -> class [<context> => ] <class> [where { <cbody> [;] } ]

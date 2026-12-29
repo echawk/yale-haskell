@@ -151,7 +151,15 @@
 
 ;;; The argument patterns of the declaration being checked: a case in it may
 ;;; refine their types (f :: a -> Vector n a, n refined by the alternative).
+;;; So it may those of a lambda whose type is known (polytypes.mumble's
+;;; use-expected-argument-types).
+(define *expected-lambda-patterns* '())
+
 (define (enclosing-argument-patterns)
+  (append (dynamic *expected-lambda-patterns*)
+	  (enclosing-clause-patterns)))
+
+(define (enclosing-clause-patterns)
   (let ((decl (and (pair? (dynamic *enclosing-decls*)) (car (dynamic *enclosing-decls*)))))
     (if (valdef? decl)
 	(lisp:mapcan (lambda (def) (append (single-fun-def-args def) '()))
@@ -217,6 +225,37 @@
 		   ty))
 	     pats types refined))))
 
+;;; The type variables of TY, the signature's type for pattern P, that a GADT
+;;; constructor in P refines, at any depth: s in eval (Var Z) (x,y) with
+;;; eval :: Exp s t -> .., Var :: V s t -> Exp s t and Z :: V (t,m) t.
+(define (pattern-refined-tyvars p ty)
+  (let ((ty (prune ty))
+	(sig (and (is-type? 'pcon p) (con-signature (pcon-con p)))))
+    (if (not (and sig (gtype? sig) (ntycon? ty)))
+	'()
+	(let* ((con-type (instantiate-gtype sig))
+	       (res (con-type-result con-type))
+	       (refined '())
+	       (env '()))
+	  (when (and (ntycon? res)
+		     (eq? (ntycon-tycon res) (ntycon-tycon ty))
+		     (eqv? (length (ntycon-args res)) (length (ntycon-args ty))))
+	    (when (con-gadt? (pcon-con p))
+	      (dolist (i (refined-index-positions con-type))
+		(let ((a (prune (list-ref (ntycon-args ty) i))))
+		  (when (ntyvar? a)
+		    (push a refined)))))
+	    (dolist2 (r (ntycon-args res)) (a (ntycon-args ty))
+	      (when (ntyvar? (prune r))
+		(push (cons (prune r) a) env)))
+	    (let ((fields (arrow-argument-types con-type)))
+	      (when (eqv? (length fields) (length (pcon-pats p)))
+		(dolist2 (q (pcon-pats p)) (f fields)
+		  (setf refined
+			(append (pattern-refined-tyvars q (subst-ntyvars f env))
+				refined))))))
+	  refined))))
+
 ;;; For each of PATS, whether its type in the declaration's signature is a
 ;;; variable a GADT constructor pattern among them refines; '() when none is.
 (define (signature-refined-arguments pats)
@@ -230,16 +269,7 @@
 	       (n (min (length sig-args) (length pats)))
 	       (refined '()))
 	  (dolist2 (p (list-head pats n)) (ty (list-head sig-args n))
-	    (when (and (is-type? 'pcon p) (con-gadt? (pcon-con p))
-		       (gtype? (con-signature (pcon-con p))))
-	      (let ((ty (prune ty)))
-		(when (ntycon? ty)
-		  (dolist (i (refined-index-positions
-			      (instantiate-gtype (con-signature (pcon-con p)))))
-		    (when (< i (length (ntycon-args ty)))
-		      (let ((a (prune (list-ref (ntycon-args ty) i))))
-			(when (ntyvar? a)
-			  (push a refined)))))))))
+	    (setf refined (append (pattern-refined-tyvars p ty) refined)))
 	  (if (null? refined)
 	      '()
 	      (let ((i -1))
@@ -593,6 +623,50 @@
       (dolist (r (reverse (dynamic *gadt-index-refinements*)))
 	(funcall equate (car r) (cdr r))))
     env))
+
+;;; The type that the matches around make equal to a type variable of which
+;;; nothing else is known, or #f: a1 is the instance's a in
+;;;   instance (GSize a, GSize b) => GSize (SUM a b) where
+;;;     gsize (Inl x) = gsize x
+;;; with Inl :: I a1 -> I (SUM a1 b1).
+(define (gadt-equal-type tyvar)
+  (and (not (null? (dynamic *gadt-index-refinements*)))
+       (let* ((env (gadt-refinement-env))
+	      (ty  (prune (refine-ntype tyvar env))))
+	 (cond ((not (eq? ty tyvar))
+		(and (not (occurs-in-type tyvar ty)) ty))
+	       (else
+		(let ((b (lisp:find-if
+			   (lambda (b)
+			     (and (not (eq? (prune (car b)) tyvar))
+				  (ntyvar? (prune (car b)))
+				  (not (null? (ntyvar-dict-params (prune (car b)))))
+				  (eq? (prune (refine-ntype (cdr b) env)) tyvar)))
+			   env)))
+		  (and b (prune (car b)))))))))
+
+;;; Whether the matches around make two types equal, one of them a rigid
+;;; variable: p and q in z (C x xs) (C y ys), where C :: Show p => a ->
+;;; L a p -> L a (S p), and L a (S p) and L b (S q) have the same index.
+(define (gadt-equal-types? t1 t2)
+  (and (not (null? (dynamic *gadt-index-refinements*)))
+       (let ((env (gadt-refinement-env)))
+	 (and (pair? env)
+	      (same-ntype? (refine-ntype t1 env) (refine-ntype t2 env))))))
+
+(define (same-ntype? t1 t2)
+  (let ((t1 (prune t1))
+	(t2 (prune t2)))
+    (cond ((eq? t1 t2) '#t)
+	  ((and (ntycon? t1) (ntycon? t2))
+	   (and (eq? (ntycon-tycon t1) (ntycon-tycon t2))
+		(eqv? (length (ntycon-args t1)) (length (ntycon-args t2)))
+		(every (function same-ntype?) (ntycon-args t1) (ntycon-args t2))))
+	  ((and (ntyapp? t1) (ntyapp? t2))
+	   (and (same-ntype? (ntyapp-fun t1) (ntyapp-fun t2))
+		(eqv? (length (ntyapp-args t1)) (length (ntyapp-args t2)))
+		(every (function same-ntype?) (ntyapp-args t1) (ntyapp-args t2))))
+	  (else '#f))))
 
 (define (refine-ntype type env)
   (let ((type (prune type)))

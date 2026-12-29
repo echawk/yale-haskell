@@ -20,7 +20,7 @@ module Prelude (
 
 {-#Prelude#-}  -- Indicates definitions of compiler prelude symbols
 
-import PreludePrims(error)
+import PreludePrims(error, primRealToFrac)
 import PreludeBltinArray(primSeq)
 
 import PreludeCore hiding (PromotedNil, PromotedCons, TypeNat, TypeSymbol,
@@ -116,7 +116,7 @@ fromIntegral	:: (Integral a, Num b) => a -> b
 fromIntegral	=  fromInteger . toInteger
 
 realToFrac	:: (Real a, Fractional b) => a -> b
-realToFrac	=  fromRational . toRational
+realToFrac x	=  fromRational (primRealToFrac (toRational x))
 
 -- Some standard functions:
 -- component projections for pairs:

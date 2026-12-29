@@ -7,6 +7,11 @@ module Data.Int (Int, Int8, Int16, Int32, Int64) where
 
 import Ix
 import Data.Bits
+import BasePrims (primThrowExc, primMakeArithError)
+
+-- base's ArithException Overflow
+overflow :: a
+overflow = primThrowExc (primMakeArithError 0)
 
 -- Int8: signed 8-bit integers, kept normalised in an Int
 newtype Int8 = Int8 Int deriving (Eq, Ord)
@@ -60,9 +65,9 @@ instance Enum Int8 where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral Int8 where
-  quot (Int8 x) (Int8 y) = if y == -1 && x == -128 then error "arithmetic overflow" else Int8 (normInt8 (quot x y))
+  quot (Int8 x) (Int8 y) = if y == -1 && x == -128 then overflow else Int8 (normInt8 (quot x y))
   rem (Int8 x) (Int8 y)  = Int8 (normInt8 (rem x y))
-  div (Int8 x) (Int8 y)  = if y == -1 && x == -128 then error "arithmetic overflow" else Int8 (normInt8 (div x y))
+  div (Int8 x) (Int8 y)  = if y == -1 && x == -128 then overflow else Int8 (normInt8 (div x y))
   mod (Int8 x) (Int8 y)  = Int8 (normInt8 (mod x y))
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
@@ -81,6 +86,8 @@ instance Bits Int8 where
   xor          = liftInt82 xor
   complement   = liftInt81 complement
   shift (Int8 x) i = Int8 (normInt8 (shift x i))
+  shiftL (Int8 x) i = Int8 (normInt8 (shiftL x i))
+  shiftR (Int8 x) i = Int8 (shiftR x i)
   rotate (Int8 x) i = let { j = i `mod` 8; u = (x `mod` 256) }
                      in Int8 (normInt8 ((u `shiftL` j) .|. (u `shiftR` (8 - j))))
   testBit (Int8 x) i = i < 8 && testBit x i
@@ -140,9 +147,9 @@ instance Enum Int16 where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral Int16 where
-  quot (Int16 x) (Int16 y) = if y == -1 && x == -32768 then error "arithmetic overflow" else Int16 (normInt16 (quot x y))
+  quot (Int16 x) (Int16 y) = if y == -1 && x == -32768 then overflow else Int16 (normInt16 (quot x y))
   rem (Int16 x) (Int16 y)  = Int16 (normInt16 (rem x y))
-  div (Int16 x) (Int16 y)  = if y == -1 && x == -32768 then error "arithmetic overflow" else Int16 (normInt16 (div x y))
+  div (Int16 x) (Int16 y)  = if y == -1 && x == -32768 then overflow else Int16 (normInt16 (div x y))
   mod (Int16 x) (Int16 y)  = Int16 (normInt16 (mod x y))
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
@@ -161,6 +168,8 @@ instance Bits Int16 where
   xor          = liftInt162 xor
   complement   = liftInt161 complement
   shift (Int16 x) i = Int16 (normInt16 (shift x i))
+  shiftL (Int16 x) i = Int16 (normInt16 (shiftL x i))
+  shiftR (Int16 x) i = Int16 (shiftR x i)
   rotate (Int16 x) i = let { j = i `mod` 16; u = (x `mod` 65536) }
                      in Int16 (normInt16 ((u `shiftL` j) .|. (u `shiftR` (16 - j))))
   testBit (Int16 x) i = i < 16 && testBit x i
@@ -220,9 +229,9 @@ instance Enum Int32 where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral Int32 where
-  quot (Int32 x) (Int32 y) = if y == -1 && x == -2147483648 then error "arithmetic overflow" else Int32 (normInt32 (quot x y))
+  quot (Int32 x) (Int32 y) = if y == -1 && x == -2147483648 then overflow else Int32 (normInt32 (quot x y))
   rem (Int32 x) (Int32 y)  = Int32 (normInt32 (rem x y))
-  div (Int32 x) (Int32 y)  = if y == -1 && x == -2147483648 then error "arithmetic overflow" else Int32 (normInt32 (div x y))
+  div (Int32 x) (Int32 y)  = if y == -1 && x == -2147483648 then overflow else Int32 (normInt32 (div x y))
   mod (Int32 x) (Int32 y)  = Int32 (normInt32 (mod x y))
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
@@ -241,6 +250,8 @@ instance Bits Int32 where
   xor          = liftInt322 xor
   complement   = liftInt321 complement
   shift (Int32 x) i = Int32 (normInt32 (shift x i))
+  shiftL (Int32 x) i = Int32 (normInt32 (shiftL x i))
+  shiftR (Int32 x) i = Int32 (shiftR x i)
   rotate (Int32 x) i = let { j = i `mod` 32; u = (x `mod` 4294967296) }
                      in Int32 (normInt32 ((u `shiftL` j) .|. (u `shiftR` (32 - j))))
   testBit (Int32 x) i = i < 32 && testBit x i
@@ -300,9 +311,9 @@ instance Enum Int64 where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral Int64 where
-  quot (Int64 x) (Int64 y) = if y == -1 && x == -9223372036854775808 then error "arithmetic overflow" else Int64 (normInt64 (quot x y))
+  quot (Int64 x) (Int64 y) = if y == -1 && x == -9223372036854775808 then overflow else Int64 (normInt64 (quot x y))
   rem (Int64 x) (Int64 y)  = Int64 (normInt64 (rem x y))
-  div (Int64 x) (Int64 y)  = if y == -1 && x == -9223372036854775808 then error "arithmetic overflow" else Int64 (normInt64 (div x y))
+  div (Int64 x) (Int64 y)  = if y == -1 && x == -9223372036854775808 then overflow else Int64 (normInt64 (div x y))
   mod (Int64 x) (Int64 y)  = Int64 (normInt64 (mod x y))
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
@@ -321,6 +332,8 @@ instance Bits Int64 where
   xor          = liftInt642 xor
   complement   = liftInt641 complement
   shift (Int64 x) i = Int64 (normInt64 (shift x i))
+  shiftL (Int64 x) i = Int64 (normInt64 (shiftL x i))
+  shiftR (Int64 x) i = Int64 (shiftR x i)
   rotate (Int64 x) i = let { j = i `mod` 64; u = (x `mod` 18446744073709551616) }
                      in Int64 (normInt64 ((u `shiftL` j) .|. (u `shiftR` (64 - j))))
   testBit (Int64 x) i = i < 64 && testBit x i

@@ -127,16 +127,32 @@
 
 ;;; Constant patterns create a piece of code to actually to the
 ;;; match: ((==) k), where k is the constant.  This code is placed in the
-;;; match-fn slot of the const-pat and is used by the cfn.
+;;; match-fn slot of the const-pat and is used by the cfn.  The pattern -2
+;;; is negate (fromInteger 2), as the expression is (Report 3.17.2).
 
 (define-type-checker const-pat
  (let* ((val (const-pat-value object))
-	(match-fn (**app (**var/def (core-symbol "==")) val)))
+	(match-fn (**app (**var/def (core-symbol "=="))
+			 (or (negated-literal val) val))))
    (setf (const-pat-match-fn object) match-fn)
    (type-check const-pat match-fn match-type
      (fresh-type res-type
        (type-unify match-type (**arrow res-type *bool-type*) #f)
        (return-type object res-type)))))
+
+;;; negate of the literal without its sign, or #f for one that has none.
+(define (negated-literal val)
+  (let ((abs (cond ((integer-const? val)
+		    (and (< (integer-const-value val) 0)
+			 (**int (- (integer-const-value val)))))
+		   ((float-const? val)
+		    (and (< (float-const-numerator val) 0)
+			 (let ((c (copy-const val)))
+			   (setf (float-const-numerator c)
+				 (- (float-const-numerator val)))
+			   c)))
+		   (else '#f))))
+    (and abs (**app (**var/def (core-symbol "negate")) abs))))
 
 (define-type-checker plus-pat
   (let* ((kp (**int (plus-pat-k object)))
@@ -210,10 +226,13 @@
 (define-type-checker lambda
  (with-new-tyvars
   (dynamic-let ((*local-mp-params* (dynamic *local-mp-params*))
+		(*scoped-tyvars* (dynamic *scoped-tyvars*))
+		(*expected-lambda-patterns* (dynamic *expected-lambda-patterns*))
 		(*gadt-match* '#f)
 		(*gadt-refinements* '())
 		(*gadt-index-refinements* (dynamic *gadt-index-refinements*)))
   (fresh-monomorphic-types (length (lambda-pats object)) arg-vars
+    (use-expected-argument-types object arg-vars)
     (type-check/list lambda pats arg-types
      (unify-list arg-types arg-vars)
      ;; a GADT constructor matched (do { Refl <- m; .. }), as in `case'
@@ -265,6 +284,7 @@
 	  (recover-type-error ;;; %%% Needs work
 	   (dynamic-let ((*gadt-match* '#f)
 			 (*gadt-refinements* '())
+			 (*scoped-tyvars* (dynamic *scoped-tyvars*))
 			 (*local-mp-params* (dynamic *local-mp-params*))
 			 (*gadt-index-refinements* (dynamic *gadt-index-refinements*))
 			 ;; (case m of Just f -> .., m :: Maybe (forall a. ..))

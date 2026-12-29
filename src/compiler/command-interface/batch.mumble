@@ -168,12 +168,8 @@
   (let ((main-var '#f))
     (lisp:handler-bind ((lisp:warning (lambda (c) (lisp:muffle-warning c))))
       (when (compile/load file)
-	(let ((main-mod (table-entry *modules* '|Main|)))
-	  (setf main-var (and main-mod
-			      (table-entry (module-symbol-table main-mod) '|main|))))))
+	(setf main-var (find-main-var))))
     (cond ((not main-var)
-	   (when (table-entry *modules* '|Main|)
-	     (lisp:format lisp:*error-output* "yale-haskell: Main.main is missing~%"))
 	   (lisp:finish-output lisp:*error-output*)
 	   (exit 1))
 	  (else

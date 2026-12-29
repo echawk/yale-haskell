@@ -202,28 +202,60 @@
 ;;; allocation mode; =compile: the compiler instead, to find what a
 ;;; compilation or a start takes its time for).
 
+;;; What a program starts with: main of module Main, unless --main-is says
+;;; otherwise (GHC's -main-is).  A name that the module exports is what it
+;;; exports: module Main (M.main), with a main of its own too, runs M's.
+
+(define *main-is* (cons '|Main| '|main|))
+
+(define (set-main-is string)
+  (let* ((dot  (lisp:position #\. string :from-end '#t))
+	 (last (if dot (lisp:subseq string (+ dot 1)) string)))
+    (setf *main-is*
+	  (if (and (> (string-length last) 0)
+		   (lisp:upper-case-p (string-ref last 0)))
+	      (cons (string->symbol string) '|main|)
+	      (cons (if dot
+			(string->symbol (lisp:subseq string 0 dot))
+			'|Main|)
+		    (string->symbol last))))))
+
+;;; The variable, or '#f after a message.
+(define (find-main-var)
+  (let* ((mod   (table-entry *modules* (car *main-is*)))
+	 (name  (cdr *main-is*))
+	 (group (and mod (table-entry (module-export-table mod) name)))
+	 (var   (if (pair? group)
+		    (cdr (car group))
+		    (and mod (table-entry (module-symbol-table mod) name)))))
+    (cond ((not mod)
+	   (lisp:format lisp:*error-output* "yale-haskell: module ~A missing~%"
+			(car *main-is*)))
+	  ((not (and var (var? var)))
+	   (lisp:format lisp:*error-output* "yale-haskell: Variable ~A missing~%"
+			name)
+	   (setf var '#f)))
+    var))
+
 (define (run-program name)
   (let ((t0  (timing-point)))
     (if (if (equal? (getenv "YALE_HASKELL_PROFILE") "compile")
 	    (call-profiled (lambda () (compile/load name)))
 	    (compile/load name))
-	(let* ((main-mod (table-entry *modules* '|Main|))
-	       (t1       (begin (put-compiler-data-aside) (timing-point))))
-	  (if main-mod
-	      (let ((main-var (table-entry (module-symbol-table main-mod) '|main|)))
-		(if main-var
-		    (begin
-		      (setf *program-running?* '#t)
-		      (if (and (env-flag? "YALE_HASKELL_PROFILE")
-			       (not (equal? (getenv "YALE_HASKELL_PROFILE")
-					    "compile")))
-			  (profile-main main-var)
-			  (apply-exec main-var))
-		      (when (env-flag? "YALE_HASKELL_TIME")
-			(report-timing t0 t1 (timing-point)))
-		      '#t)
-		    (error "Variable main missing")))
-	      (error "module Main missing")))
+	(let ((main-var (find-main-var))
+	      (t1       (begin (put-compiler-data-aside) (timing-point))))
+	  (if main-var
+	      (begin
+		(setf *program-running?* '#t)
+		(if (and (env-flag? "YALE_HASKELL_PROFILE")
+			 (not (equal? (getenv "YALE_HASKELL_PROFILE")
+				      "compile")))
+		    (profile-main main-var)
+		    (apply-exec main-var))
+		(when (env-flag? "YALE_HASKELL_TIME")
+		  (report-timing t0 t1 (timing-point)))
+		'#t)
+	      '#f))
 	'#f)))
 
 ;;; Generated functions are named |Module:name/OPT|, so the report reads

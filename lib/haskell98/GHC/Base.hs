@@ -3,7 +3,7 @@
 -- and the Prelude's basic types and operations.
 module GHC.Base (
     module GHC.Exts, Int, Double, Float, Char, Word, Bool(..), Ordering(..),
-    quotInt, remInt, divInt, modInt, ord, unsafeChr, ($!), until, asTypeOf,
+    quotInt, remInt, divInt, modInt, minInt, maxInt, ord, unsafeChr, ($!), until, asTypeOf,
     otherwise, id, const, (.), flip, ($), assert, IO(IO),
     module GHC.Err, Maybe(..), String, Eq(..), Ord(..), (&&), (||), not,
     Functor(..), Applicative(..), Alternative(..), Monad(..), MonadPlus(..),
@@ -22,6 +22,10 @@ import Control.Applicative
 import Control.Monad
 import GHC.Err
 import PreludeModern
+
+minInt, maxInt :: Int
+minInt = minBound
+maxInt = maxBound
 
 quotInt, remInt, divInt, modInt :: Int -> Int -> Int
 quotInt = quot

@@ -1,14 +1,145 @@
 ;;; This handles the default rule.
 
-;;; NamedDefaults: the types of the first of CLASSES a default C (T, ..)
-;;; of MODULE names, or #f.
-(define (named-default-types classes module)
-  (let ((entry (assq module *named-default-decls*)))
-    (and entry
-	 (lisp:some (lambda (c)
-		      (let ((nd (assq c (tuple-2-2 entry))))
-			(and nd (cdr nd))))
-		    classes))))
+;;; NamedDefaults (GHC): default C (T1, ..) lists the defaults of class C's
+;;; types.  *named-default-decls* has the lists in effect in each module
+;;; being compiled, ((class . ntypes) ..): the module's own, and for other
+;;; classes those of the modules it imports, in whatever way, that export
+;;; them (default C in the export list).
+
+(define (init-named-defaults modules)
+  (setf *named-default-decls* '())
+  (dolist (m modules)
+    (module-defaults-in-effect m modules)))
+
+(define (module-defaults-in-effect m modules)
+  (let ((entry (assq (module-name m) *named-default-decls*)))
+    (if entry
+	(tuple-2-2 entry)
+	(let ((own (own-named-defaults m)))
+	  ;; (modules that import each other: the own ones meanwhile)
+	  (push (tuple (module-name m) own) *named-default-decls*)
+	  (let ((all (append own (imported-named-defaults m own modules))))
+	    (push (tuple (module-name m) all) *named-default-decls*)
+	    (setf (module-exported-default-types m)
+		  (exported-named-defaults m all))
+	    all)))))
+
+(define (own-named-defaults m)
+  (let ((defaults '()))
+    (dolist (nd (reverse (module-named-defaults m)))
+      (let ((class (class-ref-class (car nd))))
+	(remember-context (car nd)
+	  (cond ((assq class defaults)
+		 (phase-error 'multiple-defaults
+		   "There are several default declarations for class ~A."
+		   (def-name class)))
+		((not (null? (class-tyvars class)))
+		 (phase-error 'default-class
+		   "A default declaration is for a class with one parameter, which ~A is not."
+		   (def-name class)))
+		(else
+		 (push (cons class (named-default-ntypes class (cdr nd)))
+		       defaults))))))
+    defaults))
+
+(define (named-default-ntypes class types)
+  (map (lambda (d)
+	 (let ((ntype (expand-ntype-synonym (gtype-type (ast->gtype '() d)))))
+	   (when (not (type-in-class? ntype class))
+	     (phase-error 'default-type
+	       "The default type ~A is not an instance of ~A."
+	       d (def-name class)))
+	   ntype))
+       types))
+
+;;; Of several lists for a class, the one that has all of the others, in
+;;; their order, counts; none, if there is no such list.
+
+(define (imported-named-defaults m own modules)
+  (let ((lists '()))			; ((class list ..) ..)
+    (dolist (source (module-default-sources m))
+      (when (memq source modules)
+	(module-defaults-in-effect source modules))
+      (dolist (d (module-exported-default-types source))
+	(when (not (assq (car d) own))
+	  (let ((entry (assq (car d) lists)))
+	    (if entry
+		(push (cdr d) (cdr entry))
+		(push (list (car d) (cdr d)) lists))))))
+    (let ((defaults '()))
+      (dolist (entry lists)
+	(let ((widest (lisp:find-if
+		        (lambda (l)
+			  (every (lambda (l1) (default-list-within? l1 l))
+				 (cdr entry)))
+			(cdr entry))))
+	  (when widest
+	    (push (cons (car entry) widest) defaults))))
+      defaults)))
+
+(define (default-list-within? short long)
+  (cond ((null? short) '#t)
+	((null? long) '#f)
+	((same-default-type? (car short) (car long))
+	 (default-list-within? (cdr short) (cdr long)))
+	(else (default-list-within? short (cdr long)))))
+
+(define (same-default-type? t1 t2)
+  (and (eq? (ntycon-tycon t1) (ntycon-tycon t2))
+       (eqv? (length (ntycon-args t1)) (length (ntycon-args t2)))
+       (every (function same-default-type?) (ntycon-args t1) (ntycon-args t2))))
+
+(define (exported-named-defaults m all)
+  (let ((exported '()))
+    (dolist (c (module-exported-defaults m))
+      (let ((d (assq (class-ref-class c) all)))
+	(cond ((not d)
+	       (remember-context c
+		 (phase-error 'export-default
+		   "Module ~A exports the default types of class ~A, which has none here."
+		   (module-name m) (def-name (class-ref-class c)))))
+	      ((not (memq d exported))
+	       (push d exported)))))
+    exported))
+
+;;; The type that the named defaults give a variable constrained by
+;;; CLASSES: for each of those and their superclasses that has a list, its
+;;; first type in all of CLASSES.  The lists that have one must agree;
+;;; what a plain `default' says is class Num's list.  Two values: the type
+;;; or '#f, and whether lists disagree.
+
+(define (named-default-type classes module)
+  (let ((lists (tuple-2-2 (assq module *named-default-decls*)))
+	(found '())
+	(numeric (core-symbol "Num")))
+    (if (null? lists)
+	(values '#f '#f)
+	(begin
+	  (dolist (class (classes-with-supers classes))
+	    (let* ((entry (or (assq class lists)
+			      (and (eq? class numeric)
+				   (cons class (tuple-2-2 (assq module *default-decls*))))))
+		   (ty (and entry
+			    (lisp:find-if (lambda (ty) (type-in-classes? ty classes))
+					  (cdr entry)))))
+	      (when (and ty
+			 (not (lisp:member ty found
+				:test (function same-default-type?))))
+		(push ty found))))
+	  (cond ((null? found) (values '#f '#f))
+		((null? (cdr found)) (values (car found) '#f))
+		(else (values '#f '#t)))))))
+
+(define (classes-with-supers classes)
+  (let ((all '()))
+    (dolist (c classes)
+      (dolist (c1 (cons c (class-super* c)))
+	(when (not (memq c1 all))
+	  (push c1 all))))
+    all))
+
+(define (type-in-classes? ty classes)
+  (every (lambda (c) (type-in-class? ty c)) classes))
 
 ;;; The variable of a signature: not ambiguous, but without a constraint
 ;;; that the definition needs (same :: a -> a -> Bool; same x y = x == y).
@@ -43,9 +174,15 @@
 
 (define (maybe-default-ambiguous-tyvar type def module)
   (let ((classes (ntyvar-context type)))
-   (if (and (not (null? classes)) (named-default-types classes module))
-    (find-default-type type classes classes (named-default-types classes module))
-   (and (not (null? classes)) ; this happens only during cleanup after an error
+  (multiple-value-bind (named conflict?) (named-default-type classes module)
+   (cond
+    ((null? classes) '#f)     ; this happens only during cleanup after an error
+    (named
+     (instantiate-tyvar type named)
+     '#t)
+    (conflict?
+     (signal-ambiguous-type type classes def))
+    (else
     ;; OverloadedStrings (GHC): IsString is defaultable too, and String a
     ;; default after the module's (Agda's throwError "..." in an ExceptT
     ;; e that exceptToMaybeT drops)
@@ -59,7 +196,9 @@
 	       (setf numeric? '#t))
 	      ((and strings? (is-string-class? class)))
 	      ((not (eq? (class-kind class) 'standard))
-	       (setf non-standard? '#t))))
+	       ;; (NamedDefaults: any class may be there)
+	       (setf non-standard?
+		     (not (extension-of-module? module "NamedDefaults"))))))
       (cond ((and (extended-default-rules? module)
 		  (or numeric? (lisp:some (function interactive-class?) classes)))
 	     ;; ExtendedDefaultRules (GHC): () and [] too, before the
@@ -67,18 +206,29 @@
 	     (find-default-type type classes classes
 			(append (list (**ntycon (core-symbol "UnitType") '())
 				      (**ntycon (core-symbol "List") '()))
-				(tuple-2-2 (assq module *default-decls*)))))
+				(tuple-2-2 (assq module *default-decls*))
+				(if strings? (list *string-type*) '()))))
 	    ((or non-standard? (not numeric?))
 	     (signal-ambiguous-type type classes def)
 	     '#f)
 	    (else
 	     (find-default-type type classes classes
 			(append (tuple-2-2 (assq module *default-decls*))
-				(if strings? (list *string-type*) '()))))))))))
+				(if strings? (list *string-type*) '())))))))))))
 
 (define (extended-default-rules? module)
+  (extension-of-module? module "ExtendedDefaultRules"))
+
+(define (extension-of-module? module name)
   (let ((m (table-entry *modules* module)))
-    (and m (mem-string "ExtendedDefaultRules" (module-extensions m)))))
+    (and m (mem-string name (module-extensions m)))))
+
+;;; OverloadedStrings and ExtendedDefaultRules allow a plain `default' of
+;;; module M types that are not in Num (String).  Whether one fits is seen
+;;; where it would be used.
+(define (default-list-of-any-type? m)
+  (or (mem-string "OverloadedStrings" (module-extensions m))
+      (mem-string "ExtendedDefaultRules" (module-extensions m))))
 
 (define (interactive-class? class)
   (memq (def-name class) '(|Show| |Eq| |Ord| |Foldable| |Traversable|)))
@@ -101,7 +251,9 @@
   (let* ((ntype (expand-ntype-synonym ntype))
 	 (alg (ntycon-tycon ntype))
 	 (inst (lookup-instance alg class)))
-    (if (eq? inst '#f)
+    (if (or (eq? inst '#f)
+	    ;; (a type constructor with too few arguments for this class)
+	    (< (length (ntycon-args ntype)) (length (instance-gcontext inst))))
 	'#f
 	(let ((res '#t))
 	  (do-contexts (c (instance-gcontext inst)) (ty (ntycon-args ntype))

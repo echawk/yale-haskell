@@ -45,7 +45,6 @@
   (setf *rational-type* (**ntycon (core-symbol "Ratio")
 				  (list *integer-type*)))
   (setf *default-decls* '())
-  (setf *named-default-decls* '())
   ;; (another module's, compiled before in this process, are its own)
   (setf *deferred-family-equalities* '())
   (setf *deferred-family-contexts* '())
@@ -57,20 +56,14 @@
 	  (cond ((not (null? (gtype-context ty)))
 		 (recoverable-error 'not-monotype
 		   "~A is not a monotype in default decl" ty))
-		((not (type-in-class? ntype (core-symbol "Num")))
+		((not (or (type-in-class? ntype (core-symbol "Num"))
+			  (default-list-of-any-type? m)))
 		 (recoverable-error 'not-Num-class
 		   "~A is not in class Num" ty))
 		(else
 		 (push ntype default-types)))))
-      (push (tuple (module-name m) (reverse default-types)) *default-decls*)
-      (when (module-named-defaults m)
-	(push (tuple (module-name m)
-		     (map (lambda (nd)
-			    (cons (class-ref-class (car nd))
-				  (map (lambda (d) (gtype-type (ast->gtype '() d)))
-				       (cdr nd))))
-			  (module-named-defaults m)))
-	      *named-default-decls*)))))
+      (push (tuple (module-name m) (reverse default-types)) *default-decls*)))
+  (init-named-defaults modules))
 
 (define (remember-placeholder placeholder)
   (push placeholder (dynamic *placeholders*)))

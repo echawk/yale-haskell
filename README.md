@@ -120,6 +120,10 @@ names a directory of packages, each `NAME-VERSION/` with its modules in
 lines that apply to its own modules (MicroCabal's Yale backend,
 `tools/microcabal/`, writes them).
 
+`--main-is NAME` (GHC's `-main-is`) runs something other than `Main.main`:
+a function of Main (`--main-is test`), another module's `main`
+(`--main-is Tool`), or both (`--main-is Tool.run`).
+
 Programs run with a 512 MB control stack, used only as far as they
 recurse; `YALE_HASKELL_STACK_MB` sets another size.  A program that
 runs out of stack prints `stack overflow` and exits with status 2, as

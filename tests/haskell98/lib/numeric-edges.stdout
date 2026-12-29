@@ -1,0 +1,23 @@
+caught arithmetic overflow
+caught arithmetic overflow
+caught arithmetic overflow
+caught arithmetic overflow
+caught arithmetic overflow
+caught arithmetic overflow
+caught arithmetic overflow
+caught arithmetic overflow
+caught arithmetic overflow
+caught arithmetic overflow
+[-77,-39,-10,-1]
+(-10,80,-80)
+(144,25,-25)
+(17293822569102704640,15,-2)
+(0,2,25)
+negate 2
+2
+other
+([10,20,30,40,40],1,0)
+(0.0 :+ 3.141592653589793,0.0 :+ 3.1415927)
+(0.5003700000525311 :+ 0.3143981432077165,1.4693517443681852 :+ 0.5073563032171446)
+(Infinity,Infinity,1.5,-0.1)
+([1.5,0.5,-2.25],[1.5,0.1])

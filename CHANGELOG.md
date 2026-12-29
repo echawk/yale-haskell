@@ -42,7 +42,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   program's name, and shows the line of the source when the file can be
   read.  **Changed text:** `head{PreludeList}: head []` is now
   `Prelude.head: empty list`, and the like.
-- **GHC's testsuite:** 803 of the 1,054 programs that
+- **GHC's testsuite:** 842 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**
@@ -72,6 +72,11 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   at a signature's type variable.
 - **Instances that refer to themselves** (`Show (f (Fix f)) => Show (Fix
   f)`) compile.
+- **New options and extensions:** `--main-is` (GHC's `-main-is`);
+  NamedDefaults, exported and imported.
+- **Numbers:** `realToFrac` between Float and Double is the conversion itself,
+  so that infinities stay infinities; a shift by a negative count, and
+  minBound divided by -1, are the exception Overflow.
 - **Exceptions:** `throwTo` and `killThread` return once the exception is
   raised, none is lost, and a handler runs masked, as in GHC.
   PatternMatchFail, RecSelError, RecConError, NoMethodError and

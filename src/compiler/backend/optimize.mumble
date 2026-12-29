@@ -1166,6 +1166,10 @@
 	     (eq? var (core-symbol "primNegFloat"))
 	     (eq? var (core-symbol "primNegDouble")))
 	 (function optimize-neg))
+	((bits-prim-var? var '|primShiftLeftInt|)
+	 (function optimize-shift-left-int))
+	((bits-prim-var? var '|primShiftRightInt|)
+	 (function optimize-shift-right-int))
 	((io-prim-var? var '|getRes|)
 	 (function optimize-io-result))
 	((io-prim-var? var '|getState|)
@@ -1413,11 +1417,7 @@
 		     ;; (prim.integer-to-int; GHC warns and wraps too)
 		     (values (make-flic-const (wrap-to-fixnum value)) (cdr args))))
 	       (error "Bad argument ~s to primIntegerToInt." arg)))
-	  ((and (is-type? 'flic-app arg)
-		(is-type? 'flic-ref (flic-app-fn arg))
-		(eq? (flic-ref-var (flic-app-fn arg))
-		     (core-symbol "primIntToInteger"))
-		(null? (cdr (flic-app-args arg))))
+	  ((app-of-primitive? arg (core-symbol "primIntToInteger"))
 	   (record-hack 'integer-to-int-identity)
 	   (values (car (flic-app-args arg)) (cdr args)))
 	  (else
@@ -1430,15 +1430,29 @@
 	   (if (is-type? 'integer (flic-const-value arg))
 	       (values arg (cdr args))
 	       (error "Bad argument ~s to primIntToInteger." arg)))
-	  ((and (is-type? 'flic-app arg)
-		(is-type? 'flic-ref (flic-app-fn arg))
-		(eq? (flic-ref-var (flic-app-fn arg))
-		     (core-symbol "primIntegerToInt"))
-		(null? (cdr (flic-app-args arg))))
+	  ((app-of-primitive? arg (core-symbol "primIntegerToInt"))
 	   (record-hack 'int-to-integer-identity)
 	   (values (car (flic-app-args arg)) (cdr args)))
 	  (else
 	   (values fn args)))))
+
+(define (app-of-primitive? exp prim)
+  (and (is-type? 'flic-app exp)
+       (is-type? 'flic-ref (flic-app-fn exp))
+       (eq? (flic-ref-var (flic-app-fn exp)) prim)
+       (null? (cdr (flic-app-args exp)))))
+
+;;; realToFrac, fromRational . primRealToFrac . toRational, between Float
+;;; and Double: the conversion itself, as GHC's rules have it with -O, so
+;;; that an infinity or a NaN, which is no Rational, stays what it is.
+;;; (primRealToFrac, the identity, tells it from fromRational . toRational
+;;; in a program, whose Rational of a NaN is seen.)
+(define (real-to-frac-of? exp to-rational)
+  (and (app-of-primitive? exp (core-symbol "primRealToFrac"))
+       (app-of-primitive? (car (flic-app-args exp)) to-rational)))
+
+(define (real-to-frac-operand exp)
+  (car (flic-app-args (car (flic-app-args exp)))))
 
 (predefine (prim.rational-to-float-aux n d))   ; in prims.mumble
 (predefine (prim.rational-to-double-aux n d))  ; in prims.mumble
@@ -1453,6 +1467,13 @@
 		       (prim.rational-to-float-aux (car value) (cadr value)))
 		 (values arg (cdr args)))
 	       (error "Bad argument ~s to primRationalToFloat." arg)))
+	  ((real-to-frac-of? arg (core-symbol "primFloatToRational"))
+	   (record-hack 'float-to-float-identity)
+	   (values (real-to-frac-operand arg) (cdr args)))
+	  ((real-to-frac-of? arg (core-symbol "primDoubleToRational"))
+	   (record-hack 'double-to-float)
+	   (values (make-flic-ref (core-symbol "primDoubleToFloat"))
+		   (cons (real-to-frac-operand arg) (cdr args))))
 	  (else
 	   (values fn args)))))
 
@@ -1466,6 +1487,13 @@
 		       (prim.rational-to-double-aux (car value) (cadr value)))
 		 (values arg (cdr args)))
 	       (error "Bad argument ~s to primRationalToDouble." arg)))
+	  ((real-to-frac-of? arg (core-symbol "primDoubleToRational"))
+	   (record-hack 'double-to-double-identity)
+	   (values (real-to-frac-operand arg) (cdr args)))
+	  ((real-to-frac-of? arg (core-symbol "primFloatToRational"))
+	   (record-hack 'float-to-double)
+	   (values (make-flic-ref (core-symbol "primFloatToDouble"))
+		   (cons (real-to-frac-operand arg) (cdr args))))
 	  (else
 	   (values fn args)))))
 
@@ -1490,6 +1518,36 @@
 	(values (make-flic-const
 		  (funcall convert (flic-const-value (car args))))
 		(cddr args)))
+      (values fn args)))
+
+;;; shiftL and shiftR of an Int by a constant (Data/BitsPrims.hi): the shift
+;;; that need not look for a negative count, and so is cheap and total.
+
+(define (bits-prim-var? var name)
+  (and (eq? (def-name var) name)
+       (eq? (def-module var) '|BitsPrims|)))
+
+(define (optimize-shift-left-int fn args)
+  (optimize-shift-int fn args (lambda (n) n)))
+
+(define (optimize-shift-right-int fn args)
+  (optimize-shift-int fn args (lambda (n) (- n))))
+
+(define (optimize-shift-int fn args count)
+  (if (and (is-type? 'flic-const (cadr args))
+	   (is-type? 'fixnum (flic-const-value (cadr args)))
+	   (>= (flic-const-value (cadr args)) 0))
+      (begin
+	(record-hack 'shift-by-constant)
+	(values
+	  (make-flic-ref
+	    (table-entry (module-symbol-table
+			   (table-entry *modules* '|BitsPrims|))
+			 '|primShiftInt|))
+	  (cons (car args)
+		(cons (make-flic-const
+			(funcall count (flic-const-value (cadr args))))
+		      (cddr args)))))
       (values fn args)))
 
 (define (optimize-neg fn args)

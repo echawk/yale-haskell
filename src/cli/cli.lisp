@@ -70,6 +70,8 @@
                         :description "a directory to look for imported modules in (repeatable; also $YALE_HASKELL_PATH)")
    (clingon:make-option :list :long-name "package-db" :key :package-db :persistent t
                         :description "a directory of installed packages (repeatable; also $YALE_HASKELL_PACKAGE_DB)")
+   (clingon:make-option :string :long-name "main-is" :key :main-is :persistent t
+                        :description "the program to run: a module (its main), a function of Main, or MODULE.FUNCTION (also -main-is, as GHC has it)")
    (clingon:make-option :flag :long-name "numeric-version" :key :numeric-version :persistent t
                         :description "print the version number and exit")
    (clingon:make-option :list :long-name "foreign-library" :short-name #\l
@@ -84,7 +86,7 @@
 (defparameter *value-options*
   '("-b" "--backend" "-p" "--printers" "-e" "--eval" "-g" "--grin-optimizations"
     "-l" "--foreign-library" "-D" "--define" "-I" "--include-dir" "--optimizers" "--emit" "-o" "--output"
-    "-i" "--search-dir" "--package-db" "-X" "--extension"))
+    "-i" "--search-dir" "--package-db" "-X" "--extension" "--main-is"))
 
 (defparameter *sub-commands* '("repl" "run" "compile" "build" "help"))
 
@@ -93,6 +95,8 @@
 (defun split-program-args (argv)
   (let ((arg (first argv)))
     (cond ((null argv) '())
+          ((string= arg "-main-is")
+           (split-program-args (cons "--main-is" (rest argv))))
           ((member arg *value-options* :test #'string=)
            (if (rest argv)
                (list* arg (second argv) (split-program-args (cddr argv)))
@@ -159,6 +163,8 @@
         (mumble-set "*MODULE-SEARCH-PATH*" (dirs :search-dir)))
       (when (clingon:getopt* cmd :package-db)
         (mumble-set "*PACKAGE-DBS*" (dirs :package-db))))
+    (when (clingon:getopt* cmd :main-is)
+      (mumble-call "SET-MAIN-IS" (clingon:getopt* cmd :main-is)))
     (when (clingon:getopt* cmd :no-optimize)
       (mumble-set "*OPTIMIZERS*" '()))
     (let ((opts (clingon:getopt* cmd :optimizers)))

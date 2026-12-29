@@ -212,6 +212,29 @@
 	    (push (tuple (var-ref-var (var-pat-var (car pats))) t1) result)))))
     result))
 
+;;; A lambda given where a polytype is wanted, checked against the
+;;; polytype's instance at rigid variables (type-check-polytype-argument):
+;;; its arguments' types are that instance's from the start, as with a
+;;; signature, so that a pattern's signature names one of the variables and
+;;; a match may refine it (gmapT's argument):
+;;;   \ (x :: b) -> case eqT :: Maybe (b :~: Integer) of
+;;;                   Just Refl -> x * 2; Nothing -> x
+
+(define *expected-lambda* '())    ; (lambda . type)
+
+(define (use-expected-argument-types object arg-vars)
+  (when (and (pair? (dynamic *expected-lambda*))
+	     (eq? (car (dynamic *expected-lambda*)) object))
+    (setf (dynamic *expected-lambda-patterns*)
+	  (append (lambda-pats object) (dynamic *expected-lambda-patterns*)))
+    (do ((vars arg-vars (cdr vars))
+	 (types (arrow-argument-types (cdr (dynamic *expected-lambda*)))
+		(cdr types)))
+	((or (null? vars) (null? types)))
+      (let ((type (prune (car types))))
+	(when (not (polytype? type))
+	  (setf (car vars) type))))))
+
 ;;; FN-TYPE's argument type when it is known to be a function type.
 
 (define (known-argument-type fn-type)
@@ -374,6 +397,10 @@
       (dynamic-let ((*polytype-vars*
 		     (append (lambda-polytype-vars arg type)
 			     (dynamic *polytype-vars*)))
+		    (*expected-lambda* (cons arg type))
+		    ;; (of a scope around the argument's own)
+		    (*non-generic-tyvars*
+		     (append tyvars (dynamic *non-generic-tyvars*)))
 		    (*local-mp-params*
 		     (append mp-params (polytype-equalities poly (reverse tyvars))
 			     (dynamic *local-mp-params*))))

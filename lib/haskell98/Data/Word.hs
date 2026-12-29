@@ -82,6 +82,8 @@ instance Bits Word8 where
   xor          = liftWord82 xor
   complement   = liftWord81 complement
   shift (Word8 x) i = Word8 (normWord8 (shift x i))
+  shiftL (Word8 x) i = Word8 (normWord8 (shiftL x i))
+  shiftR (Word8 x) i = Word8 (shiftR x i)
   rotate (Word8 x) i = let { j = i `mod` 8; u = x }
                      in Word8 (normWord8 ((u `shiftL` j) .|. (u `shiftR` (8 - j))))
   testBit (Word8 x) i = i < 8 && testBit x i
@@ -162,6 +164,8 @@ instance Bits Word16 where
   xor          = liftWord162 xor
   complement   = liftWord161 complement
   shift (Word16 x) i = Word16 (normWord16 (shift x i))
+  shiftL (Word16 x) i = Word16 (normWord16 (shiftL x i))
+  shiftR (Word16 x) i = Word16 (shiftR x i)
   rotate (Word16 x) i = let { j = i `mod` 16; u = x }
                      in Word16 (normWord16 ((u `shiftL` j) .|. (u `shiftR` (16 - j))))
   testBit (Word16 x) i = i < 16 && testBit x i
@@ -242,6 +246,8 @@ instance Bits Word32 where
   xor          = liftWord322 xor
   complement   = liftWord321 complement
   shift (Word32 x) i = Word32 (normWord32 (shift x i))
+  shiftL (Word32 x) i = Word32 (normWord32 (shiftL x i))
+  shiftR (Word32 x) i = Word32 (shiftR x i)
   rotate (Word32 x) i = let { j = i `mod` 32; u = x }
                      in Word32 (normWord32 ((u `shiftL` j) .|. (u `shiftR` (32 - j))))
   testBit (Word32 x) i = i < 32 && testBit x i
@@ -322,6 +328,8 @@ instance Bits Word64 where
   xor          = liftWord642 xor
   complement   = liftWord641 complement
   shift (Word64 x) i = Word64 (normWord64 (shift x i))
+  shiftL (Word64 x) i = Word64 (normWord64 (shiftL x i))
+  shiftR (Word64 x) i = Word64 (shiftR x i)
   rotate (Word64 x) i = let { j = i `mod` 64; u = x }
                      in Word64 (normWord64 ((u `shiftL` j) .|. (u `shiftR` (64 - j))))
   testBit (Word64 x) i = i < 64 && testBit x i
@@ -402,6 +410,8 @@ instance Bits Word where
   xor          = liftWord2 xor
   complement   = liftWord1 complement
   shift (Word x) i = Word (normWord (shift x i))
+  shiftL (Word x) i = Word (normWord (shiftL x i))
+  shiftR (Word x) i = Word (shiftR x i)
   rotate (Word x) i = let { j = i `mod` 64; u = x }
                      in Word (normWord ((u `shiftL` j) .|. (u `shiftR` (64 - j))))
   testBit (Word x) i = i < 64 && testBit x i
@@ -415,7 +425,6 @@ instance FiniteBits Word32 where finiteBitSize = bitSize
 instance FiniteBits Word64 where finiteBitSize = bitSize
 instance FiniteBits Word where finiteBitSize = bitSize
 
--- (added by hand after generation; tools/gen/gen-intword.py does not know them)
 byteSwap16 :: Word16 -> Word16
 byteSwap16 w = (w `shiftL` 8) .|. (w `shiftR` 8)
 

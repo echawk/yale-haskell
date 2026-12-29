@@ -3,7 +3,7 @@
 (define-syntax (remember-context exp . body)
   (let ((temp  (gensym)))
     `(let ((,temp  ,exp))
-       (dynamic-let ((*context* (if (ast-node-line-number ,temp)
+       (dynamic-let ((*context* (if (and ,temp (ast-node-line-number ,temp))
 				    ,temp 
 				    (dynamic *context*))))
          ,@body))))

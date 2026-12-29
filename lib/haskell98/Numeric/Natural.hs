@@ -58,6 +58,8 @@ instance Bits Natural where
   xor (Natural a) (Natural b) = Natural (xor a b)
   complement _ = error "Bits.complement: Natural complement undefined"
   shift (Natural a) i = Natural (shift a i)
+  shiftL (Natural a) i = Natural (shiftL a i)
+  shiftR (Natural a) i = Natural (shiftR a i)
   rotate (Natural a) i = Natural (shift a i)
   bit i = Natural (bit i)
   testBit (Natural a) i = testBit a i

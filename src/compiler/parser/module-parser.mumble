@@ -89,16 +89,29 @@
    ;; (everything), so it is 'none until init-modules.mumble
    (\( (if (eq-token? '\))
 	    (begin (advance-token) 'none)
-	    (parse-export-list)))
+	    (let ((exports (parse-export-list)))
+	      (if (null? exports) 'none exports))))
    (else '())))
 
 ;;; type (~) (parse-entity-1), which an export or import list leaves out.
 (define (equality-entity? e)
   (and (is-type? 'entity-var e) (eq? (entity-name e) '|%equality|)))
 
+;;; NamedDefaults: `default C' exports class C's default types, which is no
+;;; entity either.  The names of the classes, for the module being parsed.
+(define *exported-defaults* '())
+
 (define (parse-export-list)
-  (let* ((entity (parse-entity 'export))
-	 (this   (if (equality-entity? entity) '() (list entity))))
+  (let* ((entity (if (and (eq-token? '|default|)
+			  (language-extension? "NamedDefaults"))
+		     (begin
+		       (advance-token)
+		       (push (token->symbol) *exported-defaults*)
+		       '#f)
+		     (parse-entity 'export)))
+	 (this   (if (or (not entity) (equality-entity? entity))
+		     '()
+		     (list entity))))
     (token-case
      (\) this)
      (\, (if (eq-token? '\))
@@ -112,7 +125,12 @@
 		     (name mod-name)
 		     (type 'standard)
 		     (exports exports)
+		     (exported-defaults
+		      (map (lambda (n)
+			     (make class-ref (name n) (class *undefined-def*)))
+			   *exported-defaults*))
 		     (default *standard-module-default*))))
+      (setf *exported-defaults* '())
       (start-layout (lambda (in-layout?)
 		      (parse-module-decls mod-ast in-layout? 'import))))))
 

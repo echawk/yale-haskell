@@ -61,7 +61,18 @@
 			   (types (reverse all-types))
 			   (tag tag)
 			   (alg def)
-			   (infix? (con-ref-infix? constructor))
+			   ;; (GHC: an operator declared as (:*:) :: a -> b -> T
+			   ;; is an infix constructor if it has a fixity
+			   ;; declaration: derived Show writes 3 :*: x)
+			   (infix? (or (con-ref-infix? constructor)
+				       (and (constr-gadt-syntax? constr)
+					    (eqv? c-arity 2)
+					    (null? (constr-field-labels constr))
+					    (con-fixity constr-def)
+					    (char=? (string-ref (remove-con-prefix
+								 (symbol->string (def-name constr-def)))
+								0)
+						    #\:))))
 			   (slot-strict? (reverse strictness)))
 			 (incf tag)
 			 constr-def)))

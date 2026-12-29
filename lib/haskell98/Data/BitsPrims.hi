@@ -5,12 +5,12 @@ interface BitsPrims where
 primIntBits :: Int
 primAndInt, primOrInt, primXorInt :: Int -> Int -> Int
 primComplementInt :: Int -> Int
-primShiftInt, primRotateInt :: Int -> Int -> Int
+primShiftInt, primShiftLeftInt, primShiftRightInt, primRotateInt :: Int -> Int -> Int
 primTestBitInt :: Int -> Int -> Bool
 primPopCountInt :: Int -> Int
 primAndInteger, primOrInteger, primXorInteger :: Integer -> Integer -> Integer
 primComplementInteger :: Integer -> Integer
-primShiftInteger :: Integer -> Int -> Integer
+primShiftInteger, primShiftLeftInteger, primShiftRightInteger :: Integer -> Int -> Integer
 primTestBitInteger :: Integer -> Int -> Bool
 primPopCountInteger :: Integer -> Int
 
@@ -21,6 +21,8 @@ primOrInt             :: LispName("prim.or-int"), Complexity(1)
 primXorInt            :: LispName("prim.xor-int"), Complexity(1)
 primComplementInt     :: LispName("prim.complement-int"), Complexity(1)
 primShiftInt          :: LispName("prim.shift-int"), Complexity(2)
+primShiftLeftInt      :: LispName("prim.shift-left-int")
+primShiftRightInt     :: LispName("prim.shift-right-int")
 primRotateInt         :: LispName("prim.rotate-int"), Complexity(3)
 primTestBitInt        :: LispName("prim.test-bit-int"), Complexity(1)
 primPopCountInt       :: LispName("prim.pop-count-int"), Complexity(2)
@@ -29,6 +31,8 @@ primOrInteger         :: LispName("prim.or-integer"), Complexity(2)
 primXorInteger        :: LispName("prim.xor-integer"), Complexity(2)
 primComplementInteger :: LispName("prim.complement-integer"), Complexity(2)
 primShiftInteger      :: LispName("prim.shift-integer"), Complexity(2)
+primShiftLeftInteger  :: LispName("prim.shift-left-integer")
+primShiftRightInteger :: LispName("prim.shift-right-integer")
 primTestBitInteger    :: LispName("prim.test-bit-integer"), Complexity(2)
 primPopCountInteger   :: LispName("prim.pop-count-integer"), Complexity(3)
 #-}

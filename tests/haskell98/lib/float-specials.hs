@@ -1,4 +1,5 @@
 -- Infinities and NaN: decodeFloat, conversions, comparison, reading.
+-- (realToFrac from Float to Double as GHC -O has it: an infinity stays one.)
 import System.Environment
 main :: IO ()
 main = do

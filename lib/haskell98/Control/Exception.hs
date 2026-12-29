@@ -62,12 +62,12 @@ arithFromCode n = [Overflow, Underflow, LossOfPrecision, DivideByZero,
                    Denormal, RatioZeroDenominator] !! n
 
 instance Show SomeException where
-  showsPrec _ (SomeException e) = showString (primExcMessage e)
+  showsPrec _ (SomeException e) = showString (excText e)
 
 -- The exception inside a SomeException: matching (SomeException e) and
 -- showing e works as with base's existential SomeException.
 instance Show Exc where
-  showsPrec _ e = showString (primExcMessage e)
+  showsPrec _ e = showString (excText e)
 
 instance Show ErrorCall where
   showsPrec _ (ErrorCall m) = showString m
@@ -95,7 +95,7 @@ instance Exception SomeException where
 instance Exception Exc where
   toException = SomeException
   fromException (SomeException e) = Just e
-  displayException = primExcMessage
+  displayException = excText
 
 instance Exception IOError where
   toException (IOError obj) = SomeException (primObjToExc obj)
@@ -235,9 +235,16 @@ runtimeError m = case m of
 fromRuntime :: Typeable e => RuntimeError -> (String -> e) -> SomeException -> Maybe e
 fromRuntime k con (SomeException x) = case primExcKind x of
   3 -> fromDynamic (primExcValue x)
-  1 | runtimeError m == k -> Just (con m)
+  1 | runtimeError (primExcMessage x) == k -> Just (con (excText x))
   _ -> Nothing
-  where m = primExcMessage x
+
+-- An exception's text.  Those of a failed match, a missing field or method
+-- end with a newline in base.
+excText :: Exc -> String
+excText e
+  | primExcKind e == 1, runtimeError m `elem` [MatchFail, ConError, NoMethod] = m ++ "\n"
+  | otherwise = m
+  where m = primExcMessage e
 
 newtype PatternMatchFail = PatternMatchFail String
 newtype RecSelError = RecSelError String
