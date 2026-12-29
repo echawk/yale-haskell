@@ -2538,7 +2538,7 @@
       (flic-ref
        ;; Check to see whether this is bound to a pack application
        (let ((val  (is-bound-to-constructor-app? (flic-ref-var new-exp))))
-	 (if val
+	 (if (and val (selects-from? object val))
 	     ;; Yup, it is.  Now extract the appropriate component,
 	     ;; provided it is inlineable.
 	     (let* ((i      (flic-sel-i object))
@@ -2555,6 +2555,7 @@
       (flic-app
        ;; The obvious optimization.
        (if (and (is-constructor-app-prim? new-exp)
+		(selects-from? object new-exp)
 		(null? (list-remove-1
 			 (list-ref (flic-app-args new-exp) (flic-sel-i object))
 			 (unforced-fields new-exp))))
@@ -2581,6 +2582,13 @@
 
 
 
+
+;;; Whether SEL is of APP's constructor.  In a branch that is not reached it
+;;; can be of another, as case A x of { B _ y -> y } comes to be, and there
+;;; may be no such field.
+
+(define (selects-from? sel app)
+  (eq? (flic-sel-con sel) (flic-pack-con (flic-app-fn app))))
 
 ;;; Do similar stuff for is-constructor.
 

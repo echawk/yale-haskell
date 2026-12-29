@@ -19,6 +19,6 @@
 
 Tests: `language/derived-existential`, `language/given-over-instance`, `language/superclass-at-applied-constructor`, `language/catch-all-instance-implied-context`, `language/wildcard-context` and `lib/read-unicode-operators` against GHC; `language/or-patterns-views`, whose extension GHC 9.4 does not have, by hand from the proposal's rules.
 
-GHC's testsuite: 872 of 1,054 in a whole run, from 864 at YHS-3.24; T6117, which failed in that run, and T20291 pass since, run alone. New: overloadedrecfldsrun04 and T19819 (YHS-3.25), Or5, OrPatStrictness, T11535, T10447 and T17744; threadstatus-9333 and ffi020 depend on timing.
+GHC's testsuite: 874 of 1,054, from 864 at YHS-3.24. New: overloadedrecfldsrun04 and T19819 (YHS-3.25), Or5, OrPatStrictness, T11535, T10447, T17744 and T20291; threadstatus-9333 and ffi020 depend on timing.
 
 Left: a type synonym for a class applied to fewer types than it has (`type All2 f = All (All f)`, T13750), and T1735, whose `gmapQ p (toXmlD dict) x` is still refused.
