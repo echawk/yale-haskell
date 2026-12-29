@@ -768,7 +768,8 @@
 					(tuple-2-2 fd)))))
 	(dolist (q mps)
 	  (when (and (not (eq? p q))
-		     (eq? (mp-placeholder-class q) class))
+		     (eq? (mp-placeholder-class q) class)
+		     (eq? (implicit-parameter-binding p) (implicit-parameter-binding q)))
 	    (dynamic-let ((*local-mp-params* (append (mp-placeholder-local-params q)
 						     (dynamic *local-mp-params*))))
 	      (improve-by-fundeps class types (mp-placeholder-types q)))))
@@ -781,6 +782,19 @@
 	   (lisp:format lisp:*error-output*
 			"~&  improvement: still changing after its last pass: ~A~%"
 			(map (lambda (p) (def-name (mp-placeholder-class p))) mps))))))
+
+;;; The let ?x = e around placeholder P for ?x (one of P's local parameters),
+;;; or #f: uses of ?x under different ones are not of one type.
+(define (implicit-parameter-binding p)
+  (let ((class (mp-placeholder-class p)))
+    (and (eq? (def-name class) '|IP|)
+	 (eq? class (prelude-modern-def '|IP|))
+	 (lisp:find-if
+	  (lambda (param)
+	    (and (eq? (mp-param-class param) class)
+		 (mp-type-equal? (car (mp-param-types param))
+				 (car (mp-placeholder-types p)))))
+	  (mp-placeholder-local-params p)))))
 
 ;;; Improvement by an instance's head, then by its context's
 ;;; multi-parameter constraints (instance MonadState s m => MonadState s

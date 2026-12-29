@@ -646,6 +646,7 @@
     (when (pair? (cdr views))
       (setf (single-fun-def-where-decls object) '())))
   (setf env (add-pattern-variables (single-fun-def-args object) env))
+  (where-implicit-parameters object)
   (setf env (add-local-declarations (single-fun-def-where-decls object) env))
   (setf (single-fun-def-where-decls object)
 	(scope-ast/decl-list (single-fun-def-where-decls object) env))
@@ -654,6 +655,19 @@
 	 (single-fun-def-where-decls object)
 	 (scope-ast/list (single-fun-def-rhs-list object) env)))
   object)
+
+;;; ImplicitParams: f x = e where ?y = d is f x = let ?y = d in e.
+(define (where-implicit-parameters object)
+  (let ((decls (single-fun-def-where-decls object))
+	(rhss  (single-fun-def-rhs-list object)))
+    (when (lisp:some (function ip-binding?) decls)
+      (if (and (null? (cdr rhss))
+	       (is-type? 'omitted-guard (guarded-rhs-guard (car rhss))))
+	  (setf (guarded-rhs-rhs (car rhss))
+		(ip-let-or-let decls (guarded-rhs-rhs (car rhss))))
+	  (phase-error 'implicit-parameter-where
+	    "An implicit parameter cannot be bound for several guards; use let ?x = .. in each."))
+      (setf (single-fun-def-where-decls object) '()))))
 
 ;;; PATS without view-pats: (new-pats . views), each view-pat replaced by
 ;;; a new variable v, and the views (v f pat), outer ones first, as
