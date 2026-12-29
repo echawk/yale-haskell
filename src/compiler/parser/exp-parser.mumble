@@ -1232,8 +1232,9 @@
 ;;;   vs <- Control.Monad.Fix.mfix (\~vs -> do { ss; return vs })
 ;;; (vs a tuple, lazily matched), and mdo { ss; e } is do { rec ss; e }.
 ;;; The module gets an implicit qualified import of Control.Monad.Fix
-;;; (module-parser.mumble).  GHC splits an mdo into minimal rec groups;
-;;; one group gives the same values, with some more laziness.
+;;; (module-parser.mumble).  As in GHC, only the statements between one that
+;;; uses a variable and the later one that binds it are a rec group
+;;; (mdo-segments): print (length xs) after xs <- .. sees a whole xs.
 
 (define (at-rec-stmt?)
   (and (at-varid-named? "rec")
@@ -1250,8 +1251,59 @@
 	  (make do-exp (stmts stmts) (qualifier (dynamic *rec-qualifier*)))
 	  (make do-exp
 		(qualifier (dynamic *rec-qualifier*))
-		(stmts (list (build-rec-stmt (lisp:butlast stmts))
-			     (car (last stmts))))))))))
+		(stmts (append (mdo-segments (lisp:butlast stmts))
+			       (last stmts)))))))))
+
+;;; STMTS with each smallest recursive group made a rec statement.  A use is
+;;; any mention of the name: an inner variable of the same name can only
+;;; make a group larger.
+
+(define (mdo-segments stmts)
+  (if (or (null? stmts)
+	  (language-extension? "RecordWildCards"))	; T{..} mentions no name
+      (if (null? stmts) '() (list (build-rec-stmt stmts)))
+      (let* ((v     (lisp:coerce stmts 'lisp:vector))
+	     (n     (vector-length v))
+	     (bound (map (lambda (s) (rec-bound-names (list s))) stmts))
+	     (reach (make-vector n -1))	; the last statement each one needs
+	     (result '())
+	     (i 0))
+	(dotimes (k n)
+	  (let ((used (names-mentioned (vector-ref v k)))
+		(j    0))
+	    (dolist (names bound)
+	      (when (and (or (> j k)
+			     ;; (a let is recursive in itself)
+			     (and (eqv? j k)
+				  (not (is-type? 'qual-let (vector-ref v k)))))
+			 (lisp:intersection names used))
+		(setf (vector-ref reach k) j))
+	      (incf j))))
+	(do () ((>= i n))
+	  (if (eqv? (vector-ref reach i) -1)
+	      (begin
+		(push (vector-ref v i) result)
+		(incf i))
+	      (let ((end (vector-ref reach i))
+		    (group '()))
+		(do ((k i (1+ k))) ((> k end))
+		  (setf end (max end (vector-ref reach k)))
+		  (push (vector-ref v k) group))
+		(push (build-rec-stmt (reverse group)) result)
+		(setf i (1+ end)))))
+	(reverse result))))
+
+;;; The variables that are mentioned (not those that patterns bind).
+(define (names-mentioned x)
+  (cond ((pair? x)
+	 (append (names-mentioned (car x)) (names-mentioned (cdr x))))
+	((is-type? 'var-pat x) '())
+	((is-type? 'var-ref x) (list (var-ref-name x)))
+	((is-type? 'ast-node x)
+	 (lisp:mapcan (lambda (sd)
+			(names-mentioned (funcall (sd-getter-function sd) x)))
+		      (td-slots (struct-type-descriptor x))))
+	(else '())))
 
 ;;; (QualifiedDo: M.do's rec and M.mdo use M's mfix and return)
 (define *rec-qualifier* '#f)

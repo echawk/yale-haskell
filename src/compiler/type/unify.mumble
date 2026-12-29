@@ -94,7 +94,9 @@
 		  (type-error "~A would have to be the same type as ~A, which contains it."
 			      type1 type2))
 		 ((ntyvar-read-only? type1)
-		  (cond ((or (not (ntyvar? type2)) (ntyvar-read-only? type2))
+		  (cond ((gadt-equal-types? type1 type2)
+			 'OK)
+			((or (not (ntyvar? type2)) (ntyvar-read-only? type2))
 			 (type-error/conflict type1 type2))
 			(else
 			 (unify-1 type2 type1))))
