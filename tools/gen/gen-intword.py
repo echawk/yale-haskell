@@ -14,7 +14,7 @@ def type_code(t, base, n, signed):
               else f"i `mod` {2**n})\n"))
     uns = f"(x `mod` {2**n})" if signed else "x"
     # as GHC: the one quotient that does not fit
-    ovf = f"if y == -1 && x == {lo} then error \"arithmetic overflow\" else " if signed else ""
+    ovf = f"if y == -1 && x == {lo} then overflow else " if signed else ""
     return f"""
 -- {t}: {'signed' if signed else 'unsigned'} {n}-bit integers, kept normalised in {'an' if base=='Int' else 'an'} {base}
 newtype {t} = {t} {base} deriving (Eq, Ord)
@@ -102,6 +102,11 @@ module {name} ({exports}) where
 
 import Ix
 import Data.Bits
+import BasePrims (primThrowExc, primMakeArithError)
+
+-- base's ArithException Overflow
+overflow :: a
+overflow = primThrowExc (primMakeArithError 0)
 {body}"""
 
 ints = [("Int8","Int",8,True),("Int16","Int",16,True),("Int32","Int",32,True),("Int64","Integer",64,True)]

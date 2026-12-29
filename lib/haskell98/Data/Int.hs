@@ -7,6 +7,11 @@ module Data.Int (Int, Int8, Int16, Int32, Int64) where
 
 import Ix
 import Data.Bits
+import BasePrims (primThrowExc, primMakeArithError)
+
+-- base's ArithException Overflow
+overflow :: a
+overflow = primThrowExc (primMakeArithError 0)
 
 -- Int8: signed 8-bit integers, kept normalised in an Int
 newtype Int8 = Int8 Int deriving (Eq, Ord)
@@ -60,9 +65,9 @@ instance Enum Int8 where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral Int8 where
-  quot (Int8 x) (Int8 y) = if y == -1 && x == -128 then error "arithmetic overflow" else Int8 (normInt8 (quot x y))
+  quot (Int8 x) (Int8 y) = if y == -1 && x == -128 then overflow else Int8 (normInt8 (quot x y))
   rem (Int8 x) (Int8 y)  = Int8 (normInt8 (rem x y))
-  div (Int8 x) (Int8 y)  = if y == -1 && x == -128 then error "arithmetic overflow" else Int8 (normInt8 (div x y))
+  div (Int8 x) (Int8 y)  = if y == -1 && x == -128 then overflow else Int8 (normInt8 (div x y))
   mod (Int8 x) (Int8 y)  = Int8 (normInt8 (mod x y))
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
@@ -140,9 +145,9 @@ instance Enum Int16 where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral Int16 where
-  quot (Int16 x) (Int16 y) = if y == -1 && x == -32768 then error "arithmetic overflow" else Int16 (normInt16 (quot x y))
+  quot (Int16 x) (Int16 y) = if y == -1 && x == -32768 then overflow else Int16 (normInt16 (quot x y))
   rem (Int16 x) (Int16 y)  = Int16 (normInt16 (rem x y))
-  div (Int16 x) (Int16 y)  = if y == -1 && x == -32768 then error "arithmetic overflow" else Int16 (normInt16 (div x y))
+  div (Int16 x) (Int16 y)  = if y == -1 && x == -32768 then overflow else Int16 (normInt16 (div x y))
   mod (Int16 x) (Int16 y)  = Int16 (normInt16 (mod x y))
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
@@ -220,9 +225,9 @@ instance Enum Int32 where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral Int32 where
-  quot (Int32 x) (Int32 y) = if y == -1 && x == -2147483648 then error "arithmetic overflow" else Int32 (normInt32 (quot x y))
+  quot (Int32 x) (Int32 y) = if y == -1 && x == -2147483648 then overflow else Int32 (normInt32 (quot x y))
   rem (Int32 x) (Int32 y)  = Int32 (normInt32 (rem x y))
-  div (Int32 x) (Int32 y)  = if y == -1 && x == -2147483648 then error "arithmetic overflow" else Int32 (normInt32 (div x y))
+  div (Int32 x) (Int32 y)  = if y == -1 && x == -2147483648 then overflow else Int32 (normInt32 (div x y))
   mod (Int32 x) (Int32 y)  = Int32 (normInt32 (mod x y))
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
@@ -300,9 +305,9 @@ instance Enum Int64 where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral Int64 where
-  quot (Int64 x) (Int64 y) = if y == -1 && x == -9223372036854775808 then error "arithmetic overflow" else Int64 (normInt64 (quot x y))
+  quot (Int64 x) (Int64 y) = if y == -1 && x == -9223372036854775808 then overflow else Int64 (normInt64 (quot x y))
   rem (Int64 x) (Int64 y)  = Int64 (normInt64 (rem x y))
-  div (Int64 x) (Int64 y)  = if y == -1 && x == -9223372036854775808 then error "arithmetic overflow" else Int64 (normInt64 (div x y))
+  div (Int64 x) (Int64 y)  = if y == -1 && x == -9223372036854775808 then overflow else Int64 (normInt64 (div x y))
   mod (Int64 x) (Int64 y)  = Int64 (normInt64 (mod x y))
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
