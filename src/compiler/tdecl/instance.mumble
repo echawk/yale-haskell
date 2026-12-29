@@ -556,7 +556,7 @@
 	      (if (eq? (method-var-default method-var) '#f)
 		  (begin
 		    (signal-missing-method method-var inst)
-		    (**abort (missing-method-message method-var inst)))
+		    (missing-method-body method-var inst signature))
 		  (**var/def (method-var-default method-var)))))
 	  (add-new-module-signature definition-var signature)))
       (setf (instance-methods inst) new-instance-vars)
@@ -682,7 +682,7 @@
 			 (**var/def (monad-return-default method-var)))
 			((eq? (method-var-default method-var) '#f)
 			   (signal-missing-method method-var inst)
-			   (**abort (missing-method-message method-var inst)))
+			   (missing-method-body method-var inst signature))
 			(else
 			   (**var/def (method-var-default method-var))))))
 		  (add-new-module-def definition-var method-body)
@@ -727,6 +727,17 @@
   (placed-message (ast-node-line-number inst)
 		  (format '#f "No instance nor default method for class operation ~A"
 			  (def-name method-var))))
+
+;;; The dictionary of a class with one method is the method, and
+;;; dictionaries are passed evaluated.  So a missing method that is a
+;;; function is one that fails when it is called, not before: an instance
+;;; may be there for its constraint alone.
+(define (missing-method-body method-var inst signature)
+  (let ((failure (**abort (missing-method-message method-var inst)))
+	(type (signature-type signature)))
+    (if (and (tycon? type) (eq? (tycon-def type) (core-symbol "Arrow")))
+	(**lambda/pat (list (**wildcard-pat)) failure)
+	failure)))
 
 (define (signal-missing-method method-var inst)
   (when (explicit-module-instance? inst)

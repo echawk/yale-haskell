@@ -1062,13 +1062,17 @@
     (let ((rhs (parse-type)))
       (when (not (tycon? lhs))
 	(signal-invalid-syntax "a type family equation"))
-      ;; in an instance of M.C, an associated type F is C's: M.F
-      (when (and *in-instance-body?* (dynamic *instance-class-qualifier*)
-		 (not (name-qualifier (symbol->string (tycon-name lhs)))))
-	(setf (tycon-name lhs)
-	      (string->symbol (string-append (dynamic *instance-class-qualifier*) "."
-					     (symbol->string (tycon-name lhs))))))
+      (qualify-associated-type lhs)
       (push (tuple lhs rhs) *family-equations*))))
+
+;;; In an instance of M.C, an associated type F is C's: M.F.
+(define (qualify-associated-type lhs)
+  (when (and *in-instance-body?* (dynamic *instance-class-qualifier*)
+	     (tycon? lhs)
+	     (not (name-qualifier (symbol->string (tycon-name lhs)))))
+    (setf (tycon-name lhs)
+	  (string->symbol (string-append (dynamic *instance-class-qualifier*) "."
+					 (symbol->string (tycon-name lhs)))))))
 
 ;;; The module qualifier of a qualified name (Exts of Exts.IsList), or #f.
 (define *instance-class-qualifier* '#f)
@@ -1090,6 +1094,7 @@
 			  (append (tycon-args lhs)
 				  (list (make tyvar (name (string->symbol
 							   (format '#f "k%~A" (1+ i))))))))))
+		(qualify-associated-type lhs)
 		lhs))
 	 ;; F:n by F's unqualified name (data instance U.Vector Bit, bitvec):
 	 ;; a family's instances are found by that prefix (locate-entity)

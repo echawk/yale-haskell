@@ -127,11 +127,15 @@
 			  "class or datatype" name (module-name mod)))))
 		((is-type? 'entity-class entity)
 		 (cond ((class? def)
-			(match-constituents group (entity-class-methods entity)
+			(match-constituents group
+					    (group-member-names
+					     group (entity-class-methods entity))
 					    entity "method"))
 		       ;; T(f, ...): record fields of a datatype
 		       ((and (algdata? def) (feature? 'records))
-			(match-constituents group (entity-class-methods entity)
+			(match-constituents group
+					    (group-member-names
+					     group (entity-class-methods entity))
 					    entity "constructor or field"))
 		       ;; T() of a synonym (generic-data's DCat())
 		       ((and (synonym? def) (null? (entity-class-methods entity)))
@@ -253,11 +257,13 @@
 		    "type constructor or class" name *module-name*))))
 	  ((is-type? 'entity-class entity)
 	   (cond ((class? def)
-		  (match-group-names
-		   (gather-class-group name def)
-		   (entity-class-methods entity)
-		   entity
-		   "method"))
+		  (let ((group (gather-class-group name def)))
+		    ;; (an associated type among the methods: C(m, F))
+		    (match-group-names
+		     group
+		     (group-member-names group (entity-class-methods entity))
+		     entity
+		     "method")))
 		 ;; T(f, ...): record fields of a datatype
 		 ((and (algdata? def) (feature? 'records))
 		  (match-group-names
