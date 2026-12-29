@@ -1148,3 +1148,18 @@ arithmetic, the two cryptarithms from the list monad's `>>=` in loops.
 A higher floor for the optimizer's growth check (40,000 nodes for 10,000) was
 tried for arith011, which stops after its second pass: 1.5 to 1.9 s for 1.0 to
 1.4 with compiling, so it was not kept.
+
+## Show, Word to Double, and cheap expressions early (YHS-6.11, 2026-12-29)
+
+SBCL 2.6.10, the same machine; nofib's imaginary and spectral programs, one
+at a time, before (YHS-6.10) and after; the last column is GHC 9.4.7 -O2:
+
+| program | before (s) | after (s) | GHC (s) | allocated (MB) |
+|---|---|---|---|---|
+| imaginary/kahan | 0.87 | 0.32 | 0.10 | 1,670 to 480 |
+| spectral/fish | 0.45 | 0.24 | 0.07 | 1,206 to 700 |
+| spectral/calendar | 2.71 | 2.02 | 0.75 | 5,999 to 5,881 |
+| spectral/awards | 0.25 | 0.20 | 0.09 | 562 to 522 |
+
+The 66 programs that run for 0.05 s or more take 0.94 of the time (geometric
+mean), and the 62 that can be compared 2.18 times GHC's, from 2.33.
