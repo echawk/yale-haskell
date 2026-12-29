@@ -1,0 +1,237 @@
+;;; grin-lint.mumble -- check LGRIN's representations and scopes
+;;;
+;;; With YALE_HASKELL_LINT=1 the program is checked after lowering and after
+;;; the GRIN optimizations.  Each node yields a value in a representation
+;;; (grin-structs.mumble): WHNF, evaluated, or PTR, possibly a thunk.  Code
+;;; that takes a PTR for a WHNF reads a thunk's marker and closure as the
+;;; fields of a value, at safety 0 silently: safe mode finds that when it
+;;; happens in a run, this in every compilation.  So where an evaluated
+;;; value is needed (a constructor test, a field read, a function called, a
+;;; strict argument or field, a function's or thunk's result) no PTR may
+;;; stand.  Also checked: that variables, labels and local functions are in
+;;; scope, and that calls of this module's functions have the right number
+;;; of arguments.
+;;;
+;;; The other modules' functions are not known here: their results count as
+;;; evaluated or not, as needed.
+
+(define *grin-lint-where* "")
+(define *grin-lint-def* "")
+
+;;; Functions called directly: optname -> strictness of the parameters.
+;;; Local ones are added to the front, and removed, as they come.
+(define *grin-lint-functions* '())
+
+;;; The local variables in scope: name -> whnf, ptr, or any (not known).
+(define *grin-lint-vars* '())
+
+;;; The blocks in scope: label -> whether the block's value must be WHNF.
+(define *grin-lint-labels* '())
+
+(define (grin-lint prog where)
+  (let ((globals (make-table)))
+    (dolist (def (grin-prog-defs prog))
+      (when (eq? (grin-def-kind def) 'fun)
+	(setf (table-entry globals (grin-def-optname def)) def)))
+    (dolist (def (grin-prog-defs prog))
+      (dynamic-let ((*grin-lint-where*     where)
+		    (*grin-lint-def*       (grin-def-name def))
+		    (*grin-lint-globals*   globals)
+		    (*grin-lint-functions* '())
+		    (*grin-lint-vars*      '())
+		    (*grin-lint-labels*    '()))
+	(if (eq? (grin-def-kind def) 'value)
+	    (grin-lint-node (grin-def-body def) '#f)
+	    (grin-lint-function (grin-def-params def) (grin-def-strictness def)
+				(grin-def-body def)))))
+    prog))
+
+(define *grin-lint-globals* '#f)
+
+(define (grin-lint-error text . args)
+  (compiler-error 'lint "GRIN lint ~A, in ~A: ~A."
+		  (dynamic *grin-lint-where*) (dynamic *grin-lint-def*)
+		  (lisp:apply (function lisp:format) lisp:nil text args)))
+
+(define (grin-lint-function params strictness body)
+  (when (not (eqv? (length params) (length strictness)))
+    (grin-lint-error "~A parameters, but strictness for ~A"
+		     (length params) (length strictness)))
+  (dynamic-let ((*grin-lint-vars*
+		 (append (map (lambda (p s) (cons p (if s 'whnf 'ptr)))
+			      params strictness)
+			 (dynamic *grin-lint-vars*)))
+		(*grin-lint-labels* '()))
+    (grin-lint-node body '#t)))
+
+;;; Check NODE; WHNF?: its value must be evaluated.
+
+(define (grin-lint-node node whnf?)
+  (cond ((grin-var? node) (grin-lint-var node whnf?))
+	((or (grin-lit? node) (grin-con-value? node) (grin-void? node)) '#t)
+	((grin-lisp? node)
+	 (when (and whnf? (eq? (grin-lisp-rep node) 'ptr))
+	   (grin-lint-error "a Lisp form that may be a thunk is taken for a value")))
+	((grin-call? node) (grin-lint-call node))
+	((grin-apply? node)
+	 (grin-lint-node (grin-apply-fn node) '#t)
+	 (grin-lint-any (grin-apply-args node)))
+	((grin-eval? node) (grin-lint-node (grin-eval-arg node) '#f))
+	((grin-delay? node)
+	 (when whnf?
+	   (grin-lint-error "a thunk stands where a value is needed"))
+	 ;; the body runs later, out of the blocks around
+	 (dynamic-let ((*grin-lint-labels* '()))
+	   (grin-lint-node (grin-delay-body node) '#t)))
+	((grin-store? node)
+	 (let ((con  (grin-store-con node))
+	       (args (grin-store-args node)))
+	   (when (not (eqv? (length args) (con-arity con)))
+	     (grin-lint-error "~A of ~A fields is built with ~A"
+			      (def-name con) (con-arity con) (length args)))
+	   (grin-lint-args args (con-slot-strict? con))))
+	((grin-fetch? node)
+	 (let ((con (grin-fetch-con node))
+	       (i   (grin-fetch-i node)))
+	   (when (>= i (con-arity con))
+	     (grin-lint-error "field ~A of ~A, which has ~A" i (def-name con)
+			      (con-arity con)))
+	   (when (and whnf?
+		      (not (null? (con-slot-strict? con)))
+		      (not (list-ref (con-slot-strict? con) i)))
+	     (grin-lint-error "field ~A of ~A may be a thunk and is taken for a value"
+			      i (def-name con)))
+	   (grin-lint-node (grin-fetch-arg node) '#t)))
+	((grin-is-con? node) (grin-lint-node (grin-is-con-arg node) '#t))
+	((grin-tag? node) (grin-lint-node (grin-tag-arg node) '#t))
+	((grin-all-evaluated? node)
+	 (dolist (n (grin-all-evaluated-names node)) (grin-lint-in-scope n)))
+	((grin-lambda? node)
+	 (grin-lint-function (grin-lambda-params node) (grin-lambda-strictness node)
+			     (grin-lambda-body node)))
+	((grin-bind? node)
+	 (grin-lint-node (grin-bind-rhs node) '#f)
+	 (dynamic-let ((*grin-lint-vars*
+			(cons (cons (grin-bind-name node) (grin-lint-rep (grin-bind-rhs node)))
+			      (dynamic *grin-lint-vars*))))
+	   (grin-lint-node (grin-bind-body node) whnf?)))
+	((grin-letrec? node) (grin-lint-letrec node whnf?))
+	((grin-case? node)
+	 (grin-lint-node (grin-case-scrutinee node) '#t)
+	 (dolist (alt (grin-case-alts node))
+	   (grin-lint-node (tuple-2-2 alt) whnf?))
+	 (grin-lint-node (grin-case-default node) whnf?))
+	((grin-if? node)
+	 (grin-lint-node (grin-if-test node) '#t)
+	 (grin-lint-node (grin-if-then node) whnf?)
+	 (grin-lint-node (grin-if-else node) whnf?))
+	((grin-block? node)
+	 (dynamic-let ((*grin-lint-labels* (cons (cons (grin-block-label node) whnf?)
+						 (dynamic *grin-lint-labels*))))
+	   (do ((es (grin-block-exps node) (cdr es)))
+	       ((null? es) '#t)
+	     (grin-lint-node (car es) (and whnf? (null? (cdr es)))))))
+	((grin-exit? node)
+	 (let ((l (assq (grin-exit-label node) (dynamic *grin-lint-labels*))))
+	   (if (eq? l '#f)
+	       (grin-lint-error "an exit to ~A is not in that block" (grin-exit-label node))
+	       (grin-lint-node (grin-exit-exp node) (cdr l)))))
+	((grin-and? node) (grin-lint-any (grin-and-exps node)))
+	(else
+	 (grin-lint-error "unknown node ~A" node))))
+
+(define (grin-lint-any nodes)
+  (dolist (n nodes) (grin-lint-node n '#f)))
+
+;;; ARGS of a function or constructor with STRICTNESS ('() if not known).
+
+(define (grin-lint-args args strictness)
+  (do ((as args (cdr as))
+       (ss strictness (if (null? ss) '() (cdr ss))))
+      ((null? as) '#t)
+    (grin-lint-node (car as) (and (not (null? ss)) (car ss)))))
+
+(define (grin-lint-in-scope name)
+  (when (and (gensym? name) (not (assq name (dynamic *grin-lint-vars*))))
+    (grin-lint-error "~A is not in scope" name)))
+
+(define (grin-lint-var node whnf?)
+  (let* ((name  (grin-var-name node))
+	 (entry (assq name (dynamic *grin-lint-vars*))))
+    (grin-lint-in-scope name)
+    (when (and entry (eq? (cdr entry) 'ptr) (eq? (grin-var-rep node) 'whnf))
+      (grin-lint-error "~A may be a thunk and is marked evaluated" name))
+    (when (and whnf? (not (eq? (grin-var-rep node) 'whnf)))
+      (grin-lint-error "~A may be a thunk and is taken for a value" name))))
+
+(define (grin-lint-call node)
+  (let* ((fn     (grin-call-fn node))
+	 (args   (grin-call-args node))
+	 (local  (assq fn (dynamic *grin-lint-functions*)))
+	 (global (and (not local) (symbol? fn)
+		      (table-entry (dynamic *grin-lint-globals*) fn)))
+	 (strictness (cond (local (cdr local))
+			   (global (grin-def-strictness global))
+			   (else 'unknown))))
+    (cond ((not (eq? strictness 'unknown))
+	   (when (not (eqv? (length args) (length strictness)))
+	     (grin-lint-error "~A of ~A parameters is called with ~A arguments"
+			      fn (length strictness) (length args)))
+	   (grin-lint-args args strictness))
+	  (else
+	   (when (and (symbol? fn) (gensym? fn))
+	     (grin-lint-error "the function ~A is not in scope" fn))
+	   (grin-lint-any args)))))
+
+(define (grin-lint-letrec node whnf?)
+  (let ((vars '())
+	(fns  '()))
+    (dolist (b (grin-letrec-bindings node))
+      (cond ((grin-fundef? b)
+	     (push (cons (grin-fundef-optname b) (grin-fundef-strictness b)) fns)
+	     (push (cons (grin-fundef-name b)
+			 (if (grin-fundef-strict? b) 'whnf 'ptr))
+		   vars))
+	    (else
+	     (push (cons (grin-valbind-name b) (grin-lint-rep (grin-valbind-rhs b)))
+		   vars))))
+    (let ((outer-vars (dynamic *grin-lint-vars*))
+	  (outer-fns  (dynamic *grin-lint-functions*)))
+      (dynamic-let ((*grin-lint-vars*      (append vars outer-vars))
+		    (*grin-lint-functions* (append fns outer-fns)))
+	(dolist (b (grin-letrec-bindings node))
+	  (if (grin-fundef? b)
+	      (grin-lint-function (grin-fundef-params b) (grin-fundef-strictness b)
+				  (grin-fundef-body b))
+	      (if (grin-letrec-recursive? node)
+		  (grin-lint-node (grin-valbind-rhs b) '#f)
+		  (dynamic-let ((*grin-lint-vars*      outer-vars)
+				(*grin-lint-functions* outer-fns))
+		    (grin-lint-node (grin-valbind-rhs b) '#f)))))
+	(grin-lint-node (grin-letrec-body node) whnf?)))))
+
+;;; The representation of NODE's value: whnf, ptr, or any when it depends on
+;;; what is not known here.
+
+(define (grin-lint-rep node)
+  (cond ((grin-var? node) (grin-var-rep node))
+	((grin-lisp? node) (grin-lisp-rep node))
+	((grin-delay? node) 'ptr)
+	((grin-fetch? node)
+	 (let ((s (con-slot-strict? (grin-fetch-con node))))
+	   (cond ((null? s) 'any)
+		 ((list-ref s (grin-fetch-i node)) 'whnf)
+		 (else 'ptr))))
+	((grin-bind? node) (grin-lint-rep (grin-bind-body node)))
+	((grin-letrec? node) (grin-lint-rep (grin-letrec-body node)))
+	((grin-if? node)
+	 (grin-lint-join (grin-lint-rep (grin-if-then node))
+			 (grin-lint-rep (grin-if-else node))))
+	((or (grin-case? node) (grin-block? node) (grin-exit? node) (grin-call? node))
+	 'any)
+	(else 'whnf)))
+
+(define (grin-lint-join a b)
+  (cond ((eq? a b) a)
+	((or (eq? a 'ptr) (eq? b 'ptr)) 'ptr)
+	(else 'any)))

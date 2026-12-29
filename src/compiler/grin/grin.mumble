@@ -22,6 +22,9 @@
   (unit grin-opt
 	(source-filename "grin-opt.mumble")
 	(require grin-structs))
+  (unit grin-lint
+	(source-filename "grin-lint.mumble")
+	(require grin-structs))
   (unit grin-emit
 	(source-filename "grin-emit.mumble")
 	(require grin-structs grin-opt)))

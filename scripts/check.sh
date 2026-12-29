@@ -25,7 +25,12 @@
 # FAIL or skip.  The exit status is 0 if no stage failed, 1 if one did and
 # 2 for a wrong command line.
 
+# The compiler checks its intermediate code after every pass
+# (YALE_HASKELL_LINT; it takes about 3% longer to compile), so each test
+# tests the passes too.
+
 cd "$(dirname "$0")/.." || exit 2
+export YALE_HASKELL_LINT="${YALE_HASKELL_LINT-1}"
 
 stages="shellcheck build ratchet haskell98 haskell-1.2 embed liquid"
 

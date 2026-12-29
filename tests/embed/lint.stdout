@@ -1,0 +1,11 @@
+a variable from nowhere: y is not in scope.
+a variable after its let: y is not in scope.
+a variable bound twice: x is bound twice.
+an expression in two places: a FLIC-APP is in two places.
+a return from a block that may be over: a return-from B is not in that block.
+a call marked saturated: a call of g with 1 arguments is marked saturated: it takes 2.
+right: nothing wrong
+a thunk as a function's result: X may be a thunk and is taken for a value.
+a thunk marked evaluated: X may be a thunk and is marked evaluated.
+a call with an argument too many: f/OPT of 1 parameters is called with 2 arguments.
+evaluated first: nothing wrong

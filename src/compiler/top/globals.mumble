@@ -236,6 +236,12 @@
   (and (dynamic *module*)
        (mem-string name (module-extensions (dynamic *module*)))))
 
+;;; YALE_HASKELL_LINT=1: check the intermediate code after every pass
+;;; (flic/lint-flic.mumble, grin/grin-lint.mumble).
+
+(define (lint?)
+  (env-flag? "YALE_HASKELL_LINT"))
+
 (define (env-flag? name)
   (let ((env  (getenv name)))
     (and env (not (string=? env "")) (not (string=? env "0")))))

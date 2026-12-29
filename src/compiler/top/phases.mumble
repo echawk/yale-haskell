@@ -261,10 +261,15 @@
 
 
 (predefine (ast-to-flic x))		; in flic/ast-to-flic.mumble
+(predefine (lint-flic x where final?))	; in flic/lint-flic.mumble
+
+(define (linted-flic big-let where final?)
+  (when (lint?) (lint-flic big-let where final?))
+  big-let)
 
 (define (haskell-ast-to-flic big-let)
   (phase-body flic
-    (ast-to-flic big-let)
+    (linted-flic (ast-to-flic big-let) "of the code from the core" '#f)
     (function pprint*)))
 
 
@@ -272,7 +277,7 @@
 
 (define (haskell-optimize big-let)
   (phase-body optimize
-    (optimize-top big-let)
+    (linted-flic (optimize-top big-let) "after the optimizer" '#t)
     (function pprint*)))
 
 (predefine (strictness-analysis-top x)) ; in backend/strictness.mumble
@@ -280,7 +285,7 @@
 
 (define (haskell-strictness big-let)
   (phase-body strictness
-    (strictness-analysis-top big-let)
+    (linted-flic (strictness-analysis-top big-let) "after strictness analysis" '#t)
     (function strictness-analysis-printer)))
 
 
@@ -308,9 +313,17 @@
 	 ,@(codegen-foreign-exports mods))
       #f)))
 
+(predefine (grin-lint x where))		; in grin/grin-lint.mumble
+
+(define (linted-grin prog where)
+  (when (lint?) (grin-lint prog where))
+  prog)
+
 (define (haskell-grin big-let)
   (phase-body grin
-    (grin-optimize (grin-lower-top big-let))
+    (linted-grin (grin-optimize (linted-grin (grin-lower-top big-let)
+					     "after lowering"))
+		 "after the GRIN optimizations")
     (function print-grin-prog)))
 
 	       

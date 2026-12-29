@@ -26,4 +26,7 @@
   (unit invariant
 	(source-filename "invariant.mumble")
 	(require flic-walker flic-structs))
+  (unit lint-flic
+	(source-filename "lint-flic.mumble")
+	(require flic-structs))
   )
