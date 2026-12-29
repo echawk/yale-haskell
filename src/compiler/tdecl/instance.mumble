@@ -366,10 +366,32 @@
 	    (resolve-class (mp-context-class c))
 	    (dolist (ty (mp-context-types c))
 	      (resolve-type-1 ty '() '#t)))
-	  (setf (instance-mcontext inst) mcontext)
+	  (set-instance-mcontext inst mcontext tyvars)
 	  (setf (instance-decls inst) decls)
 	  (setf (instance-ok? inst) '#t)
 	  inst))))))
+
+;;; INST's multi-parameter constraints, MCONTEXT as written, with what they
+;;; and its context (set already) imply: its dictionary takes a parameter
+;;; for each, and each use passes them.
+
+(define (set-instance-mcontext inst mcontext tyvars)
+  ;; with its one-parameter classes' multi-parameter
+  ;; superclasses (Unbox a gives G.Vector Vector a), which the
+  ;; methods' signatures get (util/signature.mumble)
+  (setf (instance-mcontext inst)
+	(with-mp-mp-superclasses
+	 (append-new-mp-contexts
+	  mcontext (one-parameter-mp-superclasses (instance-context inst)))))
+  ;; and its multi-parameter constraints' one-parameter
+  ;; superclasses, as the dictionary's signature has them
+  (setf (instance-mcontext inst)
+	(instance-mcontext-with-mp-supers
+	 (instance-context inst) (instance-mcontext inst) tyvars))
+  (setf (instance-context inst)
+	(append (instance-context inst)
+		(instance-head-mp-super-contexts
+		 (instance-context inst) mcontext tyvars))))
 
 (define (instance->def-2 inst-decl)
  (recover-errors '#f
@@ -418,22 +440,7 @@
 		(resolve-class (mp-context-class c))
 		(dolist (ty (mp-context-types c))
 		  (resolve-type-1 ty '() '#t)))
-	      ;; with its one-parameter classes' multi-parameter
-	      ;; superclasses (Unbox a gives G.Vector Vector a), which the
-	      ;; methods' signatures get (util/signature.mumble)
-	      (setf (instance-mcontext inst)
-		    (with-mp-mp-superclasses
-		     (append-new-mp-contexts
-		      mcontext (one-parameter-mp-superclasses context))))
-	      ;; and its multi-parameter constraints' one-parameter
-	      ;; superclasses, as the dictionary's signature has them
-	      (setf (instance-mcontext inst)
-		    (instance-mcontext-with-mp-supers
-		     (instance-context inst) (instance-mcontext inst) tyvars))
-	      (setf (instance-context inst)
-		    (append (instance-context inst)
-			    (instance-head-mp-super-contexts
-			     (instance-context inst) mcontext tyvars)))
+	      (set-instance-mcontext inst mcontext tyvars)
 	      (setf (instance-decls inst) decls)
 	      (setf (instance-ok? inst) '#t)
 	      inst))))))))
