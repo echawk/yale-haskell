@@ -8,10 +8,11 @@ module GHC.TypeLits (
     Symbol, Nat, Natural, KnownNat(natSing), natVal, natVal', SNat, fromSNat,
     KnownSymbol(symbolSing), symbolVal, symbolVal', SSymbol, fromSSymbol,
     withKnownNat, withSomeSNat, withKnownSymbol, withSomeSSymbol,
-    KnownChar(charSing), charVal, SChar, fromSChar,
+    KnownChar(charSing), charVal, charVal', SChar, fromSChar, withKnownChar, withSomeSChar,
     ErrorMessage(..), TypeError, type (+), type (*), type (^), type (-), type (<=?), type (<=), Div, Mod, Log2, CmpNat,
     AppendSymbol, CmpSymbol, CmpChar, ConsSymbol, UnconsSymbol, CharToNat, NatToChar,
-    SomeNat(..), someNatVal, sameNat, SomeSymbol(..), someSymbolVal, sameSymbol
+    SomeNat(..), someNatVal, sameNat, SomeSymbol(..), someSymbolVal, sameSymbol,
+    SomeChar(..), someCharVal, sameChar
   ) where
 
 import Numeric.Natural (Natural)
@@ -109,6 +110,42 @@ charVal :: KnownChar n => proxy n -> Char
 charVal p = fromSChar (sing p)
   where sing :: KnownChar n => proxy n -> SChar n
         sing _ = charSing
+
+charVal' :: KnownChar n => proxy n -> Char
+charVal' = charVal
+
+newtype WithKnownChar c r = WithKnownChar (KnownChar c => r)
+
+withKnownChar :: forall c r. SChar c -> (KnownChar c => r) -> r
+withKnownChar sc k = unsafeCoerce (WithKnownChar k :: WithKnownChar c r) sc
+
+withSomeSChar :: forall r. Char -> (forall c. SChar c -> r) -> r
+withSomeSChar c k = k (UnsafeSChar c)
+
+-- A character known only at run time.
+data SomeChar = forall n. KnownChar n => SomeChar (Proxy n)
+
+someCharVal :: Char -> SomeChar
+someCharVal c = withSomeSChar c (\sc -> withKnownChar sc (SomeChar (proxyOf sc)))
+  where proxyOf :: SChar c -> Proxy c
+        proxyOf _ = Proxy
+
+someCharChar :: SomeChar -> Char
+someCharChar (SomeChar p) = charVal p
+
+instance Eq SomeChar where
+  a == b = someCharChar a == someCharChar b
+instance Ord SomeChar where
+  compare a b = compare (someCharChar a) (someCharChar b)
+instance Show SomeChar where
+  showsPrec p c = showsPrec p (someCharChar c)
+instance Read SomeChar where
+  readsPrec p xs = [ (someCharVal a, ys) | (a, ys) <- readsPrec p xs ]
+
+sameChar :: (KnownChar a, KnownChar b) => proxy1 a -> proxy2 b -> Maybe (a :~: b)
+sameChar x y
+  | charVal x == charVal y = Just (unsafeCoerce Refl)
+  | otherwise              = Nothing
 
 -- the characters of a TypeSymbol, each TypeChar of its code's digits
 newtype CharsValue cs = CharsValue String
