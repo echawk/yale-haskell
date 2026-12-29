@@ -14,6 +14,23 @@ primShiftInteger, primShiftLeftInteger, primShiftRightInteger :: Integer -> Int 
 primTestBitInteger :: Integer -> Int -> Bool
 primPopCountInteger :: Integer -> Int
 
+-- Data.Word's and Data.Int's.  The C ones are for a constant count that is
+-- not negative (optimize-shift-by-constant in backend/optimize.mumble): the
+-- same functions, but known to be cheap and never to fail.
+primPlusWord64, primMinusWord64, primMulWord64, primAndWord64, primOrWord64, primXorWord64 :: Integer -> Integer -> Integer
+primNotWord64 :: Integer -> Integer
+primEqWord64, primLtWord64, primLeWord64 :: Integer -> Integer -> Bool
+primShiftLeftWord64, primShiftRightWord64, primShiftLeftWord64C, primShiftRightWord64C :: Integer -> Int -> Integer
+primIntegerToWord64 :: Integer -> Integer
+primPlusInt64, primMinusInt64, primMulInt64, primAndInt64, primOrInt64, primXorInt64 :: Integer -> Integer -> Integer
+primNotInt64 :: Integer -> Integer
+primEqInt64, primLtInt64, primLeInt64 :: Integer -> Integer -> Bool
+primShiftLeftInt64, primShiftRightInt64, primShiftLeftInt64C, primShiftRightInt64C :: Integer -> Int -> Integer
+primIntegerToInt64 :: Integer -> Integer
+primRotateWord64 :: Integer -> Int -> Integer
+primNarrowWord8, primNarrowWord16, primNarrowWord32, primNarrowInt8, primNarrowInt16, primNarrowInt32 :: Int -> Int
+primRotateWord8, primRotateWord16, primRotateWord32 :: Int -> Int -> Int
+
 {-#
 primIntBits           :: LispName("prim.int-bits"), Complexity(0)
 primAndInt            :: LispName("prim.and-int"), Complexity(1)
@@ -35,4 +52,44 @@ primShiftLeftInteger  :: LispName("prim.shift-left-integer")
 primShiftRightInteger :: LispName("prim.shift-right-integer")
 primTestBitInteger    :: LispName("prim.test-bit-integer"), Complexity(2)
 primPopCountInteger   :: LispName("prim.pop-count-integer"), Complexity(3)
+primPlusWord64 :: LispName("prim.plus-word64"), Complexity(2)
+primMinusWord64 :: LispName("prim.minus-word64"), Complexity(2)
+primMulWord64 :: LispName("prim.mul-word64"), Complexity(2)
+primAndWord64 :: LispName("prim.and-word64"), Complexity(2)
+primOrWord64 :: LispName("prim.or-word64"), Complexity(2)
+primXorWord64 :: LispName("prim.xor-word64"), Complexity(2)
+primNotWord64 :: LispName("prim.not-word64"), Complexity(2)
+primEqWord64 :: LispName("prim.eq-word64"), Complexity(2)
+primLtWord64 :: LispName("prim.lt-word64"), Complexity(2)
+primLeWord64 :: LispName("prim.le-word64"), Complexity(2)
+primShiftLeftWord64 :: LispName("prim.shift-left-word64")
+primShiftLeftWord64C :: LispName("prim.shift-left-word64"), Complexity(2)
+primShiftRightWord64 :: LispName("prim.shift-right-word64")
+primShiftRightWord64C :: LispName("prim.shift-right-word64"), Complexity(2)
+primIntegerToWord64 :: LispName("prim.integer-to-word64"), Complexity(2)
+primPlusInt64 :: LispName("prim.plus-int64"), Complexity(2)
+primMinusInt64 :: LispName("prim.minus-int64"), Complexity(2)
+primMulInt64 :: LispName("prim.mul-int64"), Complexity(2)
+primAndInt64 :: LispName("prim.and-int64"), Complexity(2)
+primOrInt64 :: LispName("prim.or-int64"), Complexity(2)
+primXorInt64 :: LispName("prim.xor-int64"), Complexity(2)
+primNotInt64 :: LispName("prim.not-int64"), Complexity(2)
+primEqInt64 :: LispName("prim.eq-int64"), Complexity(2)
+primLtInt64 :: LispName("prim.lt-int64"), Complexity(2)
+primLeInt64 :: LispName("prim.le-int64"), Complexity(2)
+primShiftLeftInt64 :: LispName("prim.shift-left-int64")
+primShiftLeftInt64C :: LispName("prim.shift-left-int64"), Complexity(2)
+primShiftRightInt64 :: LispName("prim.shift-right-int64")
+primShiftRightInt64C :: LispName("prim.shift-right-int64"), Complexity(2)
+primIntegerToInt64 :: LispName("prim.integer-to-int64"), Complexity(2)
+primRotateWord64 :: LispName("prim.rotate-word64"), Complexity(2)
+primNarrowWord8 :: LispName("prim.narrow-word8"), Complexity(2)
+primNarrowWord16 :: LispName("prim.narrow-word16"), Complexity(2)
+primNarrowWord32 :: LispName("prim.narrow-word32"), Complexity(2)
+primNarrowInt8 :: LispName("prim.narrow-int8"), Complexity(2)
+primNarrowInt16 :: LispName("prim.narrow-int16"), Complexity(2)
+primNarrowInt32 :: LispName("prim.narrow-int32"), Complexity(2)
+primRotateWord8 :: LispName("prim.rotate-word8"), Complexity(2)
+primRotateWord16 :: LispName("prim.rotate-word16"), Complexity(2)
+primRotateWord32 :: LispName("prim.rotate-word32"), Complexity(2)
 #-}

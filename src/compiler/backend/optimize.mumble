@@ -1187,10 +1187,8 @@
 	     (eq? var (core-symbol "primNegFloat"))
 	     (eq? var (core-symbol "primNegDouble")))
 	 (function optimize-neg))
-	((bits-prim-var? var '|primShiftLeftInt|)
-	 (function optimize-shift-left-int))
-	((bits-prim-var? var '|primShiftRightInt|)
-	 (function optimize-shift-right-int))
+	((shift-prim-var? var)
+	 (function optimize-shift))
 	((io-prim-var? var '|getRes|)
 	 (function optimize-io-result))
 	((io-prim-var? var '|getState|)
@@ -1541,35 +1539,37 @@
 		(cddr args)))
       (values fn args)))
 
-;;; shiftL and shiftR of an Int by a constant (Data/BitsPrims.hi): the shift
-;;; that need not look for a negative count, and so is cheap and total.
+;;; shiftL and shiftR by a constant (Data/BitsPrims.hi): the shift that need
+;;; not look for a negative count, and so is cheap and total.  For an Int it
+;;; is primShiftInt, to the right by a negative count.
 
-(define (bits-prim-var? var name)
-  (and (eq? (def-name var) name)
-       (eq? (def-module var) '|BitsPrims|)))
+(define *shifts-by-constant*
+  '((|primShiftLeftInt| |primShiftInt| 1)
+    (|primShiftRightInt| |primShiftInt| -1)
+    (|primShiftLeftWord64| |primShiftLeftWord64C| 1)
+    (|primShiftRightWord64| |primShiftRightWord64C| 1)
+    (|primShiftLeftInt64| |primShiftLeftInt64C| 1)
+    (|primShiftRightInt64| |primShiftRightInt64C| 1)))
 
-(define (optimize-shift-left-int fn args)
-  (optimize-shift-int fn args (lambda (n) n)))
+(define (shift-prim-var? var)
+  (and (eq? (def-module var) '|BitsPrims|)
+       (assq (def-name var) *shifts-by-constant*)))
 
-(define (optimize-shift-right-int fn args)
-  (optimize-shift-int fn args (lambda (n) (- n))))
-
-(define (optimize-shift-int fn args count)
-  (if (and (is-type? 'flic-const (cadr args))
-	   (is-type? 'fixnum (flic-const-value (cadr args)))
-	   (>= (flic-const-value (cadr args)) 0))
-      (begin
-	(record-hack 'shift-by-constant)
-	(values
-	  (make-flic-ref
-	    (table-entry (module-symbol-table
-			   (table-entry *modules* '|BitsPrims|))
-			 '|primShiftInt|))
-	  (cons (car args)
-		(cons (make-flic-const
-			(funcall count (flic-const-value (cadr args))))
-		      (cddr args)))))
-      (values fn args)))
+(define (optimize-shift fn args)
+  (let ((count (cadr args)))
+    (if (and (is-type? 'flic-const count)
+	     (is-type? 'fixnum (flic-const-value count))
+	     (>= (flic-const-value count) 0))
+	(let ((s (cdr (assq (def-name (flic-ref-var fn)) *shifts-by-constant*))))
+	  (record-hack 'shift-by-constant)
+	  (values
+	    (make-flic-ref
+	      (table-entry (module-symbol-table (table-entry *modules* '|BitsPrims|))
+			   (car s)))
+	    (cons (car args)
+		  (cons (make-flic-const (* (cadr s) (flic-const-value count)))
+			(cddr args)))))
+	(values fn args))))
 
 (define (optimize-neg fn args)
   (let ((arg  (car args)))

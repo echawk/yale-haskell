@@ -4,29 +4,61 @@ root = sys.argv[1]
 def type_code(t, base, n, signed):
     lo = -(2**(n-1)) if signed else 0
     hi = 2**(n-1)-1 if signed else 2**n-1
-    norm = (f"norm{t} :: {base} -> {base}\n"
-            f"norm{t} x = " +
-            (f"let m = x `mod` {2**n} in if m > {hi} then m - {2**n} else m\n" if signed
-             else f"x `mod` {2**n}\n"))
-    normI = (f"norm{t}I :: Integer -> {base}\n"
-             f"norm{t}I i = fromInteger (" +
-             (f"let m = i `mod` {2**n} in if m > {hi} then m - {2**n} else m)\n" if signed
-              else f"i `mod` {2**n})\n"))
-    uns = f"(x `mod` {2**n})" if signed else "x"
+    w64 = n == 64
+    p = "Word" + str(n) if t == "Word" else t      # in the primitives' names
+    # what holds a value: in range, or put in range by W
+    def ret(e, wrap):
+        return f"{t} ({e})" if w64 or not wrap else f"{t} (primNarrow{p} ({e}))"
+    def op2(name, e, wrap=False):
+        return f"  {name} = \\ ({t} x) ({t} y) -> " + ret(e, wrap)
+    def prim(op, plain):
+        return f"prim{op}{p} x y" if w64 else plain
+    num = "\n".join([
+        op2("(+)", prim("Plus", "x + y"), True),
+        op2("(-)", prim("Minus", "x - y"), True),
+        op2("(*)", prim("Mul", "x * y"), True)])
+    bits = "\n".join([
+        op2("(.&.)", prim("And", "x .&. y")),
+        op2("(.|.)", prim("Or", "x .|. y")),
+        op2("xor", prim("Xor", "xor x y"))])
+    if w64:
+        shiftl, shiftr = f"primShiftLeft{p} x i", f"primShiftRight{p} x i"
+        neg, comp = f"primMinus{p} 0 x", f"primNot{p} x"
+        fromi = f"{t} (primIntegerTo{p} i)"
+    else:
+        shiftl, shiftr = "shiftL x i", "shiftR x i"
+        neg, comp = "negate x", "complement x"
+        fromi = f"{t} (primNarrow{p} (fromInteger i))"
+    unsigned = f"Word{n}"
+    if signed:      # by way of the unsigned type's
+        rot = (f"{t} (primIntegerToInt64 (primRotateWord64 (primIntegerToWord64 x) i))" if w64
+               else f"{t} (primNarrow{p} (primRotate{unsigned} (primNarrow{unsigned} x) i))")
+        pop = (f"popCount (primIntegerToWord64 x)" if w64
+               else f"popCount (primNarrow{unsigned} x)")
+    else:
+        rot = f"{t} (primRotateWord{n} x i)"
+        pop = "popCount x"
+    eqord = f"""
+instance Eq {t} where
+  {t} x == {t} y = primEq{p} x y
+  {t} x /= {t} y = not (primEq{p} x y)
+
+instance Ord {t} where
+  {t} x < {t} y  = primLt{p} x y
+  {t} x <= {t} y = primLe{p} x y
+  {t} x > {t} y  = primLt{p} y x
+  {t} x >= {t} y = primLe{p} y x
+  compare ({t} x) ({t} y) = if primLt{p} x y then LT else if primEq{p} x y then EQ else GT
+""" if w64 else ""
+    deriv = "" if w64 else " deriving (Eq, Ord)"
     # as GHC: the one quotient that does not fit
     ovf = f"if y == -1 && x == {lo} then overflow else " if signed else ""
+    # unsigned: div is quot, mod is rem
+    div, mod = ("div", "mod") if signed else ("quot", "rem")
     return f"""
--- {t}: {'signed' if signed else 'unsigned'} {n}-bit integers, kept normalised in {'an' if base=='Int' else 'an'} {base}
-newtype {t} = {t} {base} deriving (Eq, Ord)
-
-{norm}
-{normI}
-lift{t}1 :: ({base} -> {base}) -> {t} -> {t}
-lift{t}1 f ({t} x) = {t} (norm{t} (f x))
-
-lift{t}2 :: ({base} -> {base} -> {base}) -> {t} -> {t} -> {t}
-lift{t}2 f ({t} x) ({t} y) = {t} (norm{t} (f x y))
-
+-- {t}: {'signed' if signed else 'unsigned'} {n}-bit integers, kept in range in an {base}
+newtype {t} = {t} {base}{deriv}
+{eqord}
 instance Show {t} where
   showsPrec p ({t} x) = showsPrec p x
 
@@ -38,13 +70,11 @@ instance Bounded {t} where
   maxBound = {t} {hi}
 
 instance Num {t} where
-  (+)         = lift{t}2 (+)
-  (-)         = lift{t}2 (-)
-  (*)         = lift{t}2 (*)
-  negate      = lift{t}1 negate
-  abs         = {'lift'+t+'1 abs' if signed else 'id'}
-  signum      = lift{t}1 signum
-  fromInteger i = {t} (norm{t}I i)
+{num}
+  negate ({t} x) = {ret(neg, True)}
+  abs{" (" + t + " x) = " + ret("if x < 0 then " + neg + " else x", True) if signed else " x = x"}
+  signum ({t} x) = {t} (signum x)
+  fromInteger i = {fromi}
 
 instance Real {t} where
   toRational x = toRational (toInteger x)
@@ -64,10 +94,10 @@ instance Enum {t} where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral {t} where
-  quot ({t} x) ({t} y) = {ovf}{t} (norm{t} (quot x y))
-  rem ({t} x) ({t} y)  = {t} (norm{t} (rem x y))
-  div ({t} x) ({t} y)  = {ovf}{t} (norm{t} (div x y))
-  mod ({t} x) ({t} y)  = {t} (norm{t} (mod x y))
+  quot ({t} x) ({t} y) = {ovf}{t} (quot x y)
+  rem ({t} x) ({t} y)  = {t} (rem x y)
+  div ({t} x) ({t} y)  = {ovf}{t} ({div} x y)
+  mod ({t} x) ({t} y)  = {t} ({mod} x y)
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
   toInteger ({t} x) = toInteger x
@@ -80,19 +110,17 @@ instance Ix {t} where
   inRange (a, b) i = a <= i && i <= b
 
 instance Bits {t} where
-  (.&.)        = lift{t}2 (.&.)
-  (.|.)        = lift{t}2 (.|.)
-  xor          = lift{t}2 xor
-  complement   = lift{t}1 complement
-  shift ({t} x) i = {t} (norm{t} (shift x i))
-  shiftL ({t} x) i = {t} (norm{t} (shiftL x i))
-  shiftR ({t} x) i = {t} (shiftR x i)
-  rotate ({t} x) i = let {{ j = i `mod` {n}; u = {uns} }}
-                     in {t} (norm{t} ((u `shiftL` j) .|. (u `shiftR` ({n} - j))))
+{bits}
+  complement ({t} x) = {ret(comp, not signed)}
+  shift x i | i >= 0    = shiftL x i
+            | otherwise = shiftR x (negate i)
+  shiftL ({t} x) i = {ret(shiftl, True)}
+  shiftR ({t} x) i = {t} ({shiftr})
+  rotate ({t} x) i = {rot}
   testBit ({t} x) i = i < {n} && testBit x i
   bitSize _    = {n}
   isSigned _   = {'True' if signed else 'False'}
-  popCount ({t} x) = popCount {uns}
+  popCount ({t} x) = {pop}
 """
 
 def finite(types):
@@ -142,12 +170,13 @@ module {name} ({exports}) where
 
 import Ix
 import Data.Bits
+import BitsPrims
 {overflow}{body}{finite(types)}{tail}"""
 
 ints = [("Int8","Int",8,True),("Int16","Int",16,True),("Int32","Int",32,True),("Int64","Integer",64,True)]
 words = [("Word8","Int",8,False),("Word16","Int",16,False),("Word32","Int",32,False),
          ("Word64","Integer",64,False),("Word","Integer",64,False)]
 open(f"{root}/Data/Int.hs","w").write(module("Data.Int", "Int, Int8, Int16, Int32, Int64", ints,
-  "Each type is a newtype\n-- over Int (Int64 over Integer, since Int is a 63-bit fixnum) holding the\n-- value normalised to its range, so arithmetic wraps.", OVERFLOW))
+  "Each type is a newtype\n-- over Int (Int64 over Integer, since Int is a 63-bit fixnum) holding the\n-- value in range, so arithmetic wraps (Data/BitsPrims.hi's primitives).", OVERFLOW))
 open(f"{root}/Data/Word.hs","w").write(module("Data.Word", "Word, Word8, Word16, Word32, Word64, byteSwap16, byteSwap32, byteSwap64,\n                  bitReverse8, bitReverse16, bitReverse32, bitReverse64", words,
   "Each type is a newtype\n-- over Int (Word64 and Word over Integer) holding the value reduced\n-- modulo 2^n, so arithmetic wraps.  Word is 64 bits, as in GHC.", tail=WORD_SWAPS))
