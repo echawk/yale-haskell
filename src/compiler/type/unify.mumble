@@ -429,7 +429,10 @@
 ;;; decl is found, contexts are propagated to the component types.
 
 (define (propagate-single-class type class)
-  (if (given-app-constraint? class type)
+  (if (or (given-app-constraint? class type)
+	  ;; or at a variable that is this type in the alternative of a
+	  ;; GADT's constructor
+	  (gadt-given-tyvar type class '#t))
       ;; given as is by the signature being checked (a flexible given,
       ;; Hilite (RenamingTo m) in Agda's FromAbstract): no instance is
       ;; chosen, even the only one for the type constructor

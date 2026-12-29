@@ -181,6 +181,10 @@
 		    (process-instantiated-tyvar (expand-ntype-synonym type)
 						p deferred decls))
 		   (else (cons p deferred)))))
+	  ((and (ntycon? type)
+		(gadt-given-tyvar type (placeholder-class p) '#f))
+	   (process-placeholder-at
+	    p (gadt-given-tyvar type (placeholder-class p) '#f) deferred decls))
 	  ((and (ntycon? type) (given-class-params p type decls))
 	   ;; given by the enclosing binding's context at this very type
 	   ;; (megaparsec's (Show (ParseError s e), Show s) => Show (State
@@ -394,10 +398,13 @@
   (let ((wrapped  (prelude-modern-def '|WrappedMonad|)))
     (if (or (not (monad-implied-class? class)) (eq? wrapped '#f))
 	(begin
-	  ;; (an internal error, at the definition being typed)
+	  ;; (in an alternative of a GADT's constructor, where the constraint
+	  ;; could have come from the signature: gadt-given-tyvar)
 	  (phase-error 'no-dictionary
-	    "Internal error: no dictionary for class ~A among ~A."
-	    (def-name class) (map (lambda (p) (def-name (tuple-2-1 p))) param-vars))
+	    "The class ~A is needed at a type for which only ~A ~A given."
+	    (def-name class)
+	    (map (lambda (p) (def-name (tuple-2-1 p))) param-vars)
+	    (if (null? (cdr param-vars)) "is" "are"))
 	  (**abort "no dictionary"))
 	(**app (dict-ref-code (lookup-instance wrapped class))
 	       (dict-reference-code (implying-class class) param-vars)))))
