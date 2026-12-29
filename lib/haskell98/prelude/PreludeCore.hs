@@ -1140,6 +1140,33 @@ instance (Ix a, Ix b, Ix c, Ix d, Ix e) => Ix (a, b, c, d, e) where
   rangeSize ((l1, l2, l3, l4, l5), (u1, u2, u3, u4, u5)) =
     rangeSize (l1, u1) * rangeSize (l2, u2) * rangeSize (l3, u3) * rangeSize (l4, u4) * rangeSize (l5, u5)
 
+-- Show of tuples, too: a print of a list of pairs showed each through the
+-- dictionaries of its components, looked up by number.
+
+instance (Show a, Show b) => Show (a, b) where
+  showsPrec _ (a, b) s =
+    '(' : showsPrec 0 a (',' : showsPrec 0 b (')' : s))
+
+instance (Show a, Show b, Show c) => Show (a, b, c) where
+  showsPrec _ (a, b, c) s =
+    '(' : showsPrec 0 a (',' : showsPrec 0 b (',' : showsPrec 0 c (')' : s)))
+
+instance (Show a, Show b, Show c, Show d) => Show (a, b, c, d) where
+  showsPrec _ (a, b, c, d) s =
+    '(' : showsPrec 0 a (',' : showsPrec 0 b (',' : showsPrec 0 c (',' : showsPrec 0 d (')' : s))))
+
+instance (Show a, Show b, Show c, Show d, Show e) => Show (a, b, c, d, e) where
+  showsPrec _ (a, b, c, d, e) s =
+    '(' : showsPrec 0 a (',' : showsPrec 0 b (',' : showsPrec 0 c (',' : showsPrec 0 d (',' : showsPrec 0 e (')' : s)))))
+
+instance (Show a, Show b, Show c, Show d, Show e, Show f) => Show (a, b, c, d, e, f) where
+  showsPrec _ (a, b, c, d, e, f) s =
+    '(' : showsPrec 0 a (',' : showsPrec 0 b (',' : showsPrec 0 c (',' : showsPrec 0 d (',' : showsPrec 0 e (',' : showsPrec 0 f (')' : s))))))
+
+instance (Show a, Show b, Show c, Show d, Show e, Show f, Show g) => Show (a, b, c, d, e, f, g) where
+  showsPrec _ (a, b, c, d, e, f, g) s =
+    '(' : showsPrec 0 a (',' : showsPrec 0 b (',' : showsPrec 0 c (',' : showsPrec 0 d (',' : showsPrec 0 e (',' : showsPrec 0 f (',' : showsPrec 0 g (')' : s)))))))
+
 instance (Eq a, Eq b, Eq c) => Eq (a, b, c) where
   (a, b, c) == (d, e, f) = a == d && b == e && c == f
   (a, b, c) /= (d, e, f) = a /= d || b /= e || c /= f

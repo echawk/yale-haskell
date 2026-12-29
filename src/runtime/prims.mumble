@@ -803,8 +803,24 @@
 ;;; shows for Int and Integer: N in decimal, then the boxed TAIL.
 
 (define (prim.shows-integer n tail)
-  (make-haskell-string-tail (lisp:write-to-string n :base 10 :radix '#f)
-			    tail))
+  (if (is-fixnum? n)
+      (shows-fixnum n tail)
+      (make-haskell-string-tail (lisp:write-to-string n :base 10 :radix '#f)
+				tail)))
+
+;;; Its digits, last first, straight onto the list: the Lisp printer looks
+;;; at its control variables and writes to a stream for each number.
+(define (shows-fixnum n tail)
+  (declare (type fixnum n))
+  (let ((m n) (res tail))		; M keeps N's sign: abs may be no fixnum
+    (declare (type fixnum m))
+    (lisp:loop
+      (multiple-value-bind (q r) (lisp:truncate m 10)
+	(declare (type fixnum q r))
+	(setf res (cons (+ 48 (the fixnum (lisp:abs r))) res)) ; from 0
+	(setf m q)
+	(when (eqv? q 0)
+	  (lisp:return (if (< n 0) (cons 45 res) res)))))))
 
 (define (prim.div-mod-int i1 i2)
   (multiple-value-bind (q r)
