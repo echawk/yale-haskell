@@ -1430,12 +1430,6 @@
        (eq? (flic-pack-con (flic-app-fn exp)) (core-symbol ":"))
        (eqv? (length (flic-app-args exp)) 2)))
 
-(define (seq-app? exp)
-  (and (is-type? 'flic-app exp)
-       (is-type? 'flic-ref (flic-app-fn exp))
-       (seq-var? (flic-ref-var (flic-app-fn exp)))
-       (eqv? (length (flic-app-args exp)) 2)))
-
 (define (if-with-nil? exp)
   (and (is-type? 'flic-if exp)
        (or (nil-pack? (flic-if-then-exp exp))
