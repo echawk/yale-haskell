@@ -154,7 +154,12 @@ instance Show AsyncException where
   showsPrec _ ThreadKilled = showString "thread killed"
   showsPrec _ UserInterrupt = showString "user interrupt"
 
-instance Exception AsyncException
+-- (a stack overflow is the runtime's)
+instance Exception AsyncException where
+  toException = asyncExceptionToException
+  fromException x
+    | Just e <- fromRuntime Stack (const StackOverflow) x = Just e
+    | otherwise = asyncExceptionFromException x
 
 -- The class of asynchronous exceptions, as base's: an exception type
 -- that is one has toException = asyncExceptionToException and
@@ -164,7 +169,10 @@ data SomeAsyncException = forall e . Exception e => SomeAsyncException e
 instance Show SomeAsyncException where
   showsPrec p (SomeAsyncException e) = showsPrec p e
 
-instance Exception SomeAsyncException
+instance Exception SomeAsyncException where
+  fromException x@(SomeException e)
+    | primExcKind e == 3 = fromDynamic (primExcValue e)
+    | otherwise = fromRuntime Stack (const (SomeAsyncException StackOverflow)) x
 
 asyncExceptionToException :: Exception e => e -> SomeException
 asyncExceptionToException = toException . SomeAsyncException
@@ -206,16 +214,18 @@ errorCallParts :: ErrorCall -> (String, String)
 errorCallParts (ErrorCall m) = (m, "")
 
 -- The exceptions base's runtime raises for a failed match, a missing
--- record field or method, a deferred type error, an infinite loop.  Yale
--- Haskell's runtime raises an error call for each, told by its message.
+-- record field or method, a deferred type error, an infinite loop, a stack
+-- overflow.  Yale Haskell's runtime raises an error call for each, told by
+-- its message.
 data RuntimeError = NotRuntimes | MatchFail | SelError | ConError | NoMethod
-                  | Loop
+                  | Loop | Stack
   deriving Eq
 
 runtimeError :: String -> RuntimeError
 runtimeError m = case m of
   'N':_ | starts "No match in record selector "          -> SelError
   '<':_ | m == "<<loop>>"                                -> Loop
+  's':_ | m == "stack overflow"                          -> Stack
   _                                                      -> placed (words m)
   where
     starts p = take (length p) m == p

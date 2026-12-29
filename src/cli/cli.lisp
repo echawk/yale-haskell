@@ -430,7 +430,8 @@
 (defun program-stack-bytes ()
   (let* ((env (uiop:getenv "YALE_HASKELL_STACK_MB"))
          (mb (or (and env (ignore-errors (parse-integer env))) 512)))
-    (* (max mb 2) 1048576)))
+    ;; (SBCL keeps the size in 32 bits)
+    (* (min (max mb 2) 4095) 1048576)))
 
 #+sbcl
 (defun interruptible-p ()
@@ -513,7 +514,11 @@
   (when (save-pass-p)
     (catch 'save-pass (funcall fn))
     (return-from run-with-program-stack nil))
-  (setf (sb-alien:extern-alien "thread_control_stack_size" sb-alien:unsigned)
+  ;; The variable has 32 bits (writing 64 cleared the one beside it, the
+  ;; page size's mask, and the thread's stack had no guard page then: an
+  ;; overflow was a memory fault).  Where it is wider, the size fits the
+  ;; low half and the rest is 0.
+  (setf (sb-alien:extern-alien "thread_control_stack_size" (sb-alien:unsigned 32))
         (program-stack-bytes))
   (let* ((package *package*)
          (readtable *readtable*)
