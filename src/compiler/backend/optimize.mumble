@@ -152,6 +152,7 @@
 
 (predefine (float-out-top object))	; in backend/float-out.mumble
 (predefine (find-usage object constants)) ; in backend/usage.mumble
+(predefine (raise-group-arities object)) ; in backend/group-arity.mumble
 
 ;;; The passes after which find-usage runs: not the first, which leave
 ;;; small functions in the form they are seen to be small in; early, so that what an inlined
@@ -212,6 +213,12 @@
 		(append (flic-let-bindings object)
 			(nreverse (dynamic *new-specializations*))))
 	  (setf (dynamic *new-specializations*) '()))
+	;; early enough for foldr/build and float-out to see the result
+	(when (and (memv i '(3 5 7 9))
+		   (do-optimization? 'arity)
+		   (do-optimization? 'inline)
+		   (raise-group-arities object))
+	  (record-hack 'group-arity))
 	(setf *used-once* '())
 	(when (and (memv i *usage-iterations*)
 		   (do-optimization? 'once)
@@ -1221,6 +1228,9 @@
 	 (function optimize-neg))
 	((shift-prim-var? var)
 	 (function optimize-shift))
+	((and (eq? (def-name var) '|primUnsafeCoerce|)
+	      (eq? (def-module var) '|PreludePrims|))
+	 (function optimize-coerce))
 	((io-prim-var? var '|getRes|)
 	 (function optimize-io-result))
 	((io-prim-var? var '|getState|)
@@ -1602,6 +1612,14 @@
 		  (cons (make-flic-const (* (cadr s) (flic-const-value count)))
 			(cddr args)))))
 	(values fn args))))
+
+;;; primUnsafeCoerce, the identity: the methods that
+;;; GeneralizedNewtypeDeriving takes from the type inside are inlined as
+;;; that type's are.
+(define (optimize-coerce fn args)
+  (declare (ignore fn))
+  (record-hack 'coerce-identity)
+  (values (car args) (cdr args)))
 
 (define (optimize-neg fn args)
   (let ((arg  (car args)))
