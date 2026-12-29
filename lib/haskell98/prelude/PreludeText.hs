@@ -12,7 +12,7 @@ module	PreludeText (
 import PreludeChar(isSpace, isAlpha, isDigit, isAlphaNum, isUpper,
 		   isOctDigit, isHexDigit, ord, chr)
 import PreludeNumeric(lexDigits, readDec, readOct, readHex)
-import PreludePrims(primErrorAt)
+import PreludePrims(primErrorAt, primUnicodeIsSymbol)
 import PreludeArray(listArray, (!), assocs)
 
 reads 	        :: (Read a) => ReadS a
@@ -79,6 +79,7 @@ lex (c:s) | isSingle c = [([c],s)]
 	     where
 	      isSingle c =  c `elem` ",;()[]{}`"
 	      isSym c	 =  c `elem` "!@#$%&*+./<=>?\\^|:-~"
+			    || primUnicodeIsSymbol c
 	      isIdChar c =  isAlphaNum c || c `elem` "_'"
 
 	      lexFracExp ('.':c:cs) | isDigit c

@@ -15,6 +15,8 @@
 ;;; forall f. C f => u (Bazaar), whose own variables take their classes
 ;;; from its context.  Any other use of a (a function's argument, a in
 ;;; two arguments) is not derivable.
+;;; In a GADT's constructor whose result type is T b1 ... bk u, u not a
+;;; variable, no field mentions a (as GHC has it).
 ;;; Foldable and Traversable are PreludeModern's classes.
 
 (define (constructor-class-derivable? class)
@@ -22,6 +24,11 @@
       (and (prelude-modern-def '|Foldable|)
 	   (or (eq? class (prelude-modern-def '|Foldable|))
 	       (eq? class (prelude-modern-def '|Traversable|))))))
+
+;;; What CON's field types call the last type variable, A in the type's
+;;; declaration.
+(define (con-last-tyvar con a)
+  (or (con-gadt-last-tyvar con) a))
 
 ;;; The instance, with the context it needs (find-derivable-instances).
 
@@ -40,8 +47,8 @@
 		  (inst  (new-instance class alg (lisp:butlast tyvars)))
 		  (vars  '()))
 	     (dolist (con (algdata-constrs alg))
-	       (dolist (ty (con-types con))
-		 (setf vars (functor-context-tyvars ty a vars))))
+	       (dolist (ty (con-visible-types con))
+		 (setf vars (functor-context-tyvars ty (con-last-tyvar con a) vars))))
 	     ;; a variable gets the class, an application of one (bi a, in a
 	     ;; field bi a b) a flexible context: Functor (bi a)
 	     (setf (instance-context inst)
@@ -163,8 +170,9 @@
        (**case/con alg (**var '|x%|)
 	 (lambda (con vars)
 	   (**app/l (**con/def con)
-		    (map (lambda (v ty) (fmap-field ty a (**var '|f%|) (**var v)))
-			 vars (con-types con)))))))))
+		    (map (lambda (v ty)
+			   (fmap-field ty (con-last-tyvar con a) (**var '|f%|) (**var v)))
+			 vars (con-visible-types con)))))))))
 
 ;;; A tuple field (a, ListT m a, ..): each component mapped (as GHC's
 ;;; DeriveFunctor does), by case on the tuple.
@@ -233,8 +241,8 @@
        (**case/con alg (**var '|x%|)
 	 (lambda (con vars)
 	   (let ((acc  (**var '|z%|)))
-	     (dolist (v+ty (reverse (map (function cons) vars (con-types con))))
-	       (setf acc (foldr-field (cdr v+ty) a (**var '|f%|)
+	     (dolist (v+ty (reverse (map (function cons) vars (con-visible-types con))))
+	       (setf acc (foldr-field (cdr v+ty) (con-last-tyvar con a) (**var '|f%|)
 				      (**var (car v+ty)) acc)))
 	     acc)))))))
 
@@ -270,10 +278,10 @@
        (**case/con alg (**var '|x%|)
 	 (lambda (con vars)
 	   (let ((exp  (**app (**var/def (functor-method '|pure|)) (**con/def con))))
-	     (dolist (v+ty (map (function cons) vars (con-types con)))
+	     (dolist (v+ty (map (function cons) vars (con-visible-types con)))
 	       (setf exp (**app (**var/def (functor-method '|<*>|))
 				exp
-				(traverse-field (cdr v+ty) a (**var '|f%|)
+				(traverse-field (cdr v+ty) (con-last-tyvar con a) (**var '|f%|)
 						(**var (car v+ty))))))
 	     exp)))))))
 

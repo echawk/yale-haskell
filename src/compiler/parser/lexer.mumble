@@ -54,7 +54,7 @@
 
 (define (uni-symbol-char? c)
   (and (uni-char? c)
-       (memq (char-general-category c) '(:Sm :Sc :Sk :So :Pd :Po))))
+       (memq (char-general-category c) '(:Sm :Sc :Sk :So :Pd :Po :Pc))))
 
 (define (uni-white-char? c)
   (and (uni-char? c)
@@ -1334,7 +1334,9 @@
 
 (define (promotion-tick?)
   (and (or (language-extension? "DataKinds")
-	   (language-extension? "TypeFamilies"))
+	   (language-extension? "TypeFamilies")
+	   (and (eqv? *char-before-token* #\@)
+		(language-extension? "TypeApplications")))
        (or (char-upper-case? *peek-char*)
 	   (memv *peek-char* '(#\[ #\( #\:)))
        (not (char=? (peek-char-2) #\'))))

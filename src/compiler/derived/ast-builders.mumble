@@ -182,6 +182,16 @@
 (define (**cast x)
   (make cast (exp x)))
 
+;;; A constructor's fields as the program declares them: without the
+;;; dictionaries of its existential context (con-existential), its first
+;;; fields, which the type checker adds to patterns and applications.
+
+(define (con-visible-types con)
+  (list-tail (con-types con) (length (con-existential con))))
+
+(define (con-visible-arity con)
+  (- (con-arity con) (length (con-existential con))))
+
 ;;; Case.  This also generates the alts.  All variants of case generate
 ;;; an arm for each constructor in a datatype.  This arm can be selected
 ;;; by pattern matching a value of the type, with all fields bound to vars,
@@ -193,7 +203,7 @@
 (define (**case/con alg exp fn)
   (**case exp
 	  (map (lambda (con)
-		 (let* ((arity (con-arity con))
+		 (let* ((arity (con-visible-arity con))
 			(vars (temp-vars "x" arity)))
 		   (**alt/simple (**pat (cons con vars))
 				 (funcall fn con vars))))
@@ -232,7 +242,7 @@
 	  '()))))
 
 (define (**define/2 con nullary-fn single-fn combine-fn)
-  (let* ((arity (con-arity con))
+  (let* ((arity (con-visible-arity con))
 	 (vars1 (temp-vars "l" arity))
 	 (vars2 (temp-vars "r" arity)))
     `(((,con ,@vars1) (,con ,@vars2))

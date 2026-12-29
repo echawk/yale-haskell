@@ -207,16 +207,18 @@
            (\) (**pcon/def (core-symbol "UnitConstructor") '()))
 	   (\, (**pcon/def (tuple-constructor (parse-tuple-con-commas 2)) '()))
 	   (else
-	    (let ((pat (maybe-pattern-signature
-			(if (view-pattern-follows?)
-			    (parse-view-pattern)
-			    (parse-pat)))))
+	    (let* ((outer *view-patterns*)
+		   (pat (maybe-pattern-signature
+			 (if (view-pattern-follows?)
+			     (parse-view-pattern)
+			     (parse-pat)))))
 	      (token-case
 		(\, (**pcon/tuple (cons pat (parse-pat-list '\)))))
 		(\) pat)
 		((no-advance \;)
 		 (if (language-extension? "OrPatterns")
-		     (or-pattern (cons pat (parse-or-pattern-rest)))
+		     (or-pattern (cons (or-alternative pat outer)
+				       (parse-or-pattern-rest)))
 		     (signal-missing-token "`)' or `,'" "pattern")))
 		(else
 		 (signal-missing-token "`)' or `,'" "pattern")))))))
@@ -332,6 +334,9 @@
 	       ;; ViewPatterns: (e -> pat), e scanned as a pattern
 	       ;; (t@(compTerm -> v@Var{}) <- localVars, Agda's)
 	       (-> (scan-to-close-paren 0))
+	       ;; OrPatterns: (p1; p2)
+	       (\; (and (language-extension? "OrPatterns")
+			(scan-to-close-paren 0)))
 	       (else '#f))))))
    (\[ (token-case
 	(\] '#t)
@@ -434,11 +439,12 @@
 
 ;;; OrPatterns (GHC 9.12): (p1; p2; ...), its alternatives binding no
 ;;; variables, is the view pattern ((\v -> case v of p1 -> True; ...; _
-;;; -> False) -> True).
+;;; -> False) -> True).  An alternative is kept as (pattern view ...), the
+;;; view patterns in it, which its case alternative matches.
 
 (define (parse-or-pattern-rest)
   (token-case
-   (\; (let ((p (parse-pat))) (cons p (parse-or-pattern-rest))))
+   (\; (let ((p (parse-or-alternative '#t))) (cons p (parse-or-pattern-rest))))
    (\) '())
    (else (signal-missing-token "`)' or `;'" "or-pattern") '())))
 
@@ -446,8 +452,23 @@
   (if (eq-token? '\;)
       (begin
 	(advance-token)
-	(let ((p (parse-pat))) (cons p (parse-bare-or-pattern-rest))))
+	(let ((p (parse-or-alternative '#f)))
+	  (cons p (parse-bare-or-pattern-rest))))
       '()))
+
+(define (parse-or-alternative in-parens?)
+  (let ((outer  *view-patterns*))
+    (or-alternative (if (and in-parens? (view-pattern-follows?))
+			(parse-view-pattern)
+			(parse-pat))
+		    outer)))
+
+;;; PAT with the view patterns recorded since *view-patterns* was OUTER,
+;;; oldest first.
+(define (or-alternative pat outer)
+  (let ((views  '()))
+    (do () ((eq? *view-patterns* outer) (cons pat views))
+      (push (pop *view-patterns*) views))))
 
 (define (or-pattern alts)
   (let ((v (string->symbol (format '#f "or%~A" (incf *view-pattern-count*))))
@@ -457,12 +478,18 @@
 		(make lambda (pats (list (**pat v)))
 		      (body (**case (**var v)
 				    (append
-				     (map (lambda (p) (**alt/simple p (**con/def true))) alts)
+				     (map (lambda (p) (or-pattern-alt p true)) alts)
 				     (list (**alt/simple (**wildcard-pat)
 							 (**con/def (core-symbol "False"))))))))
 		(**pcon/def true '()))
 	  *view-patterns*)
     (make var-pat (var (generated-var-ref name)))))
+
+(define (or-pattern-alt p true)
+  (let ((alt  (**alt/simple (car p) (**con/def true))))
+    (setf (alt-rhs-list alt)
+	  (add-view-pattern-guards (cdr p) (alt-rhs-list alt)))
+    alt))
 
 ;;; ViewPatterns (GHC): (e -> pat).  The pattern becomes a new variable
 ;;; v, and (pat, e) is recorded on *view-patterns*; the clause, case

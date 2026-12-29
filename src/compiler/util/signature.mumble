@@ -734,8 +734,10 @@
 				   inner)
 		   vars)))
 	((tyapp? type)
+	 ;; (the function may be a type constructor put for a variable: the
+	 ;; superclass C (f a) of D f a, for D Maybe a)
 	 (resolve-type/list (tyapp-args type)
-			    (resolve-type-1 (tyapp-fun type) vars '#f)))
+			    (resolve-type-1 (tyapp-fun type) vars '#t)))
 	(else
 	 (resolve-tycon type)
 	 (when (and (haskell98?) (pair? (tycon-args type))

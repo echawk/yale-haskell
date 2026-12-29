@@ -358,10 +358,12 @@
 
 (define (parse-alt)
  (trace-parser alt
-  (let* ((pat0 (parse-pat))
+  (let* ((outer *view-patterns*)
+	 (pat0 (parse-pat))
 	 ;; OrPatterns: p1; p2 -> e needs no parentheses
 	 (pat (if (and (eq-token? '\;) (language-extension? "OrPatterns"))
-		  (or-pattern (cons pat0 (parse-bare-or-pattern-rest)))
+		  (or-pattern (cons (or-alternative pat0 outer)
+				    (parse-bare-or-pattern-rest)))
 		  pat0))
 	 (views (take-view-patterns))
 	 (rhs-list (add-view-pattern-guards views (parse-alt-rhs)))

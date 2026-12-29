@@ -105,6 +105,8 @@
 		   (result (if (constr-gadt-result gconstr)
 			       (begin (resolve-type (constr-gadt-result gconstr))
 				      (setf (con-gadt? con) '#t)
+				      (setf (con-gadt-last-tyvar con)
+					    (gadt-last-tyvar (constr-gadt-result gconstr)))
 				      (constr-gadt-result gconstr))
 			       simple))
 		   (con-type (**arrow-type/l (append (con-types con)
@@ -150,6 +152,10 @@
 	(when (not (eq? (module-type *module*) 'interface))
 	  (add-field-selectors def))
 	def))))
+
+(define (gadt-last-tyvar result)
+  (let ((arg  (car (or (lisp:last (tycon-args result)) '(#f)))))
+    (if (and arg (tyvar? arg)) (tyvar-name arg) '|none|)))
 
 ;;; Record fields (report 3.15.1): the selector for field f is
 ;;;   f x = case x of { C1 ... v ... -> v; ...; _ -> error "..." }

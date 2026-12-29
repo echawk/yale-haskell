@@ -703,8 +703,10 @@
 						  ;; B.ByteString)): S at its head,
 						  ;; as the type checker finds it among
 						  ;; S's instances for the constructor
-						  (and (not (null? (instance-head-args inst)))
-						       (several-instances? algdata c))
+						  ;; (nor need S's one be the
+						  ;; dictionary: S (P t) given, and
+						  ;; an instance S (P Int))
+						  (flexible-instances? algdata c)
 						  (super-by-catch-all? algdata c)
 						  ;; Typeable (T a) wants Typeable a, from
 						  ;; the instance's context (instance
@@ -819,6 +821,15 @@
   (> (lisp:count-if (lambda (i) (eq? (instance-algdata i) algdata))
 		    (class-instances class))
      1))
+
+;;; Whether CLASS's instances for ALGDATA are for some of its types only,
+;;; or several.
+(define (flexible-instances? algdata class)
+  (and algdata
+       (let ((inst  (lookup-instance algdata class)))
+	 (and inst
+	      (or (not (null? (instance-head-args inst)))
+		  (several-instances? algdata class))))))
 
 ;;; Whether ALGDATA has no instance of SUPER of its own but one for every
 ;;; type (instance Show a => Named a, superclass of a Greet Int).

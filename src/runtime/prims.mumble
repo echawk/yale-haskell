@@ -87,6 +87,16 @@
   `(lisp:alpha-char-p (lisp:code-char (the-fixnum ,c))))
 (define-syntax (prim.unicode-is-print c)
   `(lisp:graphic-char-p (lisp:code-char (the-fixnum ,c))))
+
+;;; A symbol character beyond ASCII, one that an operator's name may have
+;;; (the Report's uniSymbol; lexer.mumble's uni-symbol-char?).
+
+(define (prim.unicode-is-symbol c)
+  (and (> (the-fixnum c) 127)
+       (memq (char-general-category (lisp:code-char (the-fixnum c)))
+	     '(:Sm :Sc :Sk :So :Pd :Po :Pc))
+       '#t))
+
 ;;; Data.Char.generalCategory: the index of the Unicode general category in
 ;;; the Report's GeneralCategory order.
 
