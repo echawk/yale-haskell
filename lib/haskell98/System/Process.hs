@@ -174,7 +174,7 @@ spawnCommand s = createProcess (shell s) >>= \(_, _, _, ph) -> return ph
 callProcess :: FilePath -> [String] -> IO ()
 callProcess p args = do
   c <- spawnProcess p args >>= waitForProcess
-  checkExit "callProcess" (showCommandForUser p args) c
+  checkExit "callProcess" (cmdText (RawCommand p args)) c
 
 callCommand :: String -> IO ()
 callCommand s = do
@@ -216,9 +216,10 @@ readCreateProcess cp input = do
 readProcess :: FilePath -> [String] -> String -> IO String
 readProcess p args = readCreateProcess (proc p args)
 
+-- (in an error's message)
 cmdText :: CmdSpec -> String
 cmdText (ShellCommand s)  = s
-cmdText (RawCommand p as) = showCommandForUser p as
+cmdText (RawCommand p as) = p ++ concatMap ((' ' :) . show) as
 
 -- a command line, quoting each word for the shell
 showCommandForUser :: FilePath -> [String] -> String
