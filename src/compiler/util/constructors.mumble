@@ -283,6 +283,10 @@
   (**app (**var/def (core-symbol "error"))
 	 (**string msg)))
 
+;;; Raises the last error that was put off (top/errors.mumble).
+(define (deferred-error-exp)
+  (**abort (or *deferred-error* "(deferred type error)")))
+
 (define (**tuple/l args)
   (cond ((null? args)
 	 (**con/def (core-symbol "UnitConstructor")))

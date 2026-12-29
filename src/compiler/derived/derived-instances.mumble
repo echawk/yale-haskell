@@ -793,7 +793,13 @@
 	 (let* ((algdata (tycon-def type))  ; must be a algdata
 	        (args (tycon-args type))
 		(new-inst (lookup-instance algdata class)))
-	   (cond ((or (eq? new-inst '#f)
+	   (cond ((and (or (eq? new-inst '#f)
+			   (not (instance-ok? new-inst)))
+		       (extension-of-module? (def-module (instance-algdata inst))
+					     "DeferTypeErrors"))
+		  ;; (the type checker finds the lack in the methods)
+		  '#t)
+		 ((or (eq? new-inst '#f)
 		      (not (instance-ok? new-inst)))
 		  (signal-cannot-derive-instance
 		    (instance-class inst) (instance-algdata inst) class type)

@@ -94,7 +94,8 @@
     (recover-type-error 
        (lambda (r)
 	 (make-dummy-sigs decls)
-	 (setf (dynamic *dict-placeholders*) old-placeholders)
+	 (dolist (d decls) (defer-definition d))
+	 (setf (dynamic *placeholders*) old-placeholders)
 	 (funcall r))
        ;; Type the lhs of each decl and then mark each variable bound
        ;; in the decl as recursive.
@@ -272,6 +273,7 @@
      (recover-type-error
       (lambda (r)
         (make-dummy-sigs (list decl))
+	(defer-definition decl)
 	(setf (dynamic *placeholders*) old-placeholders)
         (funcall r))
       (type-decl-lhs decl lhs-type)
@@ -824,6 +826,22 @@
 ;;; This is used during error recovery.  When a type error occurs, all
 ;;; variables defined in the enclosing declaration are set to type `a'
 ;;; and typing is resumed.
+
+;;; -fdefer-type-errors: DECL, which has the error just reported, is a value
+;;; that raises it.
+
+(define (defer-definition decl)
+  (when (deferring-type-errors?)
+    (setf (valdef-definitions decl)
+	  (list (make single-fun-def
+		      (args '())
+		      (rhs-list (list (make guarded-rhs
+					    (guard (**omitted-guard))
+					    (rhs (deferred-error-exp)))))
+		      (where-decls '())
+		      (infix? '#f))))
+    (setf (valdef-dictionary-args decl) '())
+    (setf (valdef-mp-dict-params decl) '())))
 
 (define (make-dummy-sigs decls)
   (let ((dummy-type (make gtype (context '(()))

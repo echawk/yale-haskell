@@ -1,0 +1,7 @@
+3
+bad: TypeError, (deferred type error)
+noInst: TypeError, (deferred type error)
+scope: TypeError, (deferred type error)
+even' 0: fine
+even' 1: TypeError, (deferred type error)
+no ErrorCall

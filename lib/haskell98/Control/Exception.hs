@@ -217,7 +217,7 @@ errorCallParts (ErrorCall m) = (m, "")
 -- record field or method, a deferred type error, an infinite loop, a stack
 -- overflow.  Yale Haskell's runtime raises an error call for each, told by
 -- its message.
-data RuntimeError = NotRuntimes | MatchFail | SelError | ConError | NoMethod
+data RuntimeError = NotRuntimes | MatchFail | SelError | ConError | NoMethod | Deferred
                   | Loop | Stack
   deriving Eq
 
@@ -226,9 +226,11 @@ runtimeError m = case m of
   'N':_ | starts "No match in record selector "          -> SelError
   '<':_ | m == "<<loop>>"                                -> Loop
   's':_ | m == "stack overflow"                          -> Stack
+  _     | ends "(deferred type error)"                   -> Deferred
   _                                                      -> placed (words m)
   where
     starts p = take (length p) m == p
+    ends s = drop (length m - length s) m == s
     -- "FILE:LINE:COLUMN: Non-exhaustive patterns in function f"
     placed (w : ws) | last w == ':' = case ws of
       "Non-exhaustive" : k : "in" : _
@@ -279,7 +281,8 @@ instance Exception RecConError where
 instance Exception RecUpdError
 instance Exception NoMethodError where
   fromException = fromRuntime NoMethod NoMethodError
-instance Exception TypeError
+instance Exception TypeError where
+  fromException = fromRuntime Deferred TypeError
 
 data NonTermination = NonTermination
 

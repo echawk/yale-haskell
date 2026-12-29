@@ -609,7 +609,8 @@
 
 ;;; {-# OPTIONS -XMagicHash -XBangPatterns -cpp #-} (and OPTIONS_GHC), the
 ;;; older way to turn extensions on (Happy's output uses it): each -X flag
-;;; is an extension, as in a LANGUAGE pragma; other flags are ignored.
+;;; is an extension, as in a LANGUAGE pragma, and so are the two flags that
+;;; put off type errors (top/errors.mumble); other flags are ignored.
 
 (define (lex-options-pragma)
   (let ((chars '()))
@@ -620,8 +621,12 @@
       (push *char* chars)
       (advance-char))
     (dolist (flag (split-extension-names (list->string (reverse chars))))
-      (when (and (> (string-length flag) 2) (string-starts? "-X" flag))
-	(add-language-extensions (list (substring flag 2 (string-length flag))))))
+      (cond ((and (> (string-length flag) 2) (string-starts? "-X" flag))
+	     (add-language-extensions (list (substring flag 2 (string-length flag)))))
+	    ((string=? flag "-fdefer-type-errors")
+	     (add-language-extensions (list "DeferTypeErrors")))
+	    ((string=? flag "-fdefer-typed-holes")
+	     (add-language-extensions (list "DeferTypedHoles")))))
     (skip-pragma *current-line*)))
 
 (define (split-extension-names text)

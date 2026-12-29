@@ -1082,6 +1082,31 @@
 	(push (car g) classes)))
     classes))
 
+;;; Whether a dictionary still wanted for CLASS at TYVAR is wanted under a
+;;; GADT match, and a constraint family that is given may come to it there:
+;;; g :: Indexed a b => GADT a -> b -> .. with Indexed T b = Show b, matched
+;;; on Tish :: GADT T.  (One that does not is missed when the dictionary is
+;;; looked for.)
+(define (pending-placeholder-in-family? tyvar class)
+  (and (lisp:some (lambda (g)
+		    (and (class? (car g))
+			 (class-constraint-family (car g))
+			 (memq tyvar (collect-tyvars (**ntycon (class-constraint-family (car g))
+							       (cdr g))))))
+		  (dynamic *given-mp-constraints*))
+       (lisp:some
+	(lambda (p)
+	  (and (not (mp-placeholder? p))
+	       (not (null? (placeholder-gadt-matches p)))
+	       (let ((type (prune (placeholder-tyvar p))))
+		 (if (ntyvar? type)
+		     (and (eq? type tyvar)
+			  (or (eq? (placeholder-class p) class)
+			      (memq class (class-super* (placeholder-class p)))))
+		     ;; (an instance's context: Show [b] needs Show b)
+		     (memq tyvar (collect-tyvars type))))))
+	(dynamic *placeholders*))))
+
 ;;; Whether a dictionary still wanted for CLASS at TYVAR is wanted where
 ;;; a polymorphic argument's context gives it.  (Another one that is wanted
 ;;; elsewhere is missed later: cfn/misc.mumble's unresolved-placeholder.)

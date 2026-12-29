@@ -37,13 +37,12 @@
 				(context-place (dynamic *context*))
 				(car maybe-place))))
 	(port  *error-output-port*))
+    (when (and (eq? type 'phase) (memq id (dynamic *deferrable-errors*)))
+      ;; -fdefer-type-errors: a warning, and an exception where it runs
+      (setf type 'warning)
+      (note-deferred-error id messages place))
     (fresh-line port)
-    (format port "~A~A: [~A]~A~%"
-	    (if place (place->string place) "")
-	    (err-type->banner type) id
-	    (if (eq? type 'internal) (format '#f " in phase ~A" (dynamic *phase*)) ""))
-    (dolist (m messages)
-      (write-indented-lines (apply (function format) '#f m) port))
+    (write-error-text id type messages place port)
     (when place
       (write-source-excerpt place port)))
   (if (dynamic *in-error-handler?*)
@@ -64,6 +63,33 @@
 		   (dynamic *recoverable-error-handler*))
 	  (funcall (dynamic *recoverable-error-handler*)))
 	'ok)))
+
+;;; The message, but for the excerpt of the program's text.
+
+(define (write-error-text id type messages place port)
+  (format port "~A~A: [~A]~A~%"
+	  (if place (place->string place) "")
+	  (err-type->banner type) id
+	  (if (eq? type 'internal) (format '#f " in phase ~A" (dynamic *phase*)) ""))
+  (dolist (m messages)
+    (write-indented-lines (apply (function format) '#f m) port)))
+
+;;; -fdefer-type-errors (GHC), the extension DeferTypeErrors here: an error
+;;; with one of these ids is a warning, and what it is about becomes an
+;;; expression that raises Control.Exception's TypeError with the message
+;;; (known there by its last line).
+
+(define *deferrable-errors* '())
+(define *deferred-error* '#f)		; the last one's message
+
+(define (deferring-type-errors?)
+  (memq 'type-error (dynamic *deferrable-errors*)))
+
+(define (note-deferred-error id messages place)
+  (setf *deferred-error*
+	(lisp:with-output-to-string (port)
+	  (write-error-text id 'phase messages place port)
+	  (format port "(deferred type error)"))))
 
 (define (err-type->banner err-type)
   (cond ((eq? err-type 'warning)

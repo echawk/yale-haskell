@@ -114,7 +114,9 @@
              instance's context, does not give it."
 	    (def-name (placeholder-class object)))))
       (unresolved-placeholder-1 what object))
-  (cfn-ast-1 (**abort "unresolved placeholder")))
+  (cfn-ast-1 (if (deferring-type-errors?)
+		 (deferred-error-exp)
+		 (**abort "unresolved placeholder"))))
 
 (define (unresolved-placeholder-1 what object)
   (phase-error 'unresolved-placeholder

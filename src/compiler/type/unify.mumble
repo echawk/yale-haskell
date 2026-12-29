@@ -360,7 +360,10 @@
 		  ;; type variable the signature's only now)
 		  (every (lambda (c)
 			   (or (context-implies? (ntyvar-context type) (list c))
-			       (pending-placeholder-given? type c)))
+			       (pending-placeholder-given? type c)
+			       ;; or under a GADT match that settles which
+			       ;; class a given constraint family is
+			       (pending-placeholder-in-family? type c)))
 			 classes))
 	      'OK ; no need for context propagation here
 	      (begin 
