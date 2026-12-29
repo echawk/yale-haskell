@@ -236,11 +236,14 @@ def select(dirname):
 
 
 def yale_flags(flags):
-    """The -X and -D flags of a GHC command line, as Yale's."""
+    """The -X, -D and -main-is flags of a GHC command line, as Yale's."""
     out = []
-    for f in flags.split():
+    words = flags.split()
+    for i, f in enumerate(words):
         if f.startswith('-X'):
             out.append(f)
+        elif f == '-main-is' and i + 1 < len(words):
+            out += ['--main-is', words[i + 1]]
         elif f.startswith('-D') or f == '-cpp':
             out.append('--cpp' if f == '-cpp' else f)
     return out

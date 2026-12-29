@@ -123,6 +123,7 @@
 	   (constrs (map (lambda (con)
 			   (let ((c (make-gadt-constr con simple context mcontext
 						      (car args+res) (cdr args+res))))
+			     (setf (constr-gadt-syntax? c) '#t)
 			     (when record
 			       (setf (constr-field-labels c) (constr-field-labels record)))
 			     c))

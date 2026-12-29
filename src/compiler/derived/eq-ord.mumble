@@ -4,7 +4,10 @@
 
 (define (Eq-fns algdata)
   (list
-   (cond ((algdata-enum? algdata)
+   (cond ((null? (algdata-constrs algdata))
+	  ;; (GHC: without a look at the arguments, which are bottom)
+	  (**define '== '(|x| |y|) (**true)))
+	 ((algdata-enum? algdata)
 	  (**define '== '(|x| |y|)
 		    (**== (**con-number (**var '|x|) algdata)
 			  (**con-number (**var '|y|) algdata))))
@@ -33,7 +36,9 @@
 	(ord-fn1 algdata '<= (function **<=))))
 
 (define (Ord-fn1 algdata fn prim)
-  (cond ((algdata-enum? algdata)
+  (cond ((null? (algdata-constrs algdata))
+	 (**define fn '(|x| |y|) (if (eq? fn '<) (**false) (**true))))
+	((algdata-enum? algdata)
 	 (**define fn '(|x| |y|)
 		       (funcall prim (**con-number (**var '|x|) algdata)
 				     (**con-number (**var '|y|) algdata))))

@@ -1,0 +1,7 @@
+"f  Non-exhaustive patterns in function f\n"
+"f  Non-exhaustive guards in multi-way if\n"
+"f  Non-exhaustive patterns in case\n"
+"f  Missing field in record construction a\n"
+"f  No instance nor default method for class operation m\n"
+"f No match in record selector b"
+"f  Non-exhaustive patterns in function f\n"

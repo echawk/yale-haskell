@@ -1,0 +1,6 @@
+True
+(EQ,False)
+True
+(:+:) 'x' (3 :*: True)
+(Just (3 :*: 'c'),Named 1 2)
+Just ((:%:) 1 2)
