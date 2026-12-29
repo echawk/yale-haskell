@@ -1126,3 +1126,25 @@ time goes into garbage collection.  GHC's program also holds 43 MB.  Without
 
 Loops over sized types, before 6.7 and after it: xorshift on Word64 about 8
 times faster, murmur's hash on Word32 about 3 times.
+
+## Double's methods, and the list monad (YHS-6.10, 2026-12-29)
+
+SBCL 2.6.10, the same machine; each program run alone, before (the branch of
+YHS-6.9) and after:
+
+| program | before (s) | after (s) |
+|---|---|---|
+| spectral/mandel | 0.50 | 0.095 |
+| imaginary/integrate | 0.48 | 0.21 |
+| spectral/cryptarithm2 | 5.13 | 3.05 |
+| spectral/cryptarithm1 | 4.1 | 2.2 |
+| real/fulsom | 2.44 | 1.82 |
+| spectral/lambda | 3.1 | 2.9 |
+| `round`, `truncate`, `floor` over Doubles (micro-benchmark) | 1.3 | 0.46 |
+
+mandel and integrate gain from `truncate`, `isNaN` and `x^2` as the host's own
+arithmetic, the two cryptarithms from the list monad's `>>=` in loops.
+
+A higher floor for the optimizer's growth check (40,000 nodes for 10,000) was
+tried for arith011, which stops after its second pass: 1.5 to 1.9 s for 1.0 to
+1.4 with compiling, so it was not kept.

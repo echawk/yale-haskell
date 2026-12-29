@@ -806,6 +806,14 @@
 			    (make-flic-app (cadr new-args) (cddr new-args) '#f))))
 	       ((and (eqv? n 2)
 		     (seq-var? var)
+		     (same-variable-refs? (car new-args) (cadr new-args)))
+		;; seq x x  =>  x (a fold's \(a, b) _ -> (a, b), whose pair
+		;; is not built again)
+		(record-hack 'seq-itself)
+		(setf new-fn (cadr new-args))
+		(setf new-args '()))
+	       ((and (eqv? n 2)
+		     (seq-var? var)
 		     (evaluated-constructor? (car new-args)))
 		;; seq (C e1 .. en) e  =>  e: building C evaluates nothing
 		;; (State's seq of a pair it has just built)
@@ -940,6 +948,11 @@
 
 (define (make-seq-app x e)
   (make-flic-app (make-flic-ref (prelude-seq-var)) (list x e) '#t))
+
+(define (same-variable-refs? a b)
+  (and (is-type? 'flic-ref a)
+       (is-type? 'flic-ref b)
+       (eq? (flic-ref-var a) (flic-ref-var b))))
 
 (define (seq-app? exp)
   (and (is-type? 'flic-app exp)

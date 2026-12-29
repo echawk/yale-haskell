@@ -29,3 +29,7 @@ Two more passes before `build` and `foldr` are inlined, for what the specialized
 ## Checked
 
 `language/list-monad-fusion`, `lib/float-methods`, against GHC. The rest is in `notes/YHS-6.6.review.md`.
+
+## After the fuzzer (2026-12-29)
+
+The fuzzer's program 6100/493 made SBCL's compiler run out of stack (`sb-c::map-all-uses` follows a variable that is only ever set to itself): a `foldl` whose step gives back the pair it was given had become a loop passing `primSeq acc acc`. `seq x x` is `x` now ('seq-itself, `optimize-flic-app-aux`), and an argument passed on unchanged is no parameter of the loop. Test: `language/fold-same-pair`.

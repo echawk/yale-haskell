@@ -1,0 +1,32 @@
+# Review: YHS-6.6 to 6.10 and YHS-3.18 — functions called once, sized integers, group arities, gcd, the list monad, Double's methods; GADT givens
+
+- **Verdict:** @VERDICT@
+- **Reviewer:** Claude (the session that also wrote the tickets, so not an independent reader)
+- **Date:** 2026-12-29
+- **Commit reviewed:** @COMMIT@
+
+## Verification
+```sh
+scripts/check.sh -j 4 -t 200        # a clean clone, an ordinary user, an empty unit cache, YALE_HASKELL_LINT=1
+```
+@GATE@
+
+`tools/conformance/ghc_testsuite.py`, with YHS-6.6 to 6.10 in: 842 of 1,054 pass, as before them; the one that passed before and fails now, `unpack_sums_6`, compares two running times and says itself that it is fragile. tcrun039 and tcrun029 pass with YHS-3.18.
+
+Metamorphic: @META@
+
+Fuzzer: @FUZZ@
+
+Real programs against their GHC builds: alex (28 runs), BNFC (10) and language-c (8) give the same output, files and exit codes, but for one run's error message, which names the program and shows a source line, as before.
+
+Speed: bench/RESULTS.md, "Functions called once, arities of groups, words and gcd". gc/constraints takes twice its time, for a tree that is now kept, as the section says.
+
+Not run: ECL, since YHS-3.17; and a Mac. YHS-6.1's crash on arm64 was found by the Mac run in CI, so that run is to be read after the push.
+
+## Required changes
+- Done: a specialization used once was inlined into itself when its calls through a dictionary became calls of it (found by the lint, in two tests).
+- Done: a constructor's variables were looked up under another key than they were kept, so that no constructor had its part of a datatype context (found by the gate).
+- Done: `seq-app?` and `wrap-int64` were each defined twice (found by the ratchet).
+
+## Roadmap amendments
+None.
