@@ -3354,7 +3354,7 @@ qualifiedNameG ns modu occ = mkNameG ns "main" modu occ
 -----------------------------------------------------------------------------
 -- Yale Haskell: reify, through the compiler (src/compiler/th/reify.mumble),
 -- which describes the definition as an s-expression:
---   info  ::= (tycon DEC) | (datacon NAME TYPE NAME) | (var NAME TYPE)
+--   info  ::= (tycon DEC) | (datacon NAME TYPE NAME) | (var NAME TYPE) | (classop NAME TYPE NAME)
 --           | (unsupported "what")
 --   DEC   ::= (data NAME (TV ...) (CON ...)) | (newtype NAME (TV ...) CON)
 --           | (syn NAME (TV ...) TYPE)
@@ -3412,6 +3412,8 @@ sexpInfo (SList [SAtom "datacon", n, t, p]) =
   do { n' <- sexpName n; t' <- sexpType t; p' <- sexpName p; return (DataConI n' t' p') }
 sexpInfo (SList [SAtom "var", n, t]) =
   do { n' <- sexpName n; t' <- sexpType t; return (VarI n' t' Nothing) }
+sexpInfo (SList [SAtom "classop", n, t, c]) =
+  do { n' <- sexpName n; t' <- sexpType t; c' <- sexpName c; return (ClassOpI n' t' c') }
 sexpInfo (SList [SAtom "class", n, SList tvs, SList supers, SList methods, SList insts]) =
   do { n' <- sexpName n; vs <- mapM sexpTv tvs; ss <- mapM sexpName supers
      ; ms <- mapM method methods; is <- mapM sexpType insts

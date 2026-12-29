@@ -1,0 +1,10 @@
+px [](P<v> -> v)
+tag [](P<v> -> Maybe<List<v>>)
+plus (Int -> (Int -> Int))
+Q P
+area [Shape<v>](v -> Double) Shape
+scaled [Shape<v>][Num<v>](v -> (v -> v)) Shape
+succ [Enum<v>](v -> v) Enum
+R MkR foo Int (R -> Int)
+R
+(42,1)

@@ -110,15 +110,22 @@
 (define (expand-splices mods)
   (dolist (m mods)
     (note-splice-locals m)
-    (dolist (s (module-splices m))
-      (setf (splice-expansion s)
-	    (parse-splice-text (run-splice s m (splice-kind s)) m (source-file-of s)
-			       (source-line-of s) (splice-kind s)))
-      (when (eq? (splice-kind s) 'type)
-	(define-type-splice s (splice-expansion s) m)))
-    ;; declaration splices: their declarations join the module's
-    (dolist (s (module-decl-splices m))
-      (merge-spliced-decls m (parse-spliced-decls (run-splice s m 'decs) m s)))))
+    ;; in the order of the program's text: an expression after a declaration
+    ;; splice may look at what that one declared (''R, reify)
+    (dolist (s (lisp:stable-sort
+		(append (module-splices m) (module-decl-splices m) '())
+		(function <)
+		:key (lambda (s)
+		       (let ((l (source-line-of s))) (if (integer? l) l 0)))))
+      (if (memq s (module-decl-splices m))
+	  ;; a declaration splice's declarations join the module's
+	  (merge-spliced-decls m (parse-spliced-decls (run-splice s m 'decs) m s))
+	  (begin
+	    (setf (splice-expansion s)
+		  (parse-splice-text (run-splice s m (splice-kind s)) m (source-file-of s)
+				     (source-line-of s) (splice-kind s)))
+	    (when (eq? (splice-kind s) 'type)
+	      (define-type-splice s (splice-expansion s) m)))))))
 
 ;;; Runs the splice S of MOD, of KIND exp (Q Exp) or decs (Q [Dec]); its
 ;;; code as text.

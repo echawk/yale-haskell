@@ -197,9 +197,14 @@
 	((class? def) (reify-class def))
 	((var? def)
 	 (let ((type (or (var-signature def) (var-type def))))
-	   (if (gtype? type)
-	       (lisp:format lisp:nil "(var ~A ~A)" (reify-name def "v") (reify-gtype type '()))
-	       "")))
+	   (cond ((not (gtype? type)) "")
+		 ((method-var? def)
+		  (lisp:format lisp:nil "(classop ~A ~A ~A)" (reify-name def "v")
+			  (reify-gtype type '())
+			  (reify-name (method-var-class def) "tc")))
+		 (else
+		  (lisp:format lisp:nil "(var ~A ~A)" (reify-name def "v")
+			  (reify-gtype type '()))))))
 	(else "")))
 
 (define (reify-name def ns)
@@ -478,6 +483,45 @@
 					     (reify-ast-signature (signdecl-signature sd) '())
 					     "(var \"t\")")))))
 			(module-decls mod)))
+	;; a field, a function from its record
+	(and (or (string=? ns "v") (string=? ns ""))
+	     (lisp:some
+	      (lambda (dd)
+		(lisp:some
+		 (lambda (c)
+		   (let ((i (lisp:position occ (constr-field-labels c)
+					   :key (function field-label-text)
+					   :test (function string=?))))
+		     (and i
+			  (lisp:format lisp:nil "(var ~A ~A)"
+				  (same-module-name mod "v" occ)
+				  (reify-data-function
+				   dd (list (reify-data-type dd))
+				   (reify-ast-type (tuple-2-1 (list-ref (constr-types c) i))))))))
+		 (data-decl-constrs dd)))
+	      (module-algdatas mod)))
+	;; a class's method
+	(and (or (string=? ns "v") (string=? ns ""))
+	     (lisp:some
+	      (lambda (cd)
+		(lisp:some
+		 (lambda (d)
+		   (and (signdecl? d)
+			(memq sym (map (function var-ref-name) (signdecl-vars d)))
+			(let ((vars (if (null? (class-decl-class-vars cd))
+					(list (class-decl-class-var cd))
+					(class-decl-class-vars cd)))
+			      (class (reify-class-name
+				      (class-ref-name (class-decl-class cd)))))
+			  (lisp:format lisp:nil "(classop ~A (forall (~{~S~^ ~}) (~A) ~A) ~A)"
+				  (same-module-name mod "v" occ)
+				  (map (function symbol->string) vars)
+				  (reify-apply (lisp:format lisp:nil "(con ~A)" class)
+					       (map (function reify-type-variable) vars))
+				  (reify-ast-signature (signdecl-signature d) vars)
+				  class))))
+		 (class-decl-decls cd)))
+	      (module-classes mod)))
 	(and (not (string=? ns "v")) (not (string=? ns "tc"))
 	     (lisp:some (lambda (dd)
 			  (lisp:some (lambda (c)
@@ -560,12 +604,7 @@
 	    (lisp:format lisp:nil "(rec ~A~{ ~A~})" name
 		    (map (lambda (l ty)
 			   (lisp:format lisp:nil "((g v ~S ~S) ~A)" (symbol->string (module-name mod))
-				   (let* ((s (symbol->string l))
-					  ;; (f%T: DuplicateRecordFields')
-					  (i (and (> (string-length s) 0) (label-char? (string-ref s 0))
-						  (lisp:position #\% s))))
-				     (if i (substring s 0 i) s))
-				   ty))
+				   (field-label-text l) ty))
 			 (constr-field-labels c) types)))
 	   ((and (con-ref-infix? (constr-constructor c)) (not (constr-gadt-result c)))
 	    (lisp:format lisp:nil "(infix ~A~{ ~A~})" name types))
@@ -584,18 +623,37 @@
 		(map (function reify-ast-context) (constr-exist-context c))
 		con))))
 
+;;; A field's name as written (f%T: DuplicateRecordFields' own).
+(define (field-label-text l)
+  (let* ((s (symbol->string l))
+	 (i (and (> (string-length s) 0) (label-char? (string-ref s 0))
+		 (lisp:position #\% s))))
+    (if i (substring s 0 i) s)))
+
 ;;; A constructor's type from its declaration: its fields -> T a ...
 (define (reify-constr-type dd c)
-  (let* ((simple (data-decl-simple dd))
-	 (result (reify-apply (lisp:format lisp:nil "(con ~A)"
-					   (same-module-name (dynamic *splice-parent*) "tc"
-							     (simple-occ simple)))
-			      (map (lambda (v) (lisp:format lisp:nil "(var ~S)" (symbol->string v)))
-				   (simple-tyvar-list simple))))
-	 (type result))
-    (dolist (tt (reverse (constr-types c)))
-      (setf type (lisp:format lisp:nil "(app (app (arrow) ~A) ~A)" (reify-ast-type (tuple-2-1 tt)) type)))
-    (if (null? (simple-tyvar-list simple))
+  (reify-data-function dd
+		       (map (lambda (tt) (reify-ast-type (tuple-2-1 tt))) (constr-types c))
+		       (reify-data-type dd)))
+
+(define (reify-type-variable v)
+  (lisp:format lisp:nil "(var ~S)" (symbol->string v)))
+
+;;; The type DD declares, applied to its variables.
+(define (reify-data-type dd)
+  (let ((simple (data-decl-simple dd)))
+    (reify-apply (lisp:format lisp:nil "(con ~A)"
+			      (same-module-name (dynamic *splice-parent*) "tc"
+						(simple-occ simple)))
+		 (map (function reify-type-variable) (simple-tyvar-list simple)))))
+
+;;; ARGS -> RESULT, descriptions, over the variables of DD.
+(define (reify-data-function dd args result)
+  (let ((tyvars (simple-tyvar-list (data-decl-simple dd)))
+	(type result))
+    (dolist (a (reverse args))
+      (setf type (lisp:format lisp:nil "(app (app (arrow) ~A) ~A)" a type)))
+    (if (null? tyvars)
 	type
 	(lisp:format lisp:nil "(forall (~{~S~^ ~}) () ~A)"
-		(map (function symbol->string) (simple-tyvar-list simple)) type))))
+		(map (function symbol->string) tyvars) type))))
