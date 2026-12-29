@@ -1,15 +1,15 @@
 # Review: YHS-6.6 to 6.10 and YHS-3.18 to 3.23 — functions called once, sized integers, group arities, gcd, the list monad, Double's methods; GADT givens, ApplicativeDo, implicit parameters, unboxed zeros, stack overflows, contexts at whole types
 
-- **Verdict:** @VERDICT@
+- **Verdict:** approved
 - **Reviewer:** Claude (the session that also wrote the tickets, so not an independent reader)
 - **Date:** 2026-12-29
-- **Commit reviewed:** @COMMIT@
+- **Commit reviewed:** the tip of ticket/YHS-3.23-typeable-app before this file's last change
 
 ## Verification
 ```sh
 scripts/check.sh -j 4 -t 200        # a clean clone, an ordinary user, an empty unit cache, YALE_HASKELL_LINT=1
 ```
-@GATE@
+shellcheck, build, ratchet (nothing raised), haskell98 1,119 passed, haskell-1.2 28, embed 4.  liquid fails on fq/pos/bool03.fq alone, as before, for the Z3 version here.
 
 `tools/conformance/ghc_testsuite.py`, with YHS-6.6 to 6.10 in: 842 of 1,054 pass, as before them; the one that passed before and fails now, `unpack_sums_6`, compares two running times and says itself that it is fragile. tcrun039 and tcrun029 pass with YHS-3.18, ado001, ado011 and T13875 with 3.19, tcrun023 and T18627 with 3.20, arr018 with 3.21, conc012, process006 and process009 with 3.22, T25998 with 3.23 (each run alone).
 
