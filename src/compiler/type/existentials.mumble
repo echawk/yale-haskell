@@ -645,6 +645,28 @@
 			   env)))
 		  (and b (prune (car b)))))))))
 
+;;; A signature's type variable that the matches around make equal to TYPE, a
+;;; constructor's, and that has CLASS, or #f: b, where MkG :: Num a => a ->
+;;; G [a] is matched at G b and Read b is given, for Read [a]; the instance
+;;; would want Read a, which nothing gives.  While the body is typed, b may
+;;; still be a variable that the signature will be related to: with
+;;; UNDECIDED? it is taken to have the class, and the dictionary's search
+;;; tells.
+(define (gadt-given-tyvar type class undecided?)
+  (and (not (null? (dynamic *gadt-index-refinements*)))
+       (let* ((env     (gadt-refinement-env))
+	      (refined (refine-ntype type env)))
+	 (lisp:some (lambda (b)
+		      (let ((v (prune (car b))))
+			(and (ntyvar? v)
+			     (if undecided?
+				 (or (not (ntyvar-read-only? v))
+				     (context-implies? (ntyvar-context v) (list class)))
+				 (dict-params-give? class (ntyvar-dict-params v)))
+			     (same-ntype? (refine-ntype v env) refined)
+			     v)))
+		    env))))
+
 ;;; Whether the matches around make two types equal, one of them a rigid
 ;;; variable: p and q in z (C x xs) (C y ys), where C :: Show p => a ->
 ;;; L a p -> L a (S p), and L a (S p) and L b (S q) have the same index.

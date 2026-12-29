@@ -429,12 +429,33 @@
 ;;; decl is found, contexts are propagated to the component types.
 
 (define (propagate-single-class type class)
-  (if (given-app-constraint? class type)
+  (if (or (given-app-constraint? class type)
+	  ;; or at a variable that is this type in the alternative of a
+	  ;; GADT's constructor
+	  (gadt-given-tyvar type class '#t)
+	  ;; or could be once its arguments are decided ([t], and Sat [a]
+	  ;; given, where instance Default t => Sat t would want Default t):
+	  ;; the dictionary's resolution chooses
+	  (given-type-could-match? class type))
       ;; given as is by the signature being checked (a flexible given,
       ;; Hilite (RenamingTo m) in Agda's FromAbstract): no instance is
       ;; chosen, even the only one for the type constructor
       'OK
       (propagate-single-class/instance type class)))
+
+(define (given-type-could-match? class type)
+  (lisp:some (lambda (g)
+	       (and (null? (cdr (tuple-2-2 g)))
+		    (or (eq? (tuple-2-1 g) class)
+			(and (class? (tuple-2-1 g))
+			     (memq class (class-super* (tuple-2-1 g)))))
+		    (let ((given (prune (car (tuple-2-2 g)))))
+		      (and (ntycon? given)
+			   (eq? (ntycon-tycon given) (ntycon-tycon type))
+			   (eqv? (length (ntycon-args given)) (length (ntycon-args type)))
+			   (every (function given-arg-could-match?)
+				  (ntycon-args type) (ntycon-args given))))))
+	     (dynamic *given-mp-constraints*)))
 
 (define (propagate-single-class/instance type class)
   (let* ((instance (lookup-instance/type (ntycon-tycon type) class type))

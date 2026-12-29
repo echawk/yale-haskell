@@ -202,11 +202,9 @@
 ;;; allocation mode; =compile: the compiler instead, to find what a
 ;;; compilation or a start takes its time for).
 
-;;; What a program starts with: main of module Main, unless --main-is says
+;;; *main-is* (globals.mumble) is main of module Main, unless --main-is says
 ;;; otherwise (GHC's -main-is).  A name that the module exports is what it
 ;;; exports: module Main (M.main), with a main of its own too, runs M's.
-
-(define *main-is* (cons '|Main| '|main|))
 
 (define (set-main-is string)
   (let* ((dot  (lisp:position #\. string :from-end '#t))

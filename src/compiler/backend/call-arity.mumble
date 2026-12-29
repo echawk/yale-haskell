@@ -267,6 +267,13 @@
     (flic-let
      (setf (flic-let-body exp) (ca-apply (flic-let-body exp) new))
      exp)
+    (flic-case-block
+     (do ((exps (flic-case-block-exps exp) (cdr exps)))
+	 ((null? exps))
+       (setf (car exps)
+	     (ca-apply-returned (car exps) (flic-case-block-block-name exp)
+				(null? (cdr exps)) new)))
+     exp)
     (flic-app
      (if (ca-seq-app? exp)
 	 (setf (cadr (flic-app-args exp))
@@ -276,3 +283,28 @@
      exp)
     (else
      (make-flic-app exp (list (make-flic-ref new)) '#f))))
+
+;;; The same in EXP, part of the case-block NAME, for what it returns from
+;;; the block and, LAST? being true, for EXP's own value, the block's.
+
+(define (ca-apply-returned exp name last? new)
+  (typecase exp
+    (flic-return-from
+     (setf (flic-return-from-exp exp) (ca-apply (flic-return-from-exp exp) new))
+     exp)
+    (flic-and
+     (let ((last (lisp:last (flic-and-exps exp))))
+       (setf (car last) (ca-apply-returned (car last) name '#f new)))
+     exp)
+    (flic-let
+     (setf (flic-let-body exp)
+	   (ca-apply-returned (flic-let-body exp) name last? new))
+     exp)
+    (flic-if
+     (setf (flic-if-then-exp exp)
+	   (ca-apply-returned (flic-if-then-exp exp) name last? new))
+     (setf (flic-if-else-exp exp)
+	   (ca-apply-returned (flic-if-else-exp exp) name last? new))
+     exp)
+    (else
+     (if last? (ca-apply exp new) exp))))

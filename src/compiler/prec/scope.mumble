@@ -646,6 +646,7 @@
     (when (pair? (cdr views))
       (setf (single-fun-def-where-decls object) '())))
   (setf env (add-pattern-variables (single-fun-def-args object) env))
+  (where-implicit-parameters object)
   (setf env (add-local-declarations (single-fun-def-where-decls object) env))
   (setf (single-fun-def-where-decls object)
 	(scope-ast/decl-list (single-fun-def-where-decls object) env))
@@ -654,6 +655,19 @@
 	 (single-fun-def-where-decls object)
 	 (scope-ast/list (single-fun-def-rhs-list object) env)))
   object)
+
+;;; ImplicitParams: f x = e where ?y = d is f x = let ?y = d in e.
+(define (where-implicit-parameters object)
+  (let ((decls (single-fun-def-where-decls object))
+	(rhss  (single-fun-def-rhs-list object)))
+    (when (lisp:some (function ip-binding?) decls)
+      (if (and (null? (cdr rhss))
+	       (is-type? 'omitted-guard (guarded-rhs-guard (car rhss))))
+	  (setf (guarded-rhs-rhs (car rhss))
+		(ip-let-or-let decls (guarded-rhs-rhs (car rhss))))
+	  (phase-error 'implicit-parameter-where
+	    "An implicit parameter cannot be bound for several guards; use let ?x = .. in each."))
+      (setf (single-fun-def-where-decls object) '()))))
 
 ;;; PATS without view-pats: (new-pats . views), each view-pat replaced by
 ;;; a new variable v, and the views (v f pat), outer ones first, as
@@ -963,37 +977,258 @@
 
 (define-walker-method scope do-exp (object env)
   (scope-ast-1 (or (and (module-extension? "ApplicativeDo")
+			(not (do-exp-qualifier object))
 			(applicative-do (do-exp-stmts object)))
 		   (desugar-do (do-exp-stmts object) (do-exp-qualifier object)))
 	       env))
 
-;;; ApplicativeDo (GHC): do p1 <- e1; ..; pn <- en; pure e, no ei using
-;;; an earlier pi's variables and each pi failure-free, is
-;;; (\p1 .. pn -> e) <$> e1 <*> .. <*> en (an expression statement's
-;;; pattern is _), needing only Applicative (Agda's exprToPattern).
-;;; Else #f, for the monadic desugaring.
+;;; ApplicativeDo (GHC): statements that do not depend on each other are
+;;; combined with <$> and <*>, and >>= is for the rest.  The statements are
+;;; made a tree as GHC does it (mkStmtTreeHeuristic, GHC.Rename.Expr):
+;;;
+;;;   (one S)        a statement
+;;;   (bind T1 T2)   T1, then T2, which uses its variables
+;;;   (par T ..)     independent ones: (\p1 .. pn -> e) <$> t1 <*> .. <*> tn,
+;;;                  under join when the do's last statement is no pure e
+;;;
+;;; An independent T of several statements answers the tuple of its variables
+;;; that are used later.  A statement whose pattern is strict (any but a
+;;; variable, _ and ~p) stays before those after it, as its match may
+;;; fail.  #f, for the monadic desugaring, when there is a statement
+;;; of another kind, or a name bound twice.
+
 (define (applicative-do stmts)
   (let ((last (car (lisp:last stmts)))
 	(binds (lisp:butlast stmts)))
-    (and (not (null? binds))
-	 (is-type? 'qual-filter last)
-	 (lisp:every (lambda (s) (or (is-type? 'qual-filter s) (is-type? 'qual-generator s)))
+    (and (is-type? 'qual-filter last)
+	 (lisp:some (lambda (s) (not (is-type? 'qual-let s))) binds)
+	 (lisp:every (lambda (s) (or (is-type? 'qual-filter s)
+				     (is-type? 'qual-generator s)
+				     (is-type? 'qual-let s)))
 		     binds)
-	 (let ((result (pure-argument (qual-filter-exp last))))
-	   (and result
-		(let ((pats (map (lambda (s)
-				   (if (is-type? 'qual-generator s)
-				       (massage-pattern (qual-generator-pat s))
-				       (**wildcard-pat)))
-				 binds)))
-		  (and (lisp:every (function failure-free-pattern?) pats)
-		       (applicative-do-independent? binds pats)
-		       (let ((exp (**app (**var/def (core-symbol "fmap"))
-					 (make lambda (pats pats) (body result))
-					 (stmt-exp (car binds)))))
-			 (dolist (s (cdr binds))
-			   (setf exp (**app (**var/def (prelude-modern-def '|<*>|)) exp (stmt-exp s))))
-			 exp))))))))
+	 (let* ((entries (map (function make-ado-entry) binds))
+		(names   (ado-binders entries)))
+	   (and (eqv? (length names) (length (lisp:remove-duplicates names)))
+		(let ((result (pure-argument (qual-filter-exp last))))
+		  (if result
+		      (ado-code (ado-tree entries) '#t result)
+		      (ado-code (ado-tree entries) '#f (qual-filter-exp last)))))))))
+
+;;; A statement and the names it binds.
+(define (make-ado-entry s)
+  (cons s
+	(cond ((is-type? 'qual-generator s)
+	       (setf (qual-generator-pat s) (massage-pattern (qual-generator-pat s)))
+	       (map (function var-ref-name)
+		    (collect-pattern-vars (qual-generator-pat s))))
+	      ((is-type? 'qual-let s)
+	       (decls-bound-names (qual-let-decls s)))
+	      (else '()))))
+
+(define (ado-binders entries)
+  (lisp:mapcan (lambda (e) (lisp:copy-list (cdr e))) entries))
+
+(define (ado-let? entry)
+  (is-type? 'qual-let (car entry)))
+
+(define (ado-strict? entry)
+  (and (is-type? 'qual-generator (car entry))
+       (strict-pattern? (qual-generator-pat (car entry)))))
+
+(define (strict-pattern? pat)
+  (cond ((or (var-pat? pat) (wildcard-pat? pat) (is-type? 'irr-pat pat)) '#f)
+	((is-type? 'as-pat pat) (strict-pattern? (as-pat-pattern pat)))
+	((is-type? 'sig-pat pat) (strict-pattern? (sig-pat-pattern pat)))
+	(else '#t)))
+
+;;; Those of NAMES that ENTRY's expression uses.
+(define (ado-uses entry names)
+  (let* ((s (car entry))
+	 (x (if (ado-let? entry) (qual-let-decls s) (stmt-exp s))))
+    (lisp:remove-if-not
+      (lambda (n)
+	(and (not (and (ado-let? entry) (memq n (cdr entry))))
+	     (ast-mentions-names? x (list n) 200)))
+      names)))
+
+(define (ado-tree entries)
+  (if (null? (cdr entries))
+      (list 'one (car entries))
+      (let ((segments (ado-segments entries)))
+	(if (null? (cdr segments))
+	    (ado-split entries)
+	    (cons 'par
+		  (map (lambda (seg)
+			 (if (null? (cdr seg)) (list 'one (car seg)) (ado-split seg)))
+		       segments))))))
+
+;;; The independent parts of a sequence of statements, in order.
+(define (ado-segments entries)
+  (let ((all (ado-binders entries)))
+    (letrec ((walk
+	      ;; from the last statement backwards
+	      (lambda (entries)
+		(if (null? entries)
+		    '()
+		    (multiple-value-bind (chunk rest)
+			(funcall chunk-of (ado-uses (car entries) all) (cdr entries))
+		      (cons (cons (car entries) chunk) (funcall walk rest))))))
+	     (chunk-of
+	      ;; the statements before that bind VARS, and what those need
+	      (lambda (vars entries)
+		(if (or (null? entries)
+			(and (null? vars) (not (ado-strict? (car entries)))))
+		    (values '() entries)
+		    (let ((e (car entries)))
+		      (multiple-value-bind (chunk rest)
+			  (funcall chunk-of
+				   (lisp:union (lisp:set-difference vars (cdr e))
+					       (ado-uses e all))
+				   (cdr entries))
+			(values (cons e chunk) rest)))))))
+      (ado-join-lets
+       (reverse (map (function reverse) (funcall walk (reverse entries))))))))
+
+;;; `let' statements alone go with the next part.
+(define (ado-join-lets segments)
+  (if (or (null? segments) (null? (cdr segments)))
+      segments
+      (let* ((seg  (car segments))
+	     (rest (ado-join-lets (cdr segments))))
+	(if (lisp:every (function ado-let?) seg)
+	    (cons (append seg (car rest)) (cdr rest))
+	    (cons seg rest)))))
+
+;;; A part whose statements depend on each other, in two: its first
+;;; statements that are independent, two at least, or its first alone.
+(define (ado-split entries)
+  (multiple-value-bind (before after)
+      (if (null? (cddr entries))
+	  (values (list (car entries)) (cdr entries))
+	  (ado-split-1 entries))
+    (list 'bind (ado-tree before) (ado-tree after))))
+
+(define (ado-split-1 entries)
+  (let ((lets '())
+	(independent '())
+	(bound '())
+	(rest entries))
+    (do ((going '#t))
+	((not going))
+      (let ((e (if (null? rest) '#f (car rest))))
+	(cond ((or (not e) (not (null? (ado-uses e bound))))
+	       (setf going '#f))
+	      ((ado-let? e)
+	       (push e lets)
+	       (pop rest))
+	      ((and (is-type? 'qual-generator (car e)) (not (ado-strict? e)))
+	       (push e independent)
+	       (setf bound (append (cdr e) bound))
+	       (pop rest))
+	      (else
+	       (setf going '#f)))))
+    (cond ((or (null? independent) (null? (cdr independent)))
+	   (values (list (car entries)) (cdr entries)))
+	  ((not (null? lets))
+	   (values (reverse lets) (append (reverse independent) rest)))
+	  ((null? rest)
+	   (values (list (car entries)) (cdr entries)))
+	  (else
+	   (values (reverse independent) rest)))))
+
+;;; The code of TREE and what follows it: pure EXP with RESULT?, else the
+;;; action EXP.
+(define (ado-code tree result? exp)
+  (case (car tree)
+    ((one)
+     (let ((s (car (cadr tree))))
+       (cond ((is-type? 'qual-let s)
+	      (ip-let-or-let (qual-let-decls s) (ado-action result? exp)))
+	     ((and result? (not (ado-strict? (cadr tree))))
+	      (**app (ado-operator "fmap")
+		     (make lambda (pats (list (ado-pattern s))) (body exp))
+		     (stmt-exp s)))
+	     ((is-type? 'qual-filter s)
+	      (**app (do-operator '#f ">>" ">>") (stmt-exp s) (ado-action result? exp)))
+	     (else
+	      (desugar-do-bind (qual-generator-pat s) (stmt-exp s)
+			       (ado-action result? exp))))))
+    ((bind)
+     (ado-code (cadr tree) '#f (ado-code (caddr tree) result? exp)))
+    (else
+     (let* ((pure? (and result?
+			(not (lisp:some (lambda (tr)
+					  (and (eq? (car tr) 'one) (ado-strict? (cadr tr))))
+					(cdr tree)))))
+	    (args  (map (lambda (tr) (ado-argument tr exp)) (cdr tree)))
+	    (body  (if pure? exp (ado-action result? exp)))
+	    (pats  '())
+	    (code  '#f))
+       (dolist (a (reverse args))
+	 (let ((pat (car a)))
+	   (if (failure-free-pattern? pat)
+	       (push pat pats)
+	       (let* ((name (lisp:gensym "do-v"))
+		      (v    (lambda () (make var-ref (name name) (infix? '#f)
+					     (var *undefined-def*)))))
+		 (setf body
+		       (**case (funcall v)
+			       (list (**alt/simple pat body)
+				     (**alt/simple
+				      (**wildcard-pat)
+				      (do-failure-exp '#f (ast-node-line-number pat))))))
+		 (push (make var-pat (var (funcall v))) pats)))))
+       (setf code (**app (ado-operator "fmap") (make lambda (pats pats) (body body))
+			 (cdr (car args))))
+       (dolist (a (cdr args))
+	 (setf code (**app (ado-operator "<*>") code (cdr a))))
+       (if pure?
+	   code
+	   ;; join
+	   (let ((v (lambda () (make var-ref (name '|do-v|) (infix? '#f)
+				     (var *undefined-def*)))))
+	     (**app (do-operator '#f ">>=" ">>=") code
+		    (make lambda (pats (list (make var-pat (var (funcall v)))))
+			  (body (funcall v))))))))))
+
+(define (ado-action result? exp)
+  (if result? (**app (ado-operator "pure") exp) exp))
+
+(define (ado-operator name)
+  (cond ((module-extension? "RebindableSyntax")
+	 (**var (string->symbol name)))
+	((string=? name "<*>") (**var/def (prelude-modern-def '|<*>|)))
+	((string=? name "pure") (**var/def (prelude-modern-def '|pure|)))
+	(else (**var/def (core-symbol "fmap")))))
+
+(define (ado-pattern s)
+  (if (is-type? 'qual-generator s) (qual-generator-pat s) (**wildcard-pat)))
+
+;;; The pattern and the action (a pair) of one of several independent
+;;; TREEs, before EXP.
+(define (ado-argument tree exp)
+  (if (and (eq? (car tree) 'one) (not (ado-let? (cadr tree))))
+      (let ((s (car (cadr tree))))
+	(cons (ado-pattern s) (stmt-exp s)))
+      (let* ((names (lisp:remove-if-not
+		      (lambda (n) (ast-mentions-names? exp (list n) 200))
+		      (ado-binders (ado-entries tree))))
+	     (refs  (lambda () (map (lambda (n) (make var-ref (name n) (infix? '#f)
+						      (var *undefined-def*)))
+				    names)))
+	     (vars  (map (lambda (r) (make var-pat (var r))) (funcall refs))))
+	(cons (cond ((null? names) (**wildcard-pat))
+		    ((null? (cdr names)) (car vars))
+		    (else (**tuple-pat vars)))
+	      (ado-code tree '#t
+			(cond ((null? names) (**con/def (core-symbol "UnitConstructor")))
+			      ((null? (cdr names)) (car (funcall refs)))
+			      (else (**tuple/l (funcall refs)))))))))
+
+(define (ado-entries tree)
+  (if (eq? (car tree) 'one)
+      (list (cadr tree))
+      (lisp:mapcan (function ado-entries) (cdr tree))))
 
 (define (stmt-exp s)
   (if (is-type? 'qual-generator s) (qual-generator-exp s) (qual-filter-exp s)))
@@ -1014,16 +1249,6 @@
 		 (car rest)
 		 (make pp-exp-list (exps rest)))))
 	  (else '#f))))
-
-;;; No statement's expression names an earlier statement's variable.
-(define (applicative-do-independent? binds pats)
-  (let ((bound '()))
-    (lisp:every (lambda (s p)
-		  (let ((ok (not (ast-mentions-names? (stmt-exp s) bound 200))))
-		    (setf bound (append (map (function var-ref-name) (collect-pattern-vars p))
-					bound))
-		    ok))
-		binds pats)))
 
 (define (names-less-pattern-vars names pats)
   (let ((bound (map (function var-ref-name) (collect-pattern-vars/list pats '()))))

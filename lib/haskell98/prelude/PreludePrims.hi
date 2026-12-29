@@ -78,6 +78,16 @@ primDecodeDouble :: Double -> (Integer, Int)
 primEncodeDouble :: Integer -> Int -> Double
 primFloatSignFloat :: Float -> Float
 primFloatSignDouble :: Double -> Double
+primTruncateFloat, primRoundFloat, primFloorFloat, primCeilingFloat :: Float -> Integer
+primFractionFloat :: Float -> Float
+primExponentFloat :: Float -> Int
+primTwoToFloat :: Int -> Float
+primIsNaNFloat, primIsInfiniteFloat, primIsDenormalizedFloat :: Float -> Bool
+primTruncateDouble, primRoundDouble, primFloorDouble, primCeilingDouble :: Double -> Integer
+primFractionDouble :: Double -> Double
+primExponentDouble :: Double -> Int
+primTwoToDouble :: Int -> Double
+primIsNaNDouble, primIsInfiniteDouble, primIsDenormalizedDouble :: Double -> Bool
 primEqInt, primNeqInt, primLeInt, primGtInt, primLsInt, primGeInt
   :: Int -> Int -> Bool
 primIntMax, primIntMin :: Int -> Int -> Int
@@ -99,6 +109,8 @@ primDivModInt :: Int -> Int -> (Int, Int)
 primDivModInteger :: Integer -> Integer -> (Integer, Integer)
 primEvenInt, primOddInt :: Int -> Bool
 primEvenInteger, primOddInteger :: Integer -> Bool
+primGcdInteger :: Integer -> Integer -> Integer
+primGcdInt :: Int -> Int -> Int
 primShowsInt :: Int -> [Char] -> [Char]
 primShowsInteger :: Integer -> [Char] -> [Char]
 primIntegerToInt :: Integer -> Int
@@ -228,6 +240,26 @@ primDecodeDouble :: LispName("prim.decode-double")
 primEncodeDouble :: LispName("prim.encode-double")
 primFloatSignFloat :: LispName("lisp:float-sign"), Complexity(3)
 primFloatSignDouble :: LispName("lisp:float-sign"), Complexity(3)
+primTruncateFloat :: LispName("prim.truncate-float"), Complexity(3)
+primRoundFloat :: LispName("prim.round-float"), Complexity(3)
+primFloorFloat :: LispName("prim.floor-float"), Complexity(3)
+primCeilingFloat :: LispName("prim.ceiling-float"), Complexity(3)
+primFractionFloat :: LispName("prim.fraction-float"), Complexity(3)
+primExponentFloat :: LispName("prim.exponent-float"), Complexity(3)
+primTwoToFloat :: LispName("prim.two-to-float"), Complexity(3)
+primIsNaNFloat :: LispName("prim.is-nan-float"), Complexity(3)
+primIsInfiniteFloat :: LispName("prim.is-infinite-float"), Complexity(3)
+primIsDenormalizedFloat :: LispName("prim.is-denormalized-float"), Complexity(3)
+primTruncateDouble :: LispName("prim.truncate-double"), Complexity(3)
+primRoundDouble :: LispName("prim.round-double"), Complexity(3)
+primFloorDouble :: LispName("prim.floor-double"), Complexity(3)
+primCeilingDouble :: LispName("prim.ceiling-double"), Complexity(3)
+primFractionDouble :: LispName("prim.fraction-double"), Complexity(3)
+primExponentDouble :: LispName("prim.exponent-double"), Complexity(3)
+primTwoToDouble :: LispName("prim.two-to-double"), Complexity(3)
+primIsNaNDouble :: LispName("prim.is-nan-double"), Complexity(3)
+primIsInfiniteDouble :: LispName("prim.is-infinite-double"), Complexity(3)
+primIsDenormalizedDouble :: LispName("prim.is-denormalized-double"), Complexity(3)
 primEqInt ::        LispName("prim.eq-int"), Complexity(1)
 primNeqInt::        LispName("prim.not-eq-int"), Complexity(1)
 primLeInt ::        LispName("prim.le-int"), Complexity(1)
@@ -270,6 +302,8 @@ primDivModInt ::    LispName("prim.div-mod-int")
 primDivModInteger :: LispName("prim.div-mod-integer")
 primEvenInt ::      LispName("prim.even-int"), Complexity(2)
 primOddInt ::       LispName("prim.odd-int"), Complexity(2)
+primGcdInteger  ::  LispName("prim.gcd-integer"), Complexity(3)
+primGcdInt      ::  LispName("prim.gcd-int"), Complexity(3)
 primEvenInteger ::  LispName("prim.even-integer"), Complexity(2)
 primOddInteger ::   LispName("prim.odd-integer"), Complexity(2)
 primShowsInt ::     LispName("prim.shows-integer"), Strictness("S,N"), NoConversion

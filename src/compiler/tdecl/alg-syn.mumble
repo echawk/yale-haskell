@@ -52,10 +52,10 @@
 			     (dolist (v tyvars1)
 			       (if (not (or (memq v tyvars) (memq v exist-tyvars)))
 				   (signal-bad-algdata-tyvar v)))
-			     (setf con-vars (append tyvars1 tyvars-referenced))
+			     (setf con-vars (append tyvars1 con-vars))
 			     (setf tyvars-referenced
 				   (append tyvars1 tyvars-referenced))))
-			 (push (tuple constr con-vars) all-con-vars)
+			 (push (tuple constr-def con-vars) all-con-vars)
 			 (update-slots con constr-def
 		           (arity c-arity)
 			   (types (reverse all-types))
@@ -109,14 +109,13 @@
 			       simple))
 		   (con-type (**arrow-type/l (append (con-types con)
 						     (list result))))
-		   ;; Haskell 98 4.2.1: the whole datatype context applies
-		   ;; to every constructor; Haskell 1.2 only to the
-		   ;; constraints on variables the constructor mentions.
-		   (con-context (if (haskell98?)
-				    context
-				    (restrict-context
-				      context
-				      (tuple-2-2 (assq con all-con-vars)))))
+		   ;; the part of the datatype's context on variables that the
+		   ;; constructor's fields mention (Haskell 98 4.2.1, `the
+		   ;; largest subset of cx that constrains only those type
+		   ;; variables free in the types'; GHC too)
+		   (con-context (restrict-context
+				  context
+				  (tuple-2-2 (assq con all-con-vars))))
 		   (constr (lisp:find con constrs
 				      :key (lambda (c) (con-ref-con (constr-constructor c)))))
 		   (exist-sig (constr-context-signature constr con-type))

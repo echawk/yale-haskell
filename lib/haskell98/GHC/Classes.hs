@@ -2,8 +2,10 @@
 -- instances.
 module GHC.Classes (
     Eq(..), Ord(..), eqInt, neInt, gtInt, geInt, ltInt, leInt, compareInt,
-    (&&), (||), not, divInt, modInt, divModInt
+    (&&), (||), not, divInt, modInt, divModInt, IP(..)
   ) where
+
+import PreludeModern (IP(..))
 
 
 

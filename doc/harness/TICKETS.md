@@ -106,6 +106,12 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-3.15 | Types: matches on type equalities, constraints as types, associated type defaults, DeriveAnyClass's contexts, Type.Reflection's patterns | YHS-3.13 | done | Added at the owner's request (2026-12-24). Merged into `ng`. See `notes/YHS-3.15.md`, `notes/YHS-3.15.review.md`. |
 | YHS-3.16 | Real programs that need no other packages: run against GHC's builds, and what stopped them fixed; the instances of base, containers and mtl that were missing | YHS-3.15 | done | Added at the owner's request (2026-12-24). Merged into `ng`. See `notes/YHS-3.16.md`, `notes/YHS-3.16.review.md`. |
 | YHS-3.17 | GHC's tests: NamedDefaults across modules, `--main-is`, equalities from GADT matches, lazy ST, and smaller ones | YHS-3.16 | done | Added at the owner's request (2026-12-29). See `notes/YHS-3.17.md`, `notes/YHS-3.17.review.md`. |
+| YHS-3.18 | A signature's constraint at the type a GADT match makes of its variable | YHS-3.17 | done | GHC's tcrun039. See `notes/YHS-3.18.md`, `notes/YHS-6.6.review.md`. |
+| YHS-3.19 | ApplicativeDo's grouping of statements | YHS-3.18 | done | GHC's ado001, ado011, T13875. See `notes/YHS-3.19.md`, `notes/YHS-6.6.review.md`. |
+| YHS-3.20 | Implicit parameters bound more than once in a definition | YHS-3.19 | done | GHC's tcrun023, T18627. See `notes/YHS-3.20.md`, `notes/YHS-6.6.review.md`. |
+| YHS-3.21 | A new unboxed array holds zeros | YHS-3.20 | done | GHC's arr018; the dictionary of a one-method class may be a constant. See `notes/YHS-3.21.md`, `notes/YHS-6.6.review.md`. |
+| YHS-3.22 | A stack overflow is an exception, and the stack has its guard pages | YHS-3.21 | done | GHC's conc012. See `notes/YHS-3.22.md`, `notes/YHS-6.6.review.md`. |
+| YHS-3.23 | Typeable of applied variables; contexts at whole types in methods | YHS-3.22 | done | GHC's T25998. See `notes/YHS-3.23.md`. |
 | GATE-3 | Milestone 3 gate | YHS-3.1–3.6 | todo | |
 
 ## Milestone 4 — Pandoc chain I: basement, memory, crypton (Track P)
@@ -140,6 +146,11 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-6.3 | Demand analysis: absence | YHS-6.1 | todo | Metamorphic and fuzz evidence required. |
 | YHS-6.4 | Demand analysis: strict constructor fields | YHS-6.3 | todo | Metamorphic and fuzz evidence required. |
 | YHS-6.5 | Full laziness | YHS-6.1 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.5.md`, `notes/YHS-6.5.review.md`. |
+| YHS-6.6 | A module's own functions that are used once, or not at all | YHS-6.5 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.6.md`, `notes/YHS-6.6.review.md`. |
+| YHS-6.7 | Data.Word and Data.Int in machine words | YHS-6.6 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.7.md`, `notes/YHS-6.6.review.md`. |
+| YHS-6.8 | Code written for any monad: superclasses' methods, arities of functions that call each other, derived newtypes' methods | YHS-6.7 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.8.md`, `notes/YHS-6.6.review.md`. |
+| YHS-6.9 | gcd by the host, for exact fractions | YHS-6.8 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.9.md`, `notes/YHS-6.6.review.md`. |
+| YHS-6.10 | The list monad's steps merged, and Double's methods by the host | YHS-6.9 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.10.md`, `notes/YHS-6.6.review.md`. |
 | GATE-6 | Milestone 6 gate | YHS-6.1–6.4 | todo | |
 
 ## Milestone 7 — Runtime performance II

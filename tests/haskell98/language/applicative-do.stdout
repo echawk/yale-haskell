@@ -1,0 +1,13 @@
+independent: a | b
+last action: (a | b); c
+chain: a; b
+two halves: (a; b) | (c; d)
+group then rest: (a | b); (c | d)
+strict pattern: a | (b; c)
+body statements: ((a | b) | c) | d
+let between: a | b
+V (Right (6,4))
+V (Left ["width is missing","height is missing"])
+["x","y","z"]
+(1,2,3)
+pq

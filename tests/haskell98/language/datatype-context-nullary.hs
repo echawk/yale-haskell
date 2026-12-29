@@ -1,5 +1,4 @@
--- The datatype context applies to every constructor, including the
--- nullary one, so `Empty` below needs Eq a.
+-- A datatype context and a constructor with no field that needs it.
 module Main where
 import Dialogue (stdout, appendChan, done, abort)
 

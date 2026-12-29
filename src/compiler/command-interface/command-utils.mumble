@@ -226,7 +226,10 @@
 (define (unit-cache-mode-key)
   (let ((settings  (format '#f "~S"
 			   (list (current-backend) *optimizers*
-				 *grin-optimizations*))))
+				 *grin-optimizations*
+				 ;; (kept, though not exported:
+				 ;; backend/usage.mumble)
+				 (if (eq? (cdr *main-is*) '|main|) '() *main-is*)))))
     (lisp:format lisp:nil "~A-~@[safety~D-~]~36R"
 	    (cond ((modern-prelude?) "modern")
 		  ((haskell2010?) "h2010")

@@ -89,6 +89,12 @@
 ;;; pattern-match failure, src/compiler/top/errors.mumble) or an
 ;;; arithmetic-error from the host (division by zero).
 
+;;; The host's condition for a control stack that is used up.
+(cl:deftype host-stack-overflow ()
+  #+sbcl 'sb-kernel::control-stack-exhausted
+  #+ecl 'ext:stack-overflow
+  #-(or sbcl ecl) cl:nil)
+
 (cl:defun prim.catch-any (action handler)
   (cl:let ((mask (prim.get-mask))
 	   (result
@@ -103,7 +109,11 @@
 		((cl:or haskell-io-error haskell-error-call cl:arithmetic-error) (c)
 		  ;; thunks left blackholed by the abandoned evaluation
 		  (restore-blackholes mark)
-		  (cl:cons cl:nil c))))))
+		  (cl:cons cl:nil c))
+		;; (Control.Exception's StackOverflow, told by the message)
+		(host-stack-overflow ()
+		  (restore-blackholes mark)
+		  (cl:cons cl:nil (prim.make-error-call "stack overflow")))))))
     (cl:cond ((cl:car result)
 	      (cl:cdr result))
 	     ;; as in GHC, the handler runs masked, unless the catch already

@@ -1,0 +1,212 @@
+;;; group-arity.mumble -- raising the arity of a module's functions that
+;;; return functions, also those that call each other
+;;;
+;;; Code for any monad, once it is specialized to State, is functions that
+;;; return state functions:
+;;;
+;;;   eval t = if t is Con then \ s -> (t, s)
+;;;            else let m = evalInt (left t)
+;;;                 in \ s -> case m s of (n, s') -> ...
+;;;   evalInt t = let m = eval t in \ s -> ...
+;;;
+;;; Each call makes closures for m and the result.  eval and evalInt may
+;;; take s as well: eval t s, evalInt t s.  Then m, a call with one argument
+;;; too few, does no work, so that it does not matter that \ s -> ... might
+;;; be called more than once and makes m again each time.  But that holds
+;;; for m = evalInt .. only if evalInt is raised too: so the functions of a
+;;; module are looked at together.  Assume all of them can be raised; strike
+;;; out those that would repeat work on that assumption; and again, till
+;;; none is struck out (GHC's -fpedantic-bottoms off, arity analysis by
+;;; fixpoint: "Arity analysis" in GHC.Core.Opt.Arity; there one function or
+;;; recursive group at a time).
+;;;
+;;; This is for the top level; optimize-binding-value does it for a local
+;;; function that calls itself, and call-arity.mumble for loops that are
+;;; called with all arguments anyway.
+
+;;; The functions assumed to be raisable: variable -> the number of
+;;; parameters they have now.
+(define *ga-functions* '#f)
+
+;;; Raises what can be raised of OBJECT, a module's top-level let.  Returns
+;;; true if something was.
+
+(define (raise-group-arities object)
+  (dynamic-let ((*ga-functions* (lisp:make-hash-table :test 'lisp:eq)))
+    (let ((candidates '())
+	  (any?       '#f))
+      (dolist (var (flic-let-bindings object))
+	(let ((val (var-value var)))
+	  (when (and (is-type? 'flic-lambda val)
+		     (not (var-force-inline? var))
+		     (not (var-selector-fn? var))
+		     (ga-extra (flic-lambda-body val) '#t))
+	    (lisp:setf (lisp:gethash var (dynamic *ga-functions*))
+		       (length (flic-lambda-vars val)))
+	    (push var candidates))))
+      (when (not (null? candidates))
+	(setf candidates (ga-fixpoint candidates))
+	(dolist (c (ga-numbers candidates))
+	  (let ((val (var-value (car c))))
+	    (setf any? '#t)
+	    (dotimes (i (cdr c))
+	      (ca-raise val)))))
+      any?)))
+
+(define (ga-fixpoint candidates)
+  (let ((left    '())
+	(struck? '#f))
+    (dolist (var candidates)
+      (if (ga-extra (flic-lambda-body (var-value var)) '#f)
+	  (push var left)
+	  (begin
+	    (setf struck? '#t)
+	    (lisp:remhash var (dynamic *ga-functions*)))))
+    (if struck?
+	(ga-fixpoint left)
+	left)))
+
+;;; ((var . number of parameters to add) ...): the fewest that a branch's
+;;; lambda has.  A function whose branches are all calls of others gets as
+;;; many as those; one that leads to no lambda, none.
+(define (ga-numbers candidates)
+  (let ((numbers '())
+	(more?   '#t))
+    (do () ((not more?))
+      (setf more? '#f)
+      (dolist (var candidates)
+	(when (not (assq var numbers))
+	  (let ((n (ga-extra (flic-lambda-body (var-value var)) numbers)))
+	    (when (and (integer? n) (> n 0))
+	      (setf more? '#t)
+	      (push (cons var n) numbers))))))
+    numbers))
+
+;;; What EXP, a function's result, is when it does no work before it is
+;;; given another argument: a number, that of the arguments it takes at
+;;; least, or `any' for a variable, a call of one of the functions, or an
+;;; error.  Else '#f.  MODE is '#t to find the candidates (any function of the module
+;;; may be one), '#f, or an alist of the numbers known.
+
+(define (ga-extra exp mode)
+  (typecase exp
+    (flic-lambda (length (flic-lambda-vars exp)))
+    (flic-let
+     (and (not (flic-let-recursive? exp))
+	  (every-1 (lambda (v) (ga-cheap? (var-value v) mode))
+		   (flic-let-bindings exp))
+	  (ga-extra (flic-let-body exp) mode)))
+    (flic-if
+     (and (ga-cheap-test? (flic-if-test-exp exp))
+	  (ga-least (ga-extra (flic-if-then-exp exp) mode)
+		    (ga-extra (flic-if-else-exp exp) mode))))
+    (flic-case-block
+     (ga-extra-block (flic-case-block-exps exp)
+		     (flic-case-block-block-name exp) mode))
+    (flic-app
+     (cond ((ca-seq-app? exp)
+	    (and (is-type? 'flic-ref (car (flic-app-args exp)))
+		 (ga-extra (cadr (flic-app-args exp)) mode)))
+	   ((ga-error? exp) 'any)
+	   ((ga-call? exp mode)
+	    (let ((n (and (pair? mode)
+			  (assq (flic-ref-var (flic-app-fn exp)) mode))))
+	      (if n (cdr n) 'any)))
+	   ((ga-partial-call? exp mode)
+	    (- (guess-function-arity (flic-ref-var (flic-app-fn exp)))
+	       (length (flic-app-args exp))))
+	   (else '#f)))
+    ;; a function that is there already
+    ((or flic-ref flic-sel) (if (ga-selection? exp) 'any '#f))
+    (else '#f)))
+
+(define (ga-least a b)
+  (cond ((or (not a) (not b)) '#f)
+	((eq? a 'any) b)
+	((eq? b 'any) a)
+	(else (min a b))))
+
+;;; The block's results: what return-from gives, and the last expression.
+(define (ga-extra-block exps name mode)
+  (let ((result 'any))
+    (do ((exps exps (cdr exps)))
+	((null? exps) result)
+      (setf result
+	    (ga-least result
+		      (ga-extra-branch (car exps) name (null? (cdr exps)) mode))))))
+
+(define (ga-extra-branch exp name last? mode)
+  (typecase exp
+    (flic-return-from
+     (and (eq? (flic-return-from-block-name exp) name)
+	  (ga-extra (flic-return-from-exp exp) mode)))
+    (flic-and
+     (let ((exps (lisp:butlast (flic-and-exps exp)))
+	   (last (car (lisp:last (flic-and-exps exp)))))
+       (and (not last?)
+	    (every-1 (function ga-cheap-test?) exps)
+	    (ga-extra-branch last name '#f mode))))
+    (flic-let
+     (and (not (flic-let-recursive? exp))
+	  (every-1 (lambda (v) (ga-cheap? (var-value v) mode))
+		   (flic-let-bindings exp))
+	  (ga-extra-branch (flic-let-body exp) name last? mode)))
+    (flic-if
+     (and (ga-cheap-test? (flic-if-test-exp exp))
+	  (ga-least
+	    (ga-extra-branch (flic-if-then-exp exp) name last? mode)
+	    (ga-extra-branch (flic-if-else-exp exp) name last? mode))))
+    (else
+     (and last? (ga-extra exp mode)))))
+
+;;; An expression that may be computed again at each call.
+(define (ga-cheap? exp mode)
+  (or (hoistable-into-lambda? exp)
+      (ga-argument? exp)
+      (and (is-type? 'flic-app exp)
+	   (or (ga-call? exp mode)
+	       (ga-partial-call? exp mode)))))
+
+(define (ga-argument? exp)
+  (or (work-free-value? exp) (cheap-primitive-call? exp)))
+
+;;; A call, with their present number of arguments, of a function assumed
+;;; to be raised.
+(define (ga-call? exp mode)
+  (and (is-type? 'flic-ref (flic-app-fn exp))
+       (let* ((var (flic-ref-var (flic-app-fn exp)))
+	      (n   (if (eq? mode '#t)
+		       (and (var-toplevel? var)
+			    (var-value var)
+			    (is-type? 'flic-lambda (var-value var))
+			    (length (flic-lambda-vars (var-value var))))
+		       (lisp:gethash var (dynamic *ga-functions*)))))
+	 (and n
+	      (eqv? (length (flic-app-args exp)) n)
+	      (every-1 (lambda (a) (ga-cheap? a mode)) (flic-app-args exp))))))
+
+(define (ga-partial-call? exp mode)
+  (and (is-type? 'flic-ref (flic-app-fn exp))
+       (let ((arity (guess-function-arity (flic-ref-var (flic-app-fn exp)))))
+	 (and arity
+	      (< (length (flic-app-args exp)) (the fixnum arity))
+	      (every-1 (lambda (a) (ga-cheap? a mode)) (flic-app-args exp))))))
+
+(define (ga-error? exp)
+  (and (is-type? 'flic-ref (flic-app-fn exp))
+       (or (and (eq? (flic-ref-var (flic-app-fn exp)) (core-symbol "error"))
+		(eqv? (length (flic-app-args exp)) 1))
+	   (and (eq? (flic-ref-var (flic-app-fn exp)) (core-symbol "primErrorAt"))
+		(eqv? (length (flic-app-args exp)) 2)))))
+
+;;; A test on what is evaluated already, or will be by the first call.
+(define (ga-cheap-test? exp)
+  (typecase exp
+    (flic-is-constructor (ga-selection? (flic-is-constructor-exp exp)))
+    (flic-and (every-1 (function ga-cheap-test?) (flic-and-exps exp)))
+    (flic-app (cheap-primitive-call? exp))
+    (else (ga-selection? exp))))
+
+(define (ga-selection? exp)
+  (or (is-type? 'flic-ref exp)
+      (and (is-type? 'flic-sel exp) (ga-selection? (flic-sel-exp exp)))))

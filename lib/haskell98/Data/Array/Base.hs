@@ -6,7 +6,8 @@
 -- GHC's unboxed arrays hold evaluated values (a loop that accumulates in
 -- one does not build thunks).  An unboxed array of Bool made by newArray
 -- is a bit vector, one bit per element (primNewUMutArr; frozen, the
--- Array's vector is that bit vector).  UArray is Array.  runSTArray's type is the
+-- Array's vector is that bit vector).  newArray_ fills one with its type's
+-- zero, as GHC's does (UElt).  UArray is Array.  runSTArray's type is the
 -- Haskell 98 one (see Control.Monad.ST's runST).
 module Data.Array.Base (
     MArray(getBounds, getNumElements, newArray, newArray_, unsafeNewArray_, unsafeRead, unsafeWrite),
@@ -29,6 +30,10 @@ import Monad (zipWithM_)
 import BasePrims
 import qualified DataArrayIArrayBase as IA
 import STBase (ST, runST, unsafeIOToST)
+import Data.Int (Int8, Int16, Int32, Int64)
+import Data.Word (Word, Word8, Word16, Word32, Word64)
+import Foreign.Ptr (Ptr, FunPtr, nullPtr, nullFunPtr)
+import Foreign.StablePtr (StablePtr, castPtrToStablePtr)
 
 class Monad m => MArray a e m where
   getBounds       :: Ix i => a i e -> m (i, i)
@@ -64,6 +69,28 @@ data IOUArray i e = IOUArray (i, i) Int (MutArr e)
 
 type UArray = Array
 
+-- The types an unboxed array can hold, and what newArray_ fills it with.
+class UElt e where
+  uZero :: e
+
+instance UElt Bool where uZero = False
+instance UElt Char where uZero = '\0'
+instance UElt Int where uZero = 0
+instance UElt Int8 where uZero = 0
+instance UElt Int16 where uZero = 0
+instance UElt Int32 where uZero = 0
+instance UElt Int64 where uZero = 0
+instance UElt Word where uZero = 0
+instance UElt Word8 where uZero = 0
+instance UElt Word16 where uZero = 0
+instance UElt Word32 where uZero = 0
+instance UElt Word64 where uZero = 0
+instance UElt Double where uZero = 0
+instance UElt Float where uZero = 0
+instance UElt (Ptr a) where uZero = nullPtr
+instance UElt (FunPtr a) where uZero = nullFunPtr
+instance UElt (StablePtr a) where uZero = castPtrToStablePtr nullPtr
+
 instance Eq (STArray s i e) where
   STArray _ _ a == STArray _ _ b = primMutArrEq a b
 
@@ -84,7 +111,7 @@ instance MArray (STArray s) e (ST s) where
   unsafeRead (STArray _ _ v) i = unsafeIOToST (primReadMutArr v i)
   unsafeWrite (STArray _ _ v) i x = unsafeIOToST (primWriteMutArr v i x)
 
-instance MArray (STUArray s) e (ST s) where
+instance UElt e => MArray (STUArray s) e (ST s) where
   {-# getBounds :: Inline #-}
   {-# unsafeRead :: Inline #-}
   {-# unsafeWrite :: Inline #-}
@@ -95,13 +122,12 @@ instance MArray (STUArray s) e (ST s) where
   getBounds (STUArray b _ _) = return b
   newArray b x = x `seq` unsafeIOToST (let n = rangeSize b in
                                        primNewUMutArr n x >>= \v -> return (STUArray b n v))
-  newArray_ b = unsafeIOToST (let n = rangeSize b in
-                              primNewMutArr n arrEleBottom >>= \v -> return (STUArray b n v))
-  unsafeNewArray_ b = newArray_ b
+  newArray_ b = newArray b uZero
+  unsafeNewArray_ b = newArray b uZero
   unsafeRead (STUArray _ _ v) i = unsafeIOToST (primReadMutArr v i)
   unsafeWrite (STUArray _ _ v) i x = x `seq` unsafeIOToST (primWriteMutArr v i x)
 
-instance MArray IOUArray e IO where
+instance UElt e => MArray IOUArray e IO where
   {-# getBounds :: Inline #-}
   {-# unsafeRead :: Inline #-}
   {-# unsafeWrite :: Inline #-}
@@ -112,9 +138,8 @@ instance MArray IOUArray e IO where
   getBounds (IOUArray b _ _) = return b
   newArray b x = x `seq` (let n = rangeSize b in
                           primNewUMutArr n x >>= \v -> return (IOUArray b n v))
-  newArray_ b = let n = rangeSize b in
-                primNewMutArr n arrEleBottom >>= \v -> return (IOUArray b n v)
-  unsafeNewArray_ b = newArray_ b
+  newArray_ b = newArray b uZero
+  unsafeNewArray_ b = newArray b uZero
   unsafeRead (IOUArray _ _ v) i = primReadMutArr v i
   unsafeWrite (IOUArray _ _ v) i x = x `seq` primWriteMutArr v i x
 
@@ -204,7 +229,7 @@ runSTArray :: Ix i => ST s (STArray s i e) -> Array i e
 runSTArray st = runST (st >>= unsafeFreeze)
 
 runSTUArray :: Ix i => ST s (STUArray s i e) -> UArray i e
-runSTUArray st = runST (st >>= unsafeFreeze)
+runSTUArray st = runST (st >>= \(STUArray b _ v) -> return (primMutArrToArray b v))
 
 -- GHC.Arr's STArray operations
 boundsIOArray :: IOArray i e -> (i, i)
@@ -236,11 +261,11 @@ mapIndices b f a = newArray_ b >>= \new ->
                    mapM_ (\i -> readArray a (f i) >>= writeArray new i) (range b) >>
                    return new
 
-freezeSTUArray, unsafeFreezeSTUArray :: Ix i => STUArray s i e -> ST s (UArray i e)
+freezeSTUArray, unsafeFreezeSTUArray :: (Ix i, UElt e) => STUArray s i e -> ST s (UArray i e)
 freezeSTUArray = freeze
 unsafeFreezeSTUArray = unsafeFreeze
 
-thawSTUArray, unsafeThawSTUArray :: Ix i => UArray i e -> ST s (STUArray s i e)
+thawSTUArray, unsafeThawSTUArray :: (Ix i, UElt e) => UArray i e -> ST s (STUArray s i e)
 thawSTUArray = thaw
 unsafeThawSTUArray = unsafeThaw
 
@@ -253,7 +278,7 @@ thawIOArray = thaw
 listArrayST :: Ix i => (i, i) -> [e] -> ST s (STArray s i e)
 listArrayST = newListArray
 
-listUArrayST :: Ix i => (i, i) -> [e] -> ST s (STUArray s i e)
+listUArrayST :: (Ix i, UElt e) => (i, i) -> [e] -> ST s (STUArray s i e)
 listUArrayST = newListArray
 
 safeRangeSize :: Ix i => (i, i) -> Int

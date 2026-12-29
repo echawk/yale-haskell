@@ -143,6 +143,9 @@
 	;; not generalized over i)
 	(dynamic-let ((*scoped-tyvars* (append scoped (dynamic *scoped-tyvars*)))
 		      (*polytype-vars* (append polys (dynamic *polytype-vars*)))
+		      (*given-mp-constraints*
+		       (append (scoped-signature-givens all-vars)
+			       (dynamic *given-mp-constraints*)))
 		      (*non-generic-tyvars* (append (map (function tuple-2-2) scoped)
 						    (dynamic *non-generic-tyvars*))))
 	 (dolist (d decls+tyvars)
@@ -286,6 +289,9 @@
 		       '())))
        (dynamic-let ((*scoped-tyvars* (append scoped (dynamic *scoped-tyvars*)))
 		     (*polytype-vars* (append polys (dynamic *polytype-vars*)))
+		     (*given-mp-constraints*
+		      (append (scoped-signature-givens all-vars)
+			      (dynamic *given-mp-constraints*)))
 		     (*non-generic-tyvars* (append (map (function tuple-2-2) scoped)
 						   (dynamic *non-generic-tyvars*))))
 	(let ((rhs-type (if (and (pair? signed?) (car signed?)
@@ -741,6 +747,18 @@
 ;;; The instance the body was checked against (existentials.mumble's
 ;;; shared-signature-instance), its variables still distinct variables
 ;;; (else the signature is too general), or a new one.
+;;; The constraints at whole types (Sat [a]) that the signatures of VARS
+;;; give, at their scoped instances: for bodies typed with those.
+(define (scoped-signature-givens vars)
+  (lisp:mapcan
+   (lambda (v)
+     (let ((sig    (var-signature v))
+	   (tyvars (scoped-instance-tyvars v)))
+       (if (or (not sig) (null? tyvars))
+	   '()
+	   (gtype-mcontext-at sig tyvars))))
+   vars))
+
 (define (signature-instance-for-check var sig)
   (let ((pre (lisp:gethash var *signature-instances*)))
     (if (not pre)

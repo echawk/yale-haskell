@@ -34,7 +34,9 @@
 ;;; call-arity.mumble)
 ;;; float: computing once what a function computes at each call
 ;;; (float-out.mumble)
-(define *all-optimizers* '(foldr inline constant lisp arity float))
+;;; once: inlining a module's own functions that are called once, and
+;;; dropping the unused ones (usage.mumble)
+(define *all-optimizers* '(foldr inline constant lisp arity float once))
 (define *optimizers* *all-optimizers*)
 
 
@@ -51,9 +53,9 @@
 ;;; If the foldr optimization is enabled, bind the corresponding
 ;;; variables to these values instead of the defaults.
 
-(define *foldr-max-optimize-iterations* 15)
-(define *foldr-optimize-foldr-iteration* 8)
-(define *foldr-optimize-build-iteration* 5)
+(define *foldr-max-optimize-iterations* 17)
+(define *foldr-optimize-foldr-iteration* 10)
+(define *foldr-optimize-build-iteration* 7)
 
 
 ;;; Some random other variables
@@ -149,6 +151,17 @@
 
 
 (predefine (float-out-top object))	; in backend/float-out.mumble
+(predefine (find-usage object constants)) ; in backend/usage.mumble
+(predefine (raise-group-arities object)) ; in backend/group-arity.mumble
+
+;;; The passes after which find-usage runs: not the first, which leave
+;;; small functions in the form they are seen to be small in; early, so that what an inlined
+;;; body and its place make of each other goes through the other passes,
+;;; and in the end.
+(define *usage-iterations* '(2 3 4 5 6 7 8))
+
+;;; The functions that the next pass inlines at their one call.
+(define *used-once* '())
 
 ;;; This is the main entry point.
 
@@ -185,8 +198,11 @@
     (let* ((start-size (flic-size object *optimize-growth-cap*))
 	   (sizes (list start-size))        ; after each pass, the last first
 	   (stopped? '#f))
-     (dotimes (i (dynamic *max-optimize-iterations*))
-      (when (not stopped?)
+     ;; after the last pass planned, more as long as each changes something
+     (dotimes (i (* 2 (dynamic *max-optimize-iterations*)))
+      (when (and (not stopped?)
+		 (or (< i (dynamic *max-optimize-iterations*))
+		     (not (eqv? (car sizes) (cadr sizes)))))
       (dynamic-let ((*current-optimize-iteration*  i))
 ;; debug	    (*duplicate-object-table*      (make-table)))
 	(when (memq 'optimize-extra (dynamic *printers*))
@@ -200,6 +216,17 @@
 		(append (flic-let-bindings object)
 			(nreverse (dynamic *new-specializations*))))
 	  (setf (dynamic *new-specializations*) '()))
+	;; early enough for foldr/build and float-out to see the result
+	(when (and (memv i '(3 5 7 9 11))
+		   (do-optimization? 'arity)
+		   (do-optimization? 'inline)
+		   (raise-group-arities object))
+	  (record-hack 'group-arity))
+	(setf *used-once* '())
+	(when (and (memv i *usage-iterations*)
+		   (do-optimization? 'once)
+		   (do-optimization? 'inline))
+	  (find-usage object (dynamic *structured-constants*)))
 	;; once foldr and build are gone and their loops made; the passes
 	;; left tidy up
 	(when (and (do-optimization? 'float)
@@ -210,6 +237,9 @@
 	(push (flic-size object (optimize-growth-limit start-size)) sizes)
 	(setf stopped? (optimize-runaway? object i sizes))))))
     (remove-unused-specializations object)
+    (when (and (do-optimization? 'once) (do-optimization? 'inline))
+      (find-usage object (dynamic *structured-constants*))
+      (setf *used-once* '()))
     (setf (flic-let-bindings object)
 	  (nconc (nreverse (dynamic *structured-constants*))
 		 (flic-let-bindings object))))
@@ -446,6 +476,16 @@
 			     ;; a loop breaker, as in GHC
 			     '#f)
 			    ((var-force-inline? var) '#t)
+			    ;; a specialization may call itself by now: its
+			    ;; calls through a dictionary become calls of it
+			    ((and toplevel?
+				  (memq var *used-once*)
+				  (not (flic-find
+					 (lambda (e)
+					   (and (is-type? 'flic-ref e)
+						(eq? (flic-ref-var e) var)))
+					 new-val)))
+			     '#t)
 			    (else
 			     (and (not (var-selector-fn? var))
 				  (can-inline?
@@ -766,6 +806,14 @@
 			    (make-flic-app (cadr new-args) (cddr new-args) '#f))))
 	       ((and (eqv? n 2)
 		     (seq-var? var)
+		     (same-variable-refs? (car new-args) (cadr new-args)))
+		;; seq x x  =>  x (a fold's \(a, b) _ -> (a, b), whose pair
+		;; is not built again)
+		(record-hack 'seq-itself)
+		(setf new-fn (cadr new-args))
+		(setf new-args '()))
+	       ((and (eqv? n 2)
+		     (seq-var? var)
 		     (evaluated-constructor? (car new-args)))
 		;; seq (C e1 .. en) e  =>  e: building C evaluates nothing
 		;; (State's seq of a pair it has just built)
@@ -901,6 +949,11 @@
 (define (make-seq-app x e)
   (make-flic-app (make-flic-ref (prelude-seq-var)) (list x e) '#t))
 
+(define (same-variable-refs? a b)
+  (and (is-type? 'flic-ref a)
+       (is-type? 'flic-ref b)
+       (eq? (flic-ref-var a) (flic-ref-var b))))
+
 (define (seq-app? exp)
   (and (is-type? 'flic-app exp)
        (is-type? 'flic-ref (flic-app-fn exp))
@@ -1032,7 +1085,7 @@
 	;; called directly, and inlined where they say so.
 	(begin
 	  (record-hack 'app-fold-selector-dictionary-fn)
-	  (when (not (eq? exp (car new-args)))
+	  (when (is-type? 'flic-ref (car new-args))
 	    ;; the reference to the local variable is gone
 	    (decf (var-referenced (flic-ref-var (car new-args)))))
 	  (values (do-lambda-to-let-aux
@@ -1058,7 +1111,46 @@
 		 (every-1 (function simple-dictionary-arg?) (flic-app-args val)))
 	    val
 	    exp))
-      exp))
+      (or (constant-dictionary-field exp) exp)))
+
+;;; A field of a dictionary of the module or an imported one, D = pack f1
+;;; ... fm, that is a dictionary function call: the superclass in
+;;;   instance EvalEnvMonad (State Env),  class Monad m => EvalEnvMonad m
+;;; is dict-Monad-StateT dict-Monad-Identity.  Else '#f.
+
+(define (constant-dictionary-field exp)
+  (and (is-type? 'flic-sel exp)
+       (is-type? 'flic-ref (flic-sel-exp exp))
+       (let* ((var (flic-ref-var (flic-sel-exp exp)))
+	      (val (and (var-toplevel? var)
+			(string-starts? "dict-" (symbol->string (def-name var)))
+			(is-bound-to-constructor-app? var))))
+	 (and val
+	      (let ((field (list-ref (flic-app-args val) (flic-sel-i exp))))
+		(and (is-type? 'flic-app field)
+		     (is-type? 'flic-ref (flic-app-fn field))
+		     (dictionary-fn-value (flic-ref-var (flic-app-fn field)))
+		     (every-1 (function constant-dictionary-arg?)
+			      (flic-app-args field))
+		     field))))))
+
+(define (constant-dictionary-arg? exp)
+  (cond ((is-type? 'flic-ref exp)
+	 (var-toplevel? (flic-ref-var exp)))
+	((dictionary-value? exp)
+	 '#t)
+	(else
+	 (and (is-type? 'flic-app exp)
+	      (is-type? 'flic-ref (flic-app-fn exp))
+	      (every-1 (function constant-dictionary-arg?) (flic-app-args exp))))))
+
+;;; A constant, or a constructor without fields: the dictionary of a class
+;;; with one method whose value it is (class Zero a where zero :: a).
+
+(define (dictionary-value? exp)
+  (or (is-type? 'flic-const exp)
+      (and (is-type? 'flic-pack exp)
+	   (eqv? (con-arity (flic-pack-con exp)) 0))))
 
 ;;; Arguments copied from such a binding: variable references (and
 ;;; dictionary function calls of them), whose local variables are then
@@ -1066,19 +1158,25 @@
 
 (define (simple-dictionary-arg? exp)
   (or (is-type? 'flic-ref exp)
+      (dictionary-value? exp)
       (and (is-type? 'flic-app exp)
 	   (is-type? 'flic-ref (flic-app-fn exp))
 	   (every-1 (function simple-dictionary-arg?) (flic-app-args exp)))))
 
 (define (copy-dictionary-arg exp)
-  (if (is-type? 'flic-ref exp)
-      (let ((v  (flic-ref-var exp)))
-	(when (not (var-toplevel? v))
-	  (incf (var-referenced v)))
-	(make-flic-ref v))
-      (make-flic-app (copy-dictionary-arg (flic-app-fn exp))
-		     (map (function copy-dictionary-arg) (flic-app-args exp))
-		     (flic-app-saturated? exp))))
+  (cond ((is-type? 'flic-ref exp)
+	 (let ((v  (flic-ref-var exp)))
+	   (when (not (var-toplevel? v))
+	     (incf (var-referenced v)))
+	   (make-flic-ref v)))
+	((is-type? 'flic-const exp)
+	 (make-flic-const (flic-const-value exp)))
+	((is-type? 'flic-pack exp)
+	 (make-flic-pack (flic-pack-con exp)))
+	(else
+	 (make-flic-app (copy-dictionary-arg (flic-app-fn exp))
+			(map (function copy-dictionary-arg) (flic-app-args exp))
+			(flic-app-saturated? exp)))))
 
 ;;; For a selector VAR (\d -> sel k d) applied to EXP, a saturated call of
 ;;; a dictionary function (dictionary-fn-value): \v1 ... vn -> field k
@@ -1091,19 +1189,23 @@
 	 (is-type? 'flic-ref (flic-sel-exp (flic-lambda-body sel)))
 	 (eq? (flic-ref-var (flic-sel-exp (flic-lambda-body sel)))
 	      (car (flic-lambda-vars sel)))
-	 (is-type? 'flic-app exp)
-	 (is-type? 'flic-ref (flic-app-fn exp))
-	 (let ((dval  (dictionary-fn-value (flic-ref-var (flic-app-fn exp))))
-	       (k     (flic-sel-i (flic-lambda-body sel))))
-	   (and dval
-		(eqv? (length (flic-app-args exp))
-		      (length (flic-lambda-vars dval)))
-		(eq? (is-constructor-app-prim? (flic-lambda-body dval))
-		     (flic-sel-con (flic-lambda-body sel)))
-		(let ((copy  (copy-flic-top dval)))
-		  (make-flic-lambda
-		   (flic-lambda-vars copy)
-		   (list-ref (flic-app-args (flic-lambda-body copy)) k))))))))
+	 (dictionary-fn-field-1 (flic-lambda-body sel) exp))))
+
+;;; The same for SEL, a flic-sel, of EXP.
+(define (dictionary-fn-field-1 sel exp)
+  (and (is-type? 'flic-app exp)
+       (is-type? 'flic-ref (flic-app-fn exp))
+       (let ((dval  (dictionary-fn-value (flic-ref-var (flic-app-fn exp))))
+	     (k     (flic-sel-i sel)))
+	 (and dval
+	      (eqv? (length (flic-app-args exp))
+		    (length (flic-lambda-vars dval)))
+	      (eq? (is-constructor-app-prim? (flic-lambda-body dval))
+		   (flic-sel-con sel))
+	      (let ((copy  (copy-flic-top dval)))
+		(make-flic-lambda
+		  (flic-lambda-vars copy)
+		  (list-ref (flic-app-args (flic-lambda-body copy)) k)))))))
 
 ;;; The value of an instance's dictionary function (an instance with a
 ;;; context): \v1 ... vn -> pack f1 ... fm.  Interfaces keep it
@@ -1149,6 +1251,8 @@
 	 (function optimize-foldr-aux))
 	((eq? var (core-symbol "build"))
 	 (function optimize-build))
+	((eq? var (core-symbol "primAppend"))
+	 (function optimize-append))
 	((eq? var (core-symbol "primIntegerToInt"))
 	 (function optimize-integer-to-int))
 	((eq? var (core-symbol "primIntToInteger"))
@@ -1166,10 +1270,11 @@
 	     (eq? var (core-symbol "primNegFloat"))
 	     (eq? var (core-symbol "primNegDouble")))
 	 (function optimize-neg))
-	((bits-prim-var? var '|primShiftLeftInt|)
-	 (function optimize-shift-left-int))
-	((bits-prim-var? var '|primShiftRightInt|)
-	 (function optimize-shift-right-int))
+	((shift-prim-var? var)
+	 (function optimize-shift))
+	((and (eq? (def-name var) '|primUnsafeCoerce|)
+	      (eq? (def-module var) '|PreludePrims|))
+	 (function optimize-coerce))
 	((io-prim-var? var '|getRes|)
 	 (function optimize-io-result))
 	((io-prim-var? var '|getState|)
@@ -1253,7 +1358,7 @@
 (define (optimize-foldr-aux fn args)
   (let ((k     (car args))
 	(z     (cadr args))
-	(l     (caddr args))
+	(l     (known-list (caddr args)))
 	(tail  (cdddr args)))
     (cond ((and (is-type? 'flic-pack k)
 		(eq? (flic-pack-con k) (core-symbol ":"))
@@ -1274,8 +1379,7 @@
 	   (values
 	     (car (flic-app-args l))
 	     (cons k (cons z tail))))
-	  ((and (is-type? 'flic-pack l)
-		(eq? (flic-pack-con l) (core-symbol "Nil")))
+	  ((nil-pack? l)
 	   ;; foldr k z [] ==> z
 	   (record-hack 'foldr-nil-identity)
 	   (values z tail))
@@ -1285,10 +1389,7 @@
 	   (optimize-foldr-aux
 	     fn
 	     (cons k (cons z (cons (expand-string-constant l) tail)))))
-	  ((and (is-type? 'flic-app l)
-		(is-type? 'flic-pack (flic-app-fn l))
-		(eq? (flic-pack-con (flic-app-fn l)) (core-symbol ":"))
-		(eqv? (length (flic-app-args l)) 2))
+	  ((cons-app? l)
 	   ;; foldr k z x:xs ==> let c = k in c x (foldr c z xs)
 	   (record-hack 'foldr-cons-identity)
 	   (let ((x     (car (flic-app-args l)))
@@ -1309,6 +1410,20 @@
 	   (setf (flic-let-body l)
 		 (optimize-foldr fn (list k z (flic-let-body l))))
 	   (values l tail))
+	  ((seq-app? l)
+	   ;; foldr k z (seq x l) ==> seq x (foldr k z l)
+	   (record-hack 'foldr-hoist-seq)
+	   (setf (cadr (flic-app-args l))
+		 (optimize-foldr fn (list k z (cadr (flic-app-args l)))))
+	   (values l tail))
+	  ((if-with-nil? l)
+	   ;; foldr k z (if c then l else []) ==>
+	   ;;   let z' = z in if c then foldr k z' l else z'
+	   ;; as a guard in the list monad or a comprehension leaves it
+	   (record-hack 'foldr-push-into-if)
+	   (values (push-into-if-with-nil
+		    (lambda (l z) (optimize-foldr fn (list k z l))) l z)
+		   tail))
 	  ((not (eqv? (the fixnum (dynamic *current-optimize-iteration*))
 		      (the fixnum (dynamic *optimize-foldr-iteration*))))
 	   ;; Hope for more optimizations later.
@@ -1331,6 +1446,76 @@
 		 (do-lambda-to-let-aux new-fn args)
 		 (values new-fn args))))
 	  )))
+
+
+;;; What the identities above and below look for.
+
+(define (nil-pack? exp)
+  (and (is-type? 'flic-pack exp)
+       (eq? (flic-pack-con exp) (core-symbol "Nil"))))
+
+(define (cons-app? exp)
+  (and (is-type? 'flic-app exp)
+       (is-type? 'flic-pack (flic-app-fn exp))
+       (eq? (flic-pack-con (flic-app-fn exp)) (core-symbol ":"))
+       (eqv? (length (flic-app-args exp)) 2)))
+
+(define (if-with-nil? exp)
+  (and (is-type? 'flic-if exp)
+       (or (nil-pack? (flic-if-then-exp exp))
+	   (nil-pack? (flic-if-else-exp exp)))))
+
+;;; The expression, or for a variable bound to a list of one constant, as
+;;; `return ()' is, that list.
+(define (known-list exp)
+  (let ((value (and (is-type? 'flic-ref exp)
+		    (var-toplevel? (flic-ref-var exp))
+		    (var-value (flic-ref-var exp)))))
+    (if (and value (cons-app? value) (nil-pack? (cadr (flic-app-args value))))
+	(copy-flic-top value)
+	exp)))
+
+;;; EXP, if c then l1 else l2, one of them []: (F l1 z') and (F l2 z') in
+;;; their place, z' bound to Z.
+(define (push-into-if-with-nil f exp z)
+  (let ((var (init-flic-var (create-temp-var 'z) z '#f)))
+    (setf (flic-if-then-exp exp)
+	  (funcall f (flic-if-then-exp exp) (make-flic-ref var)))
+    (setf (flic-if-else-exp exp)
+	  (funcall f (flic-if-else-exp exp) (make-flic-ref var)))
+    (make-flic-let (list var) exp '#f)))
+
+;;; primAppend, what foldr (:) becomes: put next to where the first list
+;;; ends, and gone when that is seen.
+
+(define (make-append l ys)
+  (multiple-value-bind (fn args)
+      (optimize-append (make-flic-ref (core-symbol "primAppend")) (list l ys))
+    (maybe-make-app fn args)))
+
+(define (optimize-append fn args)
+  (let ((l    (known-list (car args)))
+	(ys   (cadr args))
+	(tail (cddr args)))
+    (cond ((nil-pack? l)
+	   (values ys tail))
+	  ((nil-pack? ys)
+	   (values l tail))
+	  ((cons-app? l)
+	   (setf (cadr (flic-app-args l))
+		 (make-append (cadr (flic-app-args l)) ys))
+	   (values l tail))
+	  ((is-type? 'flic-let l)
+	   (setf (flic-let-body l) (make-append (flic-let-body l) ys))
+	   (values l tail))
+	  ((seq-app? l)
+	   (setf (cadr (flic-app-args l))
+		 (make-append (cadr (flic-app-args l)) ys))
+	   (values l tail))
+	  ((if-with-nil? l)
+	   (values (push-into-if-with-nil (function make-append) l ys) tail))
+	  (else
+	   (values fn args)))))
 
 
 ;;; Mess with compile-time expansion of short string constants.
@@ -1520,35 +1705,45 @@
 		(cddr args)))
       (values fn args)))
 
-;;; shiftL and shiftR of an Int by a constant (Data/BitsPrims.hi): the shift
-;;; that need not look for a negative count, and so is cheap and total.
+;;; shiftL and shiftR by a constant (Data/BitsPrims.hi): the shift that need
+;;; not look for a negative count, and so is cheap and total.  For an Int it
+;;; is primShiftInt, to the right by a negative count.
 
-(define (bits-prim-var? var name)
-  (and (eq? (def-name var) name)
-       (eq? (def-module var) '|BitsPrims|)))
+(define *shifts-by-constant*
+  '((|primShiftLeftInt| |primShiftInt| 1)
+    (|primShiftRightInt| |primShiftInt| -1)
+    (|primShiftLeftWord64| |primShiftLeftWord64C| 1)
+    (|primShiftRightWord64| |primShiftRightWord64C| 1)
+    (|primShiftLeftInt64| |primShiftLeftInt64C| 1)
+    (|primShiftRightInt64| |primShiftRightInt64C| 1)))
 
-(define (optimize-shift-left-int fn args)
-  (optimize-shift-int fn args (lambda (n) n)))
+(define (shift-prim-var? var)
+  (and (eq? (def-module var) '|BitsPrims|)
+       (assq (def-name var) *shifts-by-constant*)))
 
-(define (optimize-shift-right-int fn args)
-  (optimize-shift-int fn args (lambda (n) (- n))))
+(define (optimize-shift fn args)
+  (let ((count (cadr args)))
+    (if (and (is-type? 'flic-const count)
+	     (is-type? 'fixnum (flic-const-value count))
+	     (>= (flic-const-value count) 0))
+	(let ((s (cdr (assq (def-name (flic-ref-var fn)) *shifts-by-constant*))))
+	  (record-hack 'shift-by-constant)
+	  (values
+	    (make-flic-ref
+	      (table-entry (module-symbol-table (table-entry *modules* '|BitsPrims|))
+			   (car s)))
+	    (cons (car args)
+		  (cons (make-flic-const (* (cadr s) (flic-const-value count)))
+			(cddr args)))))
+	(values fn args))))
 
-(define (optimize-shift-int fn args count)
-  (if (and (is-type? 'flic-const (cadr args))
-	   (is-type? 'fixnum (flic-const-value (cadr args)))
-	   (>= (flic-const-value (cadr args)) 0))
-      (begin
-	(record-hack 'shift-by-constant)
-	(values
-	  (make-flic-ref
-	    (table-entry (module-symbol-table
-			   (table-entry *modules* '|BitsPrims|))
-			 '|primShiftInt|))
-	  (cons (car args)
-		(cons (make-flic-const
-			(funcall count (flic-const-value (cadr args))))
-		      (cddr args)))))
-      (values fn args)))
+;;; primUnsafeCoerce, the identity: the methods that
+;;; GeneralizedNewtypeDeriving takes from the type inside are inlined as
+;;; that type's are.
+(define (optimize-coerce fn args)
+  (declare (ignore fn))
+  (record-hack 'coerce-identity)
+  (values (car args) (cdr args)))
 
 (define (optimize-neg fn args)
   (let ((arg  (car args)))
@@ -2345,6 +2540,20 @@
 	     (record-hack 'sel-fold-app)
 	     (list-ref (flic-app-args new-exp) (flic-sel-i object)))
 	   object))
+      (flic-sel
+       ;; a superclass's method, the superclass's dictionary a field of a
+       ;; dictionary that is known
+       (let* ((app   (constant-dictionary-field new-exp))
+	      (field (and app (dictionary-fn-field-1 object app))))
+	 (if field
+	     (begin
+	       (record-hack 'sel-fold-superclass)
+	       (optimize
+		 (make-flic-app field
+				(map (function copy-dictionary-arg)
+				     (flic-app-args app))
+				'#t)))
+	     object)))
       (else
        object))))
 
@@ -2793,6 +3002,11 @@
 	  lambda-vars recursive-vars (the fixnum (1- c))))
 	((or flic-const flic-pack)
 	 (values (the fixnum (1- c)) lambda-vars))
+	(flic-if
+	 (simple-function-body-1/l
+	   (list (flic-if-test-exp exp) (flic-if-then-exp exp)
+		 (flic-if-else-exp exp))
+	   lambda-vars recursive-vars c))
 	(else
          ;; case & let & lambda not allowed.
 	 (values -1 '())))))
@@ -3276,7 +3490,7 @@
 
 (define *specialize?* '#t)
 (define *specialize-first-iteration* 1)
-(define *specialize-last-iteration* 9)   ; with foldr's 15 iterations
+(define *specialize-last-iteration* 11)   ; with foldr's 17 iterations
 (define *specialize-max-per-module* 200)
 
 ;;; YALE_HASKELL_SPECIALIZE_MAX overrides the budget, for measurements.
@@ -3341,7 +3555,9 @@
 	   (dynamic *specialize-max-size*))))
 
 (define (constant-dictionary-key exp)
-  (cond ((is-type? 'flic-ref exp)
+  (cond ((dictionary-value? exp)
+	 (constant-key exp))
+	((is-type? 'flic-ref exp)
 	 (let ((v  (flic-ref-var exp)))
 	   (cond ((assq v (dynamic *specialized-dictionaries*))
 		  (cdr (assq v (dynamic *specialized-dictionaries*))))
@@ -3349,7 +3565,10 @@
 		  (and (string-starts? "dict-" (symbol->string (def-name v)))
 		       (or (is-bound-to-constructor-app? v)
 			   (not (is-type? 'flic-lambda (var-value v))))
-		       v))
+		       ;; (a constant's, whichever way it is referred to)
+		       (if (dictionary-value? (var-value v))
+			   (constant-key (var-value v))
+			   v)))
 		 ((and (is-type? 'flic-app (var-value v))
 		       (not (var-arg-invariant? v)))
 		  (constant-dictionary-key (var-value v)))
@@ -3365,6 +3584,13 @@
 		(cons (flic-ref-var (flic-app-fn exp)) keys))))
 	(else '#f)))
 
+;;; A dictionary-value as a key: a number, a character, a string or a con.
+(define (constant-key exp)
+  (if (is-type? 'flic-pack exp)
+      (flic-pack-con exp)
+      (let ((value (flic-const-value exp)))
+	(if (pair? value) '#f value))))
+
 ;;; Keys hold vars, which are structures: compared by eq?, not equal?
 ;;; (which would walk into them).
 
@@ -3373,14 +3599,19 @@
 	 (and (pair? k2)
 	      (dictionary-key-eq? (car k1) (car k2))
 	      (dictionary-key-eq? (cdr k1) (cdr k2))))
-	(else (eq? k1 k2))))
+	(else (eqv? k1 k2))))
 
 (define (dictionary-key->flic key)
-  (if (pair? key)
-      (make-flic-app (make-flic-ref (car key))
-		     (map (function dictionary-key->flic) (cdr key))
-		     '#t)
-      (make-flic-ref key)))
+  (cond ((pair? key)
+	 (make-flic-app (make-flic-ref (car key))
+			(map (function dictionary-key->flic) (cdr key))
+			'#t))
+	((var? key)
+	 (make-flic-ref key))
+	((is-type? 'con key)
+	 (make-flic-pack key))
+	(else
+	 (make-flic-const key))))
 
 (define (flic-size exp limit)
   (let ((n  0))
@@ -3454,8 +3685,8 @@
 			  *specializations-made* (dynamic *optimize-module*)
 			  (def-name var)
 			  (map (lambda (k) (if (pair? k)
-					       (map (lambda (x) (if (pair? x) '|...| (def-name x))) k)
-					       (def-name k)))
+					       (map (lambda (x) (cond ((pair? x) '|...|) ((is-type? 'def x) (def-name x)) (else x))) k)
+					       (if (is-type? 'def k) (def-name k) k)))
 			       keys)))
 	   '#t))))
 
@@ -3472,9 +3703,9 @@
 			(string-append (symbol->string (def-name var)) "@spec"))))
 	   (map (lambda (d key)
 		  (setf (var-value d)
-			(make-flic-ref (if (pair? key)
-					   (specialized-dictionary key)
-					   key)))
+			(if (pair? key)
+			    (make-flic-ref (specialized-dictionary key))
+			    (dictionary-key->flic key)))
 		  (setf (var-simple? d) '#t))
 		dvars keys)
 	   (let* ((body   (make-flic-let dvars (flic-lambda-body copy) '#f))

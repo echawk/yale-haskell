@@ -8,21 +8,10 @@ module Data.Word (Word, Word8, Word16, Word32, Word64, byteSwap16, byteSwap32, b
 
 import Ix
 import Data.Bits
+import BitsPrims
 
--- Word8: unsigned 8-bit integers, kept normalised in an Int
+-- Word8: unsigned 8-bit integers, kept in range in an Int
 newtype Word8 = Word8 Int deriving (Eq, Ord)
-
-normWord8 :: Int -> Int
-normWord8 x = x `mod` 256
-
-normWord8I :: Integer -> Int
-normWord8I i = fromInteger (i `mod` 256)
-
-liftWord81 :: (Int -> Int) -> Word8 -> Word8
-liftWord81 f (Word8 x) = Word8 (normWord8 (f x))
-
-liftWord82 :: (Int -> Int -> Int) -> Word8 -> Word8 -> Word8
-liftWord82 f (Word8 x) (Word8 y) = Word8 (normWord8 (f x y))
 
 instance Show Word8 where
   showsPrec p (Word8 x) = showsPrec p x
@@ -35,13 +24,13 @@ instance Bounded Word8 where
   maxBound = Word8 255
 
 instance Num Word8 where
-  (+)         = liftWord82 (+)
-  (-)         = liftWord82 (-)
-  (*)         = liftWord82 (*)
-  negate      = liftWord81 negate
-  abs         = id
-  signum      = liftWord81 signum
-  fromInteger i = Word8 (normWord8I i)
+  (+) = \ (Word8 x) (Word8 y) -> Word8 (primNarrowWord8 (x + y))
+  (-) = \ (Word8 x) (Word8 y) -> Word8 (primNarrowWord8 (x - y))
+  (*) = \ (Word8 x) (Word8 y) -> Word8 (primNarrowWord8 (x * y))
+  negate (Word8 x) = Word8 (primNarrowWord8 (negate x))
+  abs x = x
+  signum (Word8 x) = Word8 (signum x)
+  fromInteger i = Word8 (primNarrowWord8 (fromInteger i))
 
 instance Real Word8 where
   toRational x = toRational (toInteger x)
@@ -61,10 +50,10 @@ instance Enum Word8 where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral Word8 where
-  quot (Word8 x) (Word8 y) = Word8 (normWord8 (quot x y))
-  rem (Word8 x) (Word8 y)  = Word8 (normWord8 (rem x y))
-  div (Word8 x) (Word8 y)  = Word8 (normWord8 (div x y))
-  mod (Word8 x) (Word8 y)  = Word8 (normWord8 (mod x y))
+  quot (Word8 x) (Word8 y) = Word8 (quot x y)
+  rem (Word8 x) (Word8 y)  = Word8 (rem x y)
+  div (Word8 x) (Word8 y)  = Word8 (quot x y)
+  mod (Word8 x) (Word8 y)  = Word8 (rem x y)
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
   toInteger (Word8 x) = toInteger x
@@ -77,34 +66,22 @@ instance Ix Word8 where
   inRange (a, b) i = a <= i && i <= b
 
 instance Bits Word8 where
-  (.&.)        = liftWord82 (.&.)
-  (.|.)        = liftWord82 (.|.)
-  xor          = liftWord82 xor
-  complement   = liftWord81 complement
-  shift (Word8 x) i = Word8 (normWord8 (shift x i))
-  shiftL (Word8 x) i = Word8 (normWord8 (shiftL x i))
+  (.&.) = \ (Word8 x) (Word8 y) -> Word8 (x .&. y)
+  (.|.) = \ (Word8 x) (Word8 y) -> Word8 (x .|. y)
+  xor = \ (Word8 x) (Word8 y) -> Word8 (xor x y)
+  complement (Word8 x) = Word8 (primNarrowWord8 (complement x))
+  shift x i | i >= 0    = shiftL x i
+            | otherwise = shiftR x (negate i)
+  shiftL (Word8 x) i = Word8 (primNarrowWord8 (shiftL x i))
   shiftR (Word8 x) i = Word8 (shiftR x i)
-  rotate (Word8 x) i = let { j = i `mod` 8; u = x }
-                     in Word8 (normWord8 ((u `shiftL` j) .|. (u `shiftR` (8 - j))))
+  rotate (Word8 x) i = Word8 (primRotateWord8 x i)
   testBit (Word8 x) i = i < 8 && testBit x i
   bitSize _    = 8
   isSigned _   = False
   popCount (Word8 x) = popCount x
 
--- Word16: unsigned 16-bit integers, kept normalised in an Int
+-- Word16: unsigned 16-bit integers, kept in range in an Int
 newtype Word16 = Word16 Int deriving (Eq, Ord)
-
-normWord16 :: Int -> Int
-normWord16 x = x `mod` 65536
-
-normWord16I :: Integer -> Int
-normWord16I i = fromInteger (i `mod` 65536)
-
-liftWord161 :: (Int -> Int) -> Word16 -> Word16
-liftWord161 f (Word16 x) = Word16 (normWord16 (f x))
-
-liftWord162 :: (Int -> Int -> Int) -> Word16 -> Word16 -> Word16
-liftWord162 f (Word16 x) (Word16 y) = Word16 (normWord16 (f x y))
 
 instance Show Word16 where
   showsPrec p (Word16 x) = showsPrec p x
@@ -117,13 +94,13 @@ instance Bounded Word16 where
   maxBound = Word16 65535
 
 instance Num Word16 where
-  (+)         = liftWord162 (+)
-  (-)         = liftWord162 (-)
-  (*)         = liftWord162 (*)
-  negate      = liftWord161 negate
-  abs         = id
-  signum      = liftWord161 signum
-  fromInteger i = Word16 (normWord16I i)
+  (+) = \ (Word16 x) (Word16 y) -> Word16 (primNarrowWord16 (x + y))
+  (-) = \ (Word16 x) (Word16 y) -> Word16 (primNarrowWord16 (x - y))
+  (*) = \ (Word16 x) (Word16 y) -> Word16 (primNarrowWord16 (x * y))
+  negate (Word16 x) = Word16 (primNarrowWord16 (negate x))
+  abs x = x
+  signum (Word16 x) = Word16 (signum x)
+  fromInteger i = Word16 (primNarrowWord16 (fromInteger i))
 
 instance Real Word16 where
   toRational x = toRational (toInteger x)
@@ -143,10 +120,10 @@ instance Enum Word16 where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral Word16 where
-  quot (Word16 x) (Word16 y) = Word16 (normWord16 (quot x y))
-  rem (Word16 x) (Word16 y)  = Word16 (normWord16 (rem x y))
-  div (Word16 x) (Word16 y)  = Word16 (normWord16 (div x y))
-  mod (Word16 x) (Word16 y)  = Word16 (normWord16 (mod x y))
+  quot (Word16 x) (Word16 y) = Word16 (quot x y)
+  rem (Word16 x) (Word16 y)  = Word16 (rem x y)
+  div (Word16 x) (Word16 y)  = Word16 (quot x y)
+  mod (Word16 x) (Word16 y)  = Word16 (rem x y)
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
   toInteger (Word16 x) = toInteger x
@@ -159,34 +136,22 @@ instance Ix Word16 where
   inRange (a, b) i = a <= i && i <= b
 
 instance Bits Word16 where
-  (.&.)        = liftWord162 (.&.)
-  (.|.)        = liftWord162 (.|.)
-  xor          = liftWord162 xor
-  complement   = liftWord161 complement
-  shift (Word16 x) i = Word16 (normWord16 (shift x i))
-  shiftL (Word16 x) i = Word16 (normWord16 (shiftL x i))
+  (.&.) = \ (Word16 x) (Word16 y) -> Word16 (x .&. y)
+  (.|.) = \ (Word16 x) (Word16 y) -> Word16 (x .|. y)
+  xor = \ (Word16 x) (Word16 y) -> Word16 (xor x y)
+  complement (Word16 x) = Word16 (primNarrowWord16 (complement x))
+  shift x i | i >= 0    = shiftL x i
+            | otherwise = shiftR x (negate i)
+  shiftL (Word16 x) i = Word16 (primNarrowWord16 (shiftL x i))
   shiftR (Word16 x) i = Word16 (shiftR x i)
-  rotate (Word16 x) i = let { j = i `mod` 16; u = x }
-                     in Word16 (normWord16 ((u `shiftL` j) .|. (u `shiftR` (16 - j))))
+  rotate (Word16 x) i = Word16 (primRotateWord16 x i)
   testBit (Word16 x) i = i < 16 && testBit x i
   bitSize _    = 16
   isSigned _   = False
   popCount (Word16 x) = popCount x
 
--- Word32: unsigned 32-bit integers, kept normalised in an Int
+-- Word32: unsigned 32-bit integers, kept in range in an Int
 newtype Word32 = Word32 Int deriving (Eq, Ord)
-
-normWord32 :: Int -> Int
-normWord32 x = x `mod` 4294967296
-
-normWord32I :: Integer -> Int
-normWord32I i = fromInteger (i `mod` 4294967296)
-
-liftWord321 :: (Int -> Int) -> Word32 -> Word32
-liftWord321 f (Word32 x) = Word32 (normWord32 (f x))
-
-liftWord322 :: (Int -> Int -> Int) -> Word32 -> Word32 -> Word32
-liftWord322 f (Word32 x) (Word32 y) = Word32 (normWord32 (f x y))
 
 instance Show Word32 where
   showsPrec p (Word32 x) = showsPrec p x
@@ -199,13 +164,13 @@ instance Bounded Word32 where
   maxBound = Word32 4294967295
 
 instance Num Word32 where
-  (+)         = liftWord322 (+)
-  (-)         = liftWord322 (-)
-  (*)         = liftWord322 (*)
-  negate      = liftWord321 negate
-  abs         = id
-  signum      = liftWord321 signum
-  fromInteger i = Word32 (normWord32I i)
+  (+) = \ (Word32 x) (Word32 y) -> Word32 (primNarrowWord32 (x + y))
+  (-) = \ (Word32 x) (Word32 y) -> Word32 (primNarrowWord32 (x - y))
+  (*) = \ (Word32 x) (Word32 y) -> Word32 (primNarrowWord32 (x * y))
+  negate (Word32 x) = Word32 (primNarrowWord32 (negate x))
+  abs x = x
+  signum (Word32 x) = Word32 (signum x)
+  fromInteger i = Word32 (primNarrowWord32 (fromInteger i))
 
 instance Real Word32 where
   toRational x = toRational (toInteger x)
@@ -225,10 +190,10 @@ instance Enum Word32 where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral Word32 where
-  quot (Word32 x) (Word32 y) = Word32 (normWord32 (quot x y))
-  rem (Word32 x) (Word32 y)  = Word32 (normWord32 (rem x y))
-  div (Word32 x) (Word32 y)  = Word32 (normWord32 (div x y))
-  mod (Word32 x) (Word32 y)  = Word32 (normWord32 (mod x y))
+  quot (Word32 x) (Word32 y) = Word32 (quot x y)
+  rem (Word32 x) (Word32 y)  = Word32 (rem x y)
+  div (Word32 x) (Word32 y)  = Word32 (quot x y)
+  mod (Word32 x) (Word32 y)  = Word32 (rem x y)
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
   toInteger (Word32 x) = toInteger x
@@ -241,34 +206,33 @@ instance Ix Word32 where
   inRange (a, b) i = a <= i && i <= b
 
 instance Bits Word32 where
-  (.&.)        = liftWord322 (.&.)
-  (.|.)        = liftWord322 (.|.)
-  xor          = liftWord322 xor
-  complement   = liftWord321 complement
-  shift (Word32 x) i = Word32 (normWord32 (shift x i))
-  shiftL (Word32 x) i = Word32 (normWord32 (shiftL x i))
+  (.&.) = \ (Word32 x) (Word32 y) -> Word32 (x .&. y)
+  (.|.) = \ (Word32 x) (Word32 y) -> Word32 (x .|. y)
+  xor = \ (Word32 x) (Word32 y) -> Word32 (xor x y)
+  complement (Word32 x) = Word32 (primNarrowWord32 (complement x))
+  shift x i | i >= 0    = shiftL x i
+            | otherwise = shiftR x (negate i)
+  shiftL (Word32 x) i = Word32 (primNarrowWord32 (shiftL x i))
   shiftR (Word32 x) i = Word32 (shiftR x i)
-  rotate (Word32 x) i = let { j = i `mod` 32; u = x }
-                     in Word32 (normWord32 ((u `shiftL` j) .|. (u `shiftR` (32 - j))))
+  rotate (Word32 x) i = Word32 (primRotateWord32 x i)
   testBit (Word32 x) i = i < 32 && testBit x i
   bitSize _    = 32
   isSigned _   = False
   popCount (Word32 x) = popCount x
 
--- Word64: unsigned 64-bit integers, kept normalised in an Integer
-newtype Word64 = Word64 Integer deriving (Eq, Ord)
+-- Word64: unsigned 64-bit integers, kept in range in an Integer
+newtype Word64 = Word64 Integer
 
-normWord64 :: Integer -> Integer
-normWord64 x = x `mod` 18446744073709551616
+instance Eq Word64 where
+  Word64 x == Word64 y = primEqWord64 x y
+  Word64 x /= Word64 y = not (primEqWord64 x y)
 
-normWord64I :: Integer -> Integer
-normWord64I i = fromInteger (i `mod` 18446744073709551616)
-
-liftWord641 :: (Integer -> Integer) -> Word64 -> Word64
-liftWord641 f (Word64 x) = Word64 (normWord64 (f x))
-
-liftWord642 :: (Integer -> Integer -> Integer) -> Word64 -> Word64 -> Word64
-liftWord642 f (Word64 x) (Word64 y) = Word64 (normWord64 (f x y))
+instance Ord Word64 where
+  Word64 x < Word64 y  = primLtWord64 x y
+  Word64 x <= Word64 y = primLeWord64 x y
+  Word64 x > Word64 y  = primLtWord64 y x
+  Word64 x >= Word64 y = primLeWord64 y x
+  compare (Word64 x) (Word64 y) = if primLtWord64 x y then LT else if primEqWord64 x y then EQ else GT
 
 instance Show Word64 where
   showsPrec p (Word64 x) = showsPrec p x
@@ -281,13 +245,13 @@ instance Bounded Word64 where
   maxBound = Word64 18446744073709551615
 
 instance Num Word64 where
-  (+)         = liftWord642 (+)
-  (-)         = liftWord642 (-)
-  (*)         = liftWord642 (*)
-  negate      = liftWord641 negate
-  abs         = id
-  signum      = liftWord641 signum
-  fromInteger i = Word64 (normWord64I i)
+  (+) = \ (Word64 x) (Word64 y) -> Word64 (primPlusWord64 x y)
+  (-) = \ (Word64 x) (Word64 y) -> Word64 (primMinusWord64 x y)
+  (*) = \ (Word64 x) (Word64 y) -> Word64 (primMulWord64 x y)
+  negate (Word64 x) = Word64 (primMinusWord64 0 x)
+  abs x = x
+  signum (Word64 x) = Word64 (signum x)
+  fromInteger i = Word64 (primIntegerToWord64 i)
 
 instance Real Word64 where
   toRational x = toRational (toInteger x)
@@ -307,10 +271,10 @@ instance Enum Word64 where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral Word64 where
-  quot (Word64 x) (Word64 y) = Word64 (normWord64 (quot x y))
-  rem (Word64 x) (Word64 y)  = Word64 (normWord64 (rem x y))
-  div (Word64 x) (Word64 y)  = Word64 (normWord64 (div x y))
-  mod (Word64 x) (Word64 y)  = Word64 (normWord64 (mod x y))
+  quot (Word64 x) (Word64 y) = Word64 (quot x y)
+  rem (Word64 x) (Word64 y)  = Word64 (rem x y)
+  div (Word64 x) (Word64 y)  = Word64 (quot x y)
+  mod (Word64 x) (Word64 y)  = Word64 (rem x y)
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
   toInteger (Word64 x) = toInteger x
@@ -323,34 +287,33 @@ instance Ix Word64 where
   inRange (a, b) i = a <= i && i <= b
 
 instance Bits Word64 where
-  (.&.)        = liftWord642 (.&.)
-  (.|.)        = liftWord642 (.|.)
-  xor          = liftWord642 xor
-  complement   = liftWord641 complement
-  shift (Word64 x) i = Word64 (normWord64 (shift x i))
-  shiftL (Word64 x) i = Word64 (normWord64 (shiftL x i))
-  shiftR (Word64 x) i = Word64 (shiftR x i)
-  rotate (Word64 x) i = let { j = i `mod` 64; u = x }
-                     in Word64 (normWord64 ((u `shiftL` j) .|. (u `shiftR` (64 - j))))
+  (.&.) = \ (Word64 x) (Word64 y) -> Word64 (primAndWord64 x y)
+  (.|.) = \ (Word64 x) (Word64 y) -> Word64 (primOrWord64 x y)
+  xor = \ (Word64 x) (Word64 y) -> Word64 (primXorWord64 x y)
+  complement (Word64 x) = Word64 (primNotWord64 x)
+  shift x i | i >= 0    = shiftL x i
+            | otherwise = shiftR x (negate i)
+  shiftL (Word64 x) i = Word64 (primShiftLeftWord64 x i)
+  shiftR (Word64 x) i = Word64 (primShiftRightWord64 x i)
+  rotate (Word64 x) i = Word64 (primRotateWord64 x i)
   testBit (Word64 x) i = i < 64 && testBit x i
   bitSize _    = 64
   isSigned _   = False
   popCount (Word64 x) = popCount x
 
--- Word: unsigned 64-bit integers, kept normalised in an Integer
-newtype Word = Word Integer deriving (Eq, Ord)
+-- Word: unsigned 64-bit integers, kept in range in an Integer
+newtype Word = Word Integer
 
-normWord :: Integer -> Integer
-normWord x = x `mod` 18446744073709551616
+instance Eq Word where
+  Word x == Word y = primEqWord64 x y
+  Word x /= Word y = not (primEqWord64 x y)
 
-normWordI :: Integer -> Integer
-normWordI i = fromInteger (i `mod` 18446744073709551616)
-
-liftWord1 :: (Integer -> Integer) -> Word -> Word
-liftWord1 f (Word x) = Word (normWord (f x))
-
-liftWord2 :: (Integer -> Integer -> Integer) -> Word -> Word -> Word
-liftWord2 f (Word x) (Word y) = Word (normWord (f x y))
+instance Ord Word where
+  Word x < Word y  = primLtWord64 x y
+  Word x <= Word y = primLeWord64 x y
+  Word x > Word y  = primLtWord64 y x
+  Word x >= Word y = primLeWord64 y x
+  compare (Word x) (Word y) = if primLtWord64 x y then LT else if primEqWord64 x y then EQ else GT
 
 instance Show Word where
   showsPrec p (Word x) = showsPrec p x
@@ -363,13 +326,13 @@ instance Bounded Word where
   maxBound = Word 18446744073709551615
 
 instance Num Word where
-  (+)         = liftWord2 (+)
-  (-)         = liftWord2 (-)
-  (*)         = liftWord2 (*)
-  negate      = liftWord1 negate
-  abs         = id
-  signum      = liftWord1 signum
-  fromInteger i = Word (normWordI i)
+  (+) = \ (Word x) (Word y) -> Word (primPlusWord64 x y)
+  (-) = \ (Word x) (Word y) -> Word (primMinusWord64 x y)
+  (*) = \ (Word x) (Word y) -> Word (primMulWord64 x y)
+  negate (Word x) = Word (primMinusWord64 0 x)
+  abs x = x
+  signum (Word x) = Word (signum x)
+  fromInteger i = Word (primIntegerToWord64 i)
 
 instance Real Word where
   toRational x = toRational (toInteger x)
@@ -389,10 +352,10 @@ instance Enum Word where
   enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
 
 instance Integral Word where
-  quot (Word x) (Word y) = Word (normWord (quot x y))
-  rem (Word x) (Word y)  = Word (normWord (rem x y))
-  div (Word x) (Word y)  = Word (normWord (div x y))
-  mod (Word x) (Word y)  = Word (normWord (mod x y))
+  quot (Word x) (Word y) = Word (quot x y)
+  rem (Word x) (Word y)  = Word (rem x y)
+  div (Word x) (Word y)  = Word (quot x y)
+  mod (Word x) (Word y)  = Word (rem x y)
   quotRem x y = (quot x y, rem x y)
   divMod x y  = (div x y, mod x y)
   toInteger (Word x) = toInteger x
@@ -405,15 +368,15 @@ instance Ix Word where
   inRange (a, b) i = a <= i && i <= b
 
 instance Bits Word where
-  (.&.)        = liftWord2 (.&.)
-  (.|.)        = liftWord2 (.|.)
-  xor          = liftWord2 xor
-  complement   = liftWord1 complement
-  shift (Word x) i = Word (normWord (shift x i))
-  shiftL (Word x) i = Word (normWord (shiftL x i))
-  shiftR (Word x) i = Word (shiftR x i)
-  rotate (Word x) i = let { j = i `mod` 64; u = x }
-                     in Word (normWord ((u `shiftL` j) .|. (u `shiftR` (64 - j))))
+  (.&.) = \ (Word x) (Word y) -> Word (primAndWord64 x y)
+  (.|.) = \ (Word x) (Word y) -> Word (primOrWord64 x y)
+  xor = \ (Word x) (Word y) -> Word (primXorWord64 x y)
+  complement (Word x) = Word (primNotWord64 x)
+  shift x i | i >= 0    = shiftL x i
+            | otherwise = shiftR x (negate i)
+  shiftL (Word x) i = Word (primShiftLeftWord64 x i)
+  shiftR (Word x) i = Word (primShiftRightWord64 x i)
+  rotate (Word x) i = Word (primRotateWord64 x i)
   testBit (Word x) i = i < 64 && testBit x i
   bitSize _    = 64
   isSigned _   = False

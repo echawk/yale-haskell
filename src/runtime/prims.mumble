@@ -544,6 +544,113 @@
       `(encode-double ,m ,e)))
 
 
+;;; RealFrac's methods, which give an Integer: a float within the range of
+;;; a fixnum is truncated by one instruction, and any other is whole.
+;;; round takes a half to the even number, as Common Lisp's does.
+
+;;; A float outside that range, an infinity (2 ^ 1024) or a NaN.
+(define (whole-float x)
+  (the-integer (float->rational x)))
+
+;;; Code for METHOD of the TYPE's value X; LIMIT is less than 2 ^ 62.
+(define-syntax (whole-number method x type limit)
+  (let ((v (gensym))
+	(q (gensym)))
+    `(let ((,v ,x))
+       (declare (type ,type ,v))
+       (if (and (lisp:< ,(- limit) ,v) (lisp:< ,v ,limit))
+	   ,(case method
+	      ((truncate) `(lisp:values (lisp:truncate ,v)))
+	      ((round)    `(lisp:values (lisp:round ,v)))
+	      ((floor)
+	       `(let ((,q (lisp:values (lisp:truncate ,v))))
+		  (if (lisp:< ,v (lisp:coerce ,q ',type)) (1- ,q) ,q)))
+	      (else
+	       `(let ((,q (lisp:values (lisp:truncate ,v))))
+		  (if (lisp:> ,v (lisp:coerce ,q ',type)) (1+ ,q) ,q))))
+	   (whole-float ,v)))))
+
+(define-syntax (prim.truncate-float x)
+  `(whole-number truncate ,x lisp:single-float 4.0f18))
+(define-syntax (prim.round-float x)
+  `(whole-number round ,x lisp:single-float 4.0f18))
+(define-syntax (prim.floor-float x)
+  `(whole-number floor ,x lisp:single-float 4.0f18))
+(define-syntax (prim.ceiling-float x)
+  `(whole-number ceiling ,x lisp:single-float 4.0f18))
+(define-syntax (prim.truncate-double x)
+  `(whole-number truncate ,x lisp:double-float 4.0d18))
+(define-syntax (prim.round-double x)
+  `(whole-number round ,x lisp:double-float 4.0d18))
+(define-syntax (prim.floor-double x)
+  `(whole-number floor ,x lisp:double-float 4.0d18))
+(define-syntax (prim.ceiling-double x)
+  `(whole-number ceiling ,x lisp:double-float 4.0d18))
+
+;;; What properFraction leaves; no negative zero, as decodeFloat gives none.
+(define-syntax (fraction-of x type limit)
+  (let ((v (gensym))
+	(r (gensym)))
+    `(let ((,v ,x))
+       (declare (type ,type ,v))
+       (if (and (lisp:< ,(- limit) ,v) (lisp:< ,v ,limit))
+	   (let ((,r (lisp:- ,v (lisp:coerce (lisp:values (lisp:truncate ,v)) ',type))))
+	     (declare (type ,type ,r))
+	     (if (lisp:zerop ,r) (lisp:coerce 0 ',type) ,r))
+	   (lisp:coerce 0 ',type)))))
+(define-syntax (prim.fraction-float x)
+  `(fraction-of ,x lisp:single-float 4.0f18))
+(define-syntax (prim.fraction-double x)
+  `(fraction-of ,x lisp:double-float 4.0d18))
+
+
+;;; RealFloat's methods.  An infinity and a NaN have the exponent after the
+;;; largest (decode-float-normalised).
+
+(define (float-exponent x)
+  (cond ((lisp:zerop x) 0)
+	((or (float-nan? x) (lisp:= (lisp:abs x) (float-infinity-like x)))
+	 (1+ (if (lisp:typep x 'lisp:double-float) prim.double-max-exp prim.float-max-exp)))
+	(else
+	 (lisp:nth-value 1 (lisp:decode-float x)))))
+
+(define-syntax (prim.exponent-float x)
+  `(the-fixnum (float-exponent (the-single-float ,x))))
+
+(define (prim.exponent-double x)
+  (declare (type lisp:double-float x))
+  #+(and sbcl 64-bit)
+  (let ((biased (lisp:ldb (lisp:byte 11 20) (sb-kernel:double-float-high-bits x))))
+    (if (lisp:< 0 biased 2047)
+	(- biased 1022)
+	(float-exponent x)))
+  #-(and sbcl 64-bit)
+  (float-exponent x))
+
+;;; 2 ^ K, for a K whose power is a normal number
+(define-syntax (prim.two-to-float k)
+  #+sbcl `(sb-kernel:make-single-float
+	   (lisp:ash (the (lisp:integer 1 254) (+ (the-fixnum ,k) 127)) 23))
+  #-sbcl `(lisp:scale-float 1.0f0 (the-fixnum ,k)))
+(define-syntax (prim.two-to-double k)
+  #+sbcl `(sb-kernel:make-double-float
+	   (lisp:ash (the (lisp:integer 1 2046) (+ (the-fixnum ,k) 1023)) 20) 0)
+  #-sbcl `(lisp:scale-float 1.0d0 (the-fixnum ,k)))
+
+(define-syntax (prim.is-nan-float x)
+  `(float-nan? (the-single-float ,x)))
+(define-syntax (prim.is-nan-double x)
+  `(float-nan? (the-double-float ,x)))
+(define-syntax (prim.is-infinite-float x)
+  `(lisp:> (lisp:abs (the-single-float ,x)) lisp:most-positive-single-float))
+(define-syntax (prim.is-infinite-double x)
+  `(lisp:> (lisp:abs (the-double-float ,x)) lisp:most-positive-double-float))
+(define-syntax (prim.is-denormalized-float x)
+  `(lisp:< 0.0f0 (lisp:abs (the-single-float ,x)) lisp:least-positive-normalized-single-float))
+(define-syntax (prim.is-denormalized-double x)
+  `(lisp:< 0.0d0 (lisp:abs (the-double-float ,x)) lisp:least-positive-normalized-double-float))
+
+
 ;;; Integral
 
 (define-syntax (prim.eq-int i1 i2)
@@ -678,6 +785,16 @@
   `(lisp:evenp (the-fixnum ,i)))
 (define-syntax (prim.odd-int i)
   `(lisp:oddp (the-fixnum ,i)))
+;;; gcd of two minBounds, 2 ^ 62, is no Int: it wraps, as in GHC.
+(define-syntax (prim.gcd-int i1 i2)
+  `(gcd-int (the-fixnum ,i1) (the-fixnum ,i2)))
+(define (gcd-int i1 i2)
+  (declare (type fixnum i1 i2))
+  (let ((g (lisp:gcd i1 i2)))
+    (if (lisp:typep g 'lisp:fixnum) g lisp:most-negative-fixnum)))
+(define-syntax (prim.gcd-integer i1 i2)
+  `(the-integer (lisp:gcd (the-integer ,i1) (the-integer ,i2))))
+
 (define-syntax (prim.even-integer i)
   `(lisp:evenp (the-integer ,i)))
 (define-syntax (prim.odd-integer i)
@@ -931,6 +1048,170 @@
   (cond ((<= n 0) (lisp:ash x (lisp:max n (- prim.int-bits))))
 	((>= n prim.int-bits) 0)
 	(else (wrap-signed prim.int-bits (lisp:ash x n)))))
+
+;;; Data.Word's and Data.Int's types (lib/haskell98/Data/Word.hs and
+;;; Int.hs): newtypes over an Int, or over an Integer for the 64-bit ones,
+;;; that hold a value in range.  With the range declared, SBCL computes
+;;; modulo 2 ^ 64 in registers, and a bignum is made only for the result
+;;; of the whole expression.
+
+(define-syntax (the-word64 x)
+  `(lisp:the (lisp:unsigned-byte 64) ,x))
+(define-syntax (the-int64 x)
+  `(lisp:the (lisp:signed-byte 64) ,x))
+
+(define-syntax (wrap-word64 x)
+  `(the-word64 (lisp:ldb (lisp:byte 64 0) ,x)))
+
+(define-syntax (word64->int64 x)
+  #+sbcl `(the-int64 (sb-c::mask-signed-field 64 (lisp:ldb (lisp:byte 64 0) ,x)))
+  #-sbcl `(the-int64 (wrap-signed 64 ,x)))
+
+(define-syntax (prim.plus-word64 x y)
+  `(wrap-word64 (lisp:+ (the-word64 ,x) (the-word64 ,y))))
+(define-syntax (prim.minus-word64 x y)
+  `(wrap-word64 (lisp:- (the-word64 ,x) (the-word64 ,y))))
+(define-syntax (prim.mul-word64 x y)
+  `(wrap-word64 (lisp:* (the-word64 ,x) (the-word64 ,y))))
+(define-syntax (prim.and-word64 x y)
+  `(the-word64 (lisp:logand (the-word64 ,x) (the-word64 ,y))))
+(define-syntax (prim.or-word64 x y)
+  `(the-word64 (lisp:logior (the-word64 ,x) (the-word64 ,y))))
+(define-syntax (prim.xor-word64 x y)
+  `(the-word64 (lisp:logxor (the-word64 ,x) (the-word64 ,y))))
+(define-syntax (prim.not-word64 x)
+  `(wrap-word64 (lisp:lognot (the-word64 ,x))))
+(define-syntax (prim.eq-word64 x y)
+  `(lisp:= (the-word64 ,x) (the-word64 ,y)))
+(define-syntax (prim.lt-word64 x y)
+  `(lisp:< (the-word64 ,x) (the-word64 ,y)))
+(define-syntax (prim.le-word64 x y)
+  `(lisp:<= (the-word64 ,x) (the-word64 ,y)))
+;; The counts are not negative here, for a constant one; a function is
+;; called for the others, for which a negative one is an Overflow.
+(define-syntax (prim.shift-left-word64 x n)
+  (if (and (integer? n) (<= 0 n 63))
+      `(wrap-word64 (lisp:ash (the-word64 ,x) ,n))
+      `(shift-left-word64 ,x ,n)))
+(define-syntax (prim.shift-right-word64 x n)
+  (if (and (integer? n) (<= 0 n 63))
+      `(the-word64 (lisp:ash (the-word64 ,x) ,(- n)))
+      `(shift-right-word64 ,x ,n)))
+
+(define (shift-left-word64 x n)
+  (declare (type (lisp:unsigned-byte 64) x) (type fixnum n))
+  (cond ((< n 0) (int-overflow))
+	((> n 63) 0)
+	(else
+	 (wrap-word64 (lisp:ash x (lisp:the (lisp:integer 0 63) n))))))
+(define (shift-right-word64 x n)
+  (declare (type (lisp:unsigned-byte 64) x) (type fixnum n))
+  (cond ((< n 0) (int-overflow))
+	((> n 63) 0)
+	(else
+	 (the-word64 (lisp:ash x (- (lisp:the (lisp:integer 0 63) n)))))))
+
+;; to the left; a negative count rotates to the right
+(define-syntax (prim.rotate-word64 x n)
+  (if (and (integer? n) (< 0 n 64))
+      (let ((v (gensym)))
+	`(let ((,v (the-word64 ,x)))
+	   (declare (type (lisp:unsigned-byte 64) ,v))
+	   (the-word64 (lisp:logior (wrap-word64 (lisp:ash ,v ,n))
+				    (lisp:ash ,v ,(- n 64))))))
+      `(rotate-word64 ,x ,n)))
+(define (rotate-word64 x n)
+  (declare (type (lisp:unsigned-byte 64) x) (type fixnum n))
+  (let ((r (lisp:logand n 63)))
+    (the-word64
+      (lisp:logior (wrap-word64 (lisp:ash x (lisp:the (lisp:integer 0 63) r)))
+		   (if (eqv? r 0) 0 (lisp:ash x (- r 64)))))))
+
+(define-syntax (prim.plus-int64 x y)
+  `(word64->int64 (lisp:+ (the-int64 ,x) (the-int64 ,y))))
+(define-syntax (prim.minus-int64 x y)
+  `(word64->int64 (lisp:- (the-int64 ,x) (the-int64 ,y))))
+(define-syntax (prim.mul-int64 x y)
+  `(word64->int64 (lisp:* (the-int64 ,x) (the-int64 ,y))))
+(define-syntax (prim.and-int64 x y)
+  `(the-int64 (lisp:logand (the-int64 ,x) (the-int64 ,y))))
+(define-syntax (prim.or-int64 x y)
+  `(the-int64 (lisp:logior (the-int64 ,x) (the-int64 ,y))))
+(define-syntax (prim.xor-int64 x y)
+  `(the-int64 (lisp:logxor (the-int64 ,x) (the-int64 ,y))))
+(define-syntax (prim.not-int64 x)
+  `(the-int64 (lisp:lognot (the-int64 ,x))))
+(define-syntax (prim.eq-int64 x y)
+  `(lisp:= (the-int64 ,x) (the-int64 ,y)))
+(define-syntax (prim.lt-int64 x y)
+  `(lisp:< (the-int64 ,x) (the-int64 ,y)))
+(define-syntax (prim.le-int64 x y)
+  `(lisp:<= (the-int64 ,x) (the-int64 ,y)))
+(define-syntax (prim.shift-left-int64 x n)
+  (if (and (integer? n) (<= 0 n 63))
+      `(word64->int64 (lisp:ash (wrap-word64 (the-int64 ,x)) ,n))
+      `(shift-left-int64 ,x ,n)))
+(define-syntax (prim.shift-right-int64 x n)
+  (if (and (integer? n) (<= 0 n 63))
+      `(the-int64 (lisp:ash (the-int64 ,x) ,(- n)))
+      `(shift-right-int64 ,x ,n)))
+
+(define (shift-left-int64 x n)
+  (declare (type (lisp:signed-byte 64) x) (type fixnum n))
+  (cond ((< n 0) (int-overflow))
+	((> n 63) 0)
+	(else
+	 (word64->int64 (lisp:ash (wrap-word64 x) (lisp:the (lisp:integer 0 63) n))))))
+(define (shift-right-int64 x n)
+  (declare (type (lisp:signed-byte 64) x) (type fixnum n))
+  (if (< n 0)
+      (int-overflow)
+      (the-int64 (lisp:ash x (- (lisp:the (lisp:integer 0 63) (if (> n 63) 63 n)))))))
+
+;; of an Integer
+(define-syntax (prim.integer-to-word64 x)
+  `(the-word64 (lisp:ldb (lisp:byte 64 0) (the-integer ,x))))
+(define (prim.integer-to-int64 x)
+  (declare (type integer x))
+  (the-int64 (if (lisp:typep x '(lisp:signed-byte 64)) x (wrap-signed 64 x))))
+
+;; the low N bits (at most 32) of an Int, as an unsigned or signed number
+(define-syntax (low-bits n x)
+  `(the-fixnum (lisp:logand (the-fixnum ,x) ,(- (lisp:ash 1 n) 1))))
+(define-syntax (low-bits-signed n x)
+  (let ((v     (gensym))
+	(sign  (lisp:ash 1 (- n 1))))
+    `(let ((,v (lisp:logand (the-fixnum ,x) ,(- (* 2 sign) 1))))
+       (declare (type (lisp:unsigned-byte ,n) ,v))
+       (the-fixnum (- (lisp:logxor ,v ,sign) ,sign)))))
+
+(define-syntax (prim.narrow-word8 x) `(low-bits 8 ,x))
+(define-syntax (prim.narrow-word16 x) `(low-bits 16 ,x))
+(define-syntax (prim.narrow-word32 x) `(low-bits 32 ,x))
+(define-syntax (prim.narrow-int8 x) `(low-bits-signed 8 ,x))
+(define-syntax (prim.narrow-int16 x) `(low-bits-signed 16 ,x))
+(define-syntax (prim.narrow-int32 x) `(low-bits-signed 32 ,x))
+
+(define-syntax (rotate-small bits x n)
+  (if (and (integer? n) (< 0 n bits))
+      (let ((v (gensym)))
+	`(let ((,v (the-fixnum ,x)))
+	   (declare (type (lisp:unsigned-byte ,bits) ,v))
+	   (the-fixnum (lisp:logior (lisp:logand (lisp:ash ,v ,n)
+						 ,(- (lisp:ash 1 bits) 1))
+				    (lisp:ash ,v ,(- n bits))))))
+      `(rotate-small-word ,bits ,x ,n)))
+(define (rotate-small-word bits x n)
+  (declare (type (lisp:unsigned-byte 32) x) (type (lisp:integer 8 32) bits)
+	   (type fixnum n))
+  (let ((r (lisp:logand n (- bits 1))))
+    (the-fixnum
+      (lisp:logior (lisp:logand (lisp:ash x (lisp:the (lisp:integer 0 31) r))
+				(- (lisp:ash 1 bits) 1))
+		   (lisp:ash x (lisp:the (lisp:integer -32 -1) (- r bits)))))))
+(define-syntax (prim.rotate-word8 x n) `(rotate-small 8 ,x ,n))
+(define-syntax (prim.rotate-word16 x n) `(rotate-small 16 ,x ,n))
+(define-syntax (prim.rotate-word32 x n) `(rotate-small 32 ,x ,n))
 
 ;;; shiftL and shiftR: a negative count is an Overflow, as in GHC.
 (define (prim.shift-left-int x n)

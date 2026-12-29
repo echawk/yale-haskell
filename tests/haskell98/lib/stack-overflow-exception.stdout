@@ -1,0 +1,6 @@
+Left stack overflow
+caught: stack overflow
+not an ErrorCall: stack overflow
+stack overflow
+asynchronous: thread killed
+Just "thread killed"

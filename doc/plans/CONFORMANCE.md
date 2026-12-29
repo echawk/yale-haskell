@@ -82,7 +82,7 @@ doc/harness/baselines.md).  Of the other 212:
 | 8 | Foreign imports: all `wrapper` types, `getProgArgv`, tests that link C given to GHCi | fed001, ffi022 | `backend/interface-codegen.mumble` |
 | 7 | Processes: `runProcess`; tests with helper programs in C that the runner does not build | process007 | `lib/haskell98/System/Process.hs` |
 | 7 | Modules of GHC's own: GHC.Num.BigNat, GHC.Utils | T18359 | `lib/haskell98/GHC/` |
-| 5 | ApplicativeDo groups statements only in the simplest case | ado001 | `cfn/` |
+| 1 | ApplicativeDo's best grouping (`-foptimal-applicative-do`) | ado-optimal | `prec/scope.mumble` |
 | 5 | Static pointers | T12622 | |
 | 4 | Records: `''R` of a type that a splice declares, record pattern synonyms that share a field, `getField` in an instance whose variable only its context mentions | T11228, overloadedrecfldsrun07 | `src/compiler/tdecl/` |
 | 4 | Slower than 90 s | quotRem2Large, ffi020 | |

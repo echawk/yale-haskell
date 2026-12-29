@@ -10,10 +10,14 @@
   (require flic)
   (unit call-arity
 	(source-filename "call-arity.mumble"))
+  (unit group-arity
+	(source-filename "group-arity.mumble"))
   (unit optimize
 	(source-filename "optimize.mumble"))
   (unit float-out
 	(source-filename "float-out.mumble"))
+  (unit usage
+	(source-filename "usage.mumble"))
   (unit strictness
 	(source-filename "strictness.mumble"))
   (unit box

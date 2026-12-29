@@ -5,7 +5,8 @@ module PreludeCore (
     Ord((<), (<=), (>=), (>), max, min, compare),
     Bounded(minBound, maxBound),
     Num((+), (-), (*), negate, abs, signum, fromInteger),
-    Integral(quot, rem, div, mod, quotRem, divMod, even, odd, toInteger),
+    Integral(quot, rem, div, mod, quotRem, divMod, even, odd, toInteger,
+	     gcdOf),
     Fractional((/), recip, fromRational),
     Floating(pi, exp, log, sqrt, (**), logBase,
 	     sin, cos, tan, asin, acos, atan,
@@ -137,6 +138,13 @@ class  (Real a, Enum a) => Integral a  where
     quotRem, divMod	:: a -> a -> (a,a)
     even, odd		:: a -> Bool
     toInteger		:: a -> Integer
+    -- gcd; hidden from programs (globals.mumble's *hidden-prelude-names*)
+    gcdOf		:: a -> a -> a
+
+    -- gcd 0 0 is 0, as in Haskell 2010 and GHC (Haskell 98 left it undefined)
+    gcdOf x y		=  gcd' (abs x) (abs y)
+			   where gcd' x 0  =  x
+				 gcd' x y  =  gcd' y (x `rem` y)
 
     n `quot` d		=  q  where (q,r) = quotRem n d
     n `rem` d		=  r  where (q,r) = quotRem n d
@@ -215,9 +223,7 @@ class  (RealFrac a, Floating a) => RealFloat a  where
     significand x	=  encodeFloat m (- floatDigits x)
 			   where (m,_) = decodeFloat x
 
-    scaleFloat k x	=  if x == 0 || isNaN x || isInfinite x then x
-			   else encodeFloat m (n+k)
-			   where (m,n) = decodeFloat x
+    scaleFloat		=  encodeScaled
 
     -- The IEEE predicates are computed with comparisons only, since the
     -- runtime has no float primitives for them and SBCL traps on
@@ -398,8 +404,12 @@ instance  Functor []  where
 
 instance  Monad []  where
     m >>= k		=  concatMap k m
+    m >> k		=  concatMap (\_ -> k) m
     return x		=  [x]
     fail s		=  []
+    {-# (>>=) :: Inline #-}
+    {-# (>>) :: Inline #-}
+    {-# return :: Inline #-}
 
 mapM			:: Monad m => (a -> m b) -> [a] -> m [b]
 mapM f []		=  return []
@@ -683,6 +693,7 @@ instance  Integral Int	where
     even		=  primEvenInt
     odd			=  primOddInt
     toInteger		=  primIntToInteger
+    gcdOf		=  primGcdInt
 
 instance  Integral Integer  where
     quot		=  primQuotInteger
@@ -694,6 +705,7 @@ instance  Integral Integer  where
     even		=  primEvenInteger
     odd			=  primOddInteger
     toInteger x		=  x
+    gcdOf		=  primGcdInteger
 
 instance  Ix Int  where
     range (m,n)		=  [m..n]
@@ -940,18 +952,25 @@ expm1Real x
   | True = exp x - 1
 
 
+-- scaleFloat for any type and any count
+encodeScaled		:: RealFloat a => Int -> a -> a
+encodeScaled k x	=  if x == 0 || isNaN x || isInfinite x then x
+			   else encodeFloat m (n+k)
+			   where (m,n) = decodeFloat x
+
 instance  RealFrac Float  where
-    properFraction	=  floatProperFraction
+    properFraction x	=  (fromInteger (primTruncateFloat x), primFractionFloat x)
+    truncate x		=  fromInteger (primTruncateFloat x)
+    round x		=  fromInteger (primRoundFloat x)
+    ceiling x		=  fromInteger (primCeilingFloat x)
+    floor x		=  fromInteger (primFloorFloat x)
 
 instance  RealFrac Double  where
-    properFraction	=  floatProperFraction
-
-floatProperFraction x
-	| n >= 0	=  (fromInteger m * fromInteger b ^ n, 0)
-	| otherwise	=  (fromInteger w, encodeFloat r n)
-			where (m,n) = decodeFloat x
-			      b     = floatRadix x
-			      (w,r) = quotRem m (b^(-n))
+    properFraction x	=  (fromInteger (primTruncateDouble x), primFractionDouble x)
+    truncate x		=  fromInteger (primTruncateDouble x)
+    round x		=  fromInteger (primRoundDouble x)
+    ceiling x		=  fromInteger (primCeilingDouble x)
+    floor x		=  fromInteger (primFloorDouble x)
 
 instance  RealFloat Float  where
     floatRadix _	=  primFloatRadix
@@ -960,6 +979,12 @@ instance  RealFloat Float  where
     decodeFloat		=  primDecodeFloat
     encodeFloat		=  primEncodeFloat
     isNegativeZero x	=  x == 0 && primFloatSignFloat x < 0
+    exponent		=  primExponentFloat
+    scaleFloat k x	=  if k >= -126 && k <= 127 then x * primTwoToFloat k
+			   else encodeScaled k x
+    isNaN		=  primIsNaNFloat
+    isInfinite		=  primIsInfiniteFloat
+    isDenormalized	=  primIsDenormalizedFloat
 
 instance  RealFloat Double  where
     floatRadix _	=  primDoubleRadix
@@ -968,6 +993,12 @@ instance  RealFloat Double  where
     decodeFloat		=  primDecodeDouble
     encodeFloat		=  primEncodeDouble
     isNegativeZero x	=  x == 0 && primFloatSignDouble x < 0
+    exponent		=  primExponentDouble
+    scaleFloat k x	=  if k >= -1022 && k <= 1023 then x * primTwoToDouble k
+			   else encodeScaled k x
+    isNaN		=  primIsNaNDouble
+    isInfinite		=  primIsInfiniteDouble
+    isDenormalized	=  primIsDenormalizedDouble
 
 instance  Enum Float  where
     succ x		=  x + 1
