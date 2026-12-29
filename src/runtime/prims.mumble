@@ -544,6 +544,113 @@
       `(encode-double ,m ,e)))
 
 
+;;; RealFrac's methods, which give an Integer: a float within the range of
+;;; a fixnum is truncated by one instruction, and any other is whole.
+;;; round takes a half to the even number, as Common Lisp's does.
+
+;;; A float outside that range, an infinity (2 ^ 1024) or a NaN.
+(define (whole-float x)
+  (the-integer (float->rational x)))
+
+;;; Code for METHOD of the TYPE's value X; LIMIT is less than 2 ^ 62.
+(define-syntax (whole-number method x type limit)
+  (let ((v (gensym))
+	(q (gensym)))
+    `(let ((,v ,x))
+       (declare (type ,type ,v))
+       (if (and (lisp:< ,(- limit) ,v) (lisp:< ,v ,limit))
+	   ,(case method
+	      ((truncate) `(lisp:values (lisp:truncate ,v)))
+	      ((round)    `(lisp:values (lisp:round ,v)))
+	      ((floor)
+	       `(let ((,q (lisp:values (lisp:truncate ,v))))
+		  (if (lisp:< ,v (lisp:coerce ,q ',type)) (1- ,q) ,q)))
+	      (else
+	       `(let ((,q (lisp:values (lisp:truncate ,v))))
+		  (if (lisp:> ,v (lisp:coerce ,q ',type)) (1+ ,q) ,q))))
+	   (whole-float ,v)))))
+
+(define-syntax (prim.truncate-float x)
+  `(whole-number truncate ,x lisp:single-float 4.0f18))
+(define-syntax (prim.round-float x)
+  `(whole-number round ,x lisp:single-float 4.0f18))
+(define-syntax (prim.floor-float x)
+  `(whole-number floor ,x lisp:single-float 4.0f18))
+(define-syntax (prim.ceiling-float x)
+  `(whole-number ceiling ,x lisp:single-float 4.0f18))
+(define-syntax (prim.truncate-double x)
+  `(whole-number truncate ,x lisp:double-float 4.0d18))
+(define-syntax (prim.round-double x)
+  `(whole-number round ,x lisp:double-float 4.0d18))
+(define-syntax (prim.floor-double x)
+  `(whole-number floor ,x lisp:double-float 4.0d18))
+(define-syntax (prim.ceiling-double x)
+  `(whole-number ceiling ,x lisp:double-float 4.0d18))
+
+;;; What properFraction leaves; no negative zero, as decodeFloat gives none.
+(define-syntax (fraction-of x type limit)
+  (let ((v (gensym))
+	(r (gensym)))
+    `(let ((,v ,x))
+       (declare (type ,type ,v))
+       (if (and (lisp:< ,(- limit) ,v) (lisp:< ,v ,limit))
+	   (let ((,r (lisp:- ,v (lisp:coerce (lisp:values (lisp:truncate ,v)) ',type))))
+	     (declare (type ,type ,r))
+	     (if (lisp:zerop ,r) (lisp:coerce 0 ',type) ,r))
+	   (lisp:coerce 0 ',type)))))
+(define-syntax (prim.fraction-float x)
+  `(fraction-of ,x lisp:single-float 4.0f18))
+(define-syntax (prim.fraction-double x)
+  `(fraction-of ,x lisp:double-float 4.0d18))
+
+
+;;; RealFloat's methods.  An infinity and a NaN have the exponent after the
+;;; largest (decode-float-normalised).
+
+(define (float-exponent x)
+  (cond ((lisp:zerop x) 0)
+	((or (float-nan? x) (lisp:= (lisp:abs x) (float-infinity-like x)))
+	 (1+ (if (lisp:typep x 'lisp:double-float) prim.double-max-exp prim.float-max-exp)))
+	(else
+	 (lisp:nth-value 1 (lisp:decode-float x)))))
+
+(define-syntax (prim.exponent-float x)
+  `(the-fixnum (float-exponent (the-single-float ,x))))
+
+(define (prim.exponent-double x)
+  (declare (type lisp:double-float x))
+  #+(and sbcl 64-bit)
+  (let ((biased (lisp:ldb (lisp:byte 11 20) (sb-kernel:double-float-high-bits x))))
+    (if (lisp:< 0 biased 2047)
+	(- biased 1022)
+	(float-exponent x)))
+  #-(and sbcl 64-bit)
+  (float-exponent x))
+
+;;; 2 ^ K, for a K whose power is a normal number
+(define-syntax (prim.two-to-float k)
+  #+sbcl `(sb-kernel:make-single-float
+	   (lisp:ash (the (lisp:integer 1 254) (+ (the-fixnum ,k) 127)) 23))
+  #-sbcl `(lisp:scale-float 1.0f0 (the-fixnum ,k)))
+(define-syntax (prim.two-to-double k)
+  #+sbcl `(sb-kernel:make-double-float
+	   (lisp:ash (the (lisp:integer 1 2046) (+ (the-fixnum ,k) 1023)) 20) 0)
+  #-sbcl `(lisp:scale-float 1.0d0 (the-fixnum ,k)))
+
+(define-syntax (prim.is-nan-float x)
+  `(float-nan? (the-single-float ,x)))
+(define-syntax (prim.is-nan-double x)
+  `(float-nan? (the-double-float ,x)))
+(define-syntax (prim.is-infinite-float x)
+  `(lisp:> (lisp:abs (the-single-float ,x)) lisp:most-positive-single-float))
+(define-syntax (prim.is-infinite-double x)
+  `(lisp:> (lisp:abs (the-double-float ,x)) lisp:most-positive-double-float))
+(define-syntax (prim.is-denormalized-float x)
+  `(lisp:< 0.0f0 (lisp:abs (the-single-float ,x)) lisp:least-positive-normalized-single-float))
+(define-syntax (prim.is-denormalized-double x)
+  `(lisp:< 0.0d0 (lisp:abs (the-double-float ,x)) lisp:least-positive-normalized-double-float))
+
+
 ;;; Integral
 
 (define-syntax (prim.eq-int i1 i2)

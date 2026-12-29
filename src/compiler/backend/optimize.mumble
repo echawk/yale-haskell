@@ -53,9 +53,9 @@
 ;;; If the foldr optimization is enabled, bind the corresponding
 ;;; variables to these values instead of the defaults.
 
-(define *foldr-max-optimize-iterations* 15)
-(define *foldr-optimize-foldr-iteration* 8)
-(define *foldr-optimize-build-iteration* 5)
+(define *foldr-max-optimize-iterations* 17)
+(define *foldr-optimize-foldr-iteration* 10)
+(define *foldr-optimize-build-iteration* 7)
 
 
 ;;; Some random other variables
@@ -158,7 +158,7 @@
 ;;; small functions in the form they are seen to be small in; early, so that what an inlined
 ;;; body and its place make of each other goes through the other passes,
 ;;; and in the end.
-(define *usage-iterations* '(3 4 5 6))
+(define *usage-iterations* '(2 3 4 5 6 7 8))
 
 ;;; The functions that the next pass inlines at their one call.
 (define *used-once* '())
@@ -198,8 +198,11 @@
     (let* ((start-size (flic-size object *optimize-growth-cap*))
 	   (sizes (list start-size))        ; after each pass, the last first
 	   (stopped? '#f))
-     (dotimes (i (dynamic *max-optimize-iterations*))
-      (when (not stopped?)
+     ;; after the last pass planned, more as long as each changes something
+     (dotimes (i (* 2 (dynamic *max-optimize-iterations*)))
+      (when (and (not stopped?)
+		 (or (< i (dynamic *max-optimize-iterations*))
+		     (not (eqv? (car sizes) (cadr sizes)))))
       (dynamic-let ((*current-optimize-iteration*  i))
 ;; debug	    (*duplicate-object-table*      (make-table)))
 	(when (memq 'optimize-extra (dynamic *printers*))
@@ -214,7 +217,7 @@
 			(nreverse (dynamic *new-specializations*))))
 	  (setf (dynamic *new-specializations*) '()))
 	;; early enough for foldr/build and float-out to see the result
-	(when (and (memv i '(3 5 7 9))
+	(when (and (memv i '(3 5 7 9 11))
 		   (do-optimization? 'arity)
 		   (do-optimization? 'inline)
 		   (raise-group-arities object))
@@ -473,7 +476,16 @@
 			     ;; a loop breaker, as in GHC
 			     '#f)
 			    ((var-force-inline? var) '#t)
-			    ((and toplevel? (memq var *used-once*)) '#t)
+			    ;; a specialization may call itself by now: its
+			    ;; calls through a dictionary become calls of it
+			    ((and toplevel?
+				  (memq var *used-once*)
+				  (not (flic-find
+					 (lambda (e)
+					   (and (is-type? 'flic-ref e)
+						(eq? (flic-ref-var e) var)))
+					 new-val)))
+			     '#t)
 			    (else
 			     (and (not (var-selector-fn? var))
 				  (can-inline?
@@ -1209,6 +1221,8 @@
 	 (function optimize-foldr-aux))
 	((eq? var (core-symbol "build"))
 	 (function optimize-build))
+	((eq? var (core-symbol "primAppend"))
+	 (function optimize-append))
 	((eq? var (core-symbol "primIntegerToInt"))
 	 (function optimize-integer-to-int))
 	((eq? var (core-symbol "primIntToInteger"))
@@ -1314,7 +1328,7 @@
 (define (optimize-foldr-aux fn args)
   (let ((k     (car args))
 	(z     (cadr args))
-	(l     (caddr args))
+	(l     (known-list (caddr args)))
 	(tail  (cdddr args)))
     (cond ((and (is-type? 'flic-pack k)
 		(eq? (flic-pack-con k) (core-symbol ":"))
@@ -1335,8 +1349,7 @@
 	   (values
 	     (car (flic-app-args l))
 	     (cons k (cons z tail))))
-	  ((and (is-type? 'flic-pack l)
-		(eq? (flic-pack-con l) (core-symbol "Nil")))
+	  ((nil-pack? l)
 	   ;; foldr k z [] ==> z
 	   (record-hack 'foldr-nil-identity)
 	   (values z tail))
@@ -1346,10 +1359,7 @@
 	   (optimize-foldr-aux
 	     fn
 	     (cons k (cons z (cons (expand-string-constant l) tail)))))
-	  ((and (is-type? 'flic-app l)
-		(is-type? 'flic-pack (flic-app-fn l))
-		(eq? (flic-pack-con (flic-app-fn l)) (core-symbol ":"))
-		(eqv? (length (flic-app-args l)) 2))
+	  ((cons-app? l)
 	   ;; foldr k z x:xs ==> let c = k in c x (foldr c z xs)
 	   (record-hack 'foldr-cons-identity)
 	   (let ((x     (car (flic-app-args l)))
@@ -1370,6 +1380,20 @@
 	   (setf (flic-let-body l)
 		 (optimize-foldr fn (list k z (flic-let-body l))))
 	   (values l tail))
+	  ((seq-app? l)
+	   ;; foldr k z (seq x l) ==> seq x (foldr k z l)
+	   (record-hack 'foldr-hoist-seq)
+	   (setf (cadr (flic-app-args l))
+		 (optimize-foldr fn (list k z (cadr (flic-app-args l)))))
+	   (values l tail))
+	  ((if-with-nil? l)
+	   ;; foldr k z (if c then l else []) ==>
+	   ;;   let z' = z in if c then foldr k z' l else z'
+	   ;; as a guard in the list monad or a comprehension leaves it
+	   (record-hack 'foldr-push-into-if)
+	   (values (push-into-if-with-nil
+		    (lambda (l z) (optimize-foldr fn (list k z l))) l z)
+		   tail))
 	  ((not (eqv? (the fixnum (dynamic *current-optimize-iteration*))
 		      (the fixnum (dynamic *optimize-foldr-iteration*))))
 	   ;; Hope for more optimizations later.
@@ -1392,6 +1416,82 @@
 		 (do-lambda-to-let-aux new-fn args)
 		 (values new-fn args))))
 	  )))
+
+
+;;; What the identities above and below look for.
+
+(define (nil-pack? exp)
+  (and (is-type? 'flic-pack exp)
+       (eq? (flic-pack-con exp) (core-symbol "Nil"))))
+
+(define (cons-app? exp)
+  (and (is-type? 'flic-app exp)
+       (is-type? 'flic-pack (flic-app-fn exp))
+       (eq? (flic-pack-con (flic-app-fn exp)) (core-symbol ":"))
+       (eqv? (length (flic-app-args exp)) 2)))
+
+(define (seq-app? exp)
+  (and (is-type? 'flic-app exp)
+       (is-type? 'flic-ref (flic-app-fn exp))
+       (seq-var? (flic-ref-var (flic-app-fn exp)))
+       (eqv? (length (flic-app-args exp)) 2)))
+
+(define (if-with-nil? exp)
+  (and (is-type? 'flic-if exp)
+       (or (nil-pack? (flic-if-then-exp exp))
+	   (nil-pack? (flic-if-else-exp exp)))))
+
+;;; The expression, or for a variable bound to a list of one constant, as
+;;; `return ()' is, that list.
+(define (known-list exp)
+  (let ((value (and (is-type? 'flic-ref exp)
+		    (var-toplevel? (flic-ref-var exp))
+		    (var-value (flic-ref-var exp)))))
+    (if (and value (cons-app? value) (nil-pack? (cadr (flic-app-args value))))
+	(copy-flic-top value)
+	exp)))
+
+;;; EXP, if c then l1 else l2, one of them []: (F l1 z') and (F l2 z') in
+;;; their place, z' bound to Z.
+(define (push-into-if-with-nil f exp z)
+  (let ((var (init-flic-var (create-temp-var 'z) z '#f)))
+    (setf (flic-if-then-exp exp)
+	  (funcall f (flic-if-then-exp exp) (make-flic-ref var)))
+    (setf (flic-if-else-exp exp)
+	  (funcall f (flic-if-else-exp exp) (make-flic-ref var)))
+    (make-flic-let (list var) exp '#f)))
+
+;;; primAppend, what foldr (:) becomes: put next to where the first list
+;;; ends, and gone when that is seen.
+
+(define (make-append l ys)
+  (multiple-value-bind (fn args)
+      (optimize-append (make-flic-ref (core-symbol "primAppend")) (list l ys))
+    (maybe-make-app fn args)))
+
+(define (optimize-append fn args)
+  (let ((l    (known-list (car args)))
+	(ys   (cadr args))
+	(tail (cddr args)))
+    (cond ((nil-pack? l)
+	   (values ys tail))
+	  ((nil-pack? ys)
+	   (values l tail))
+	  ((cons-app? l)
+	   (setf (cadr (flic-app-args l))
+		 (make-append (cadr (flic-app-args l)) ys))
+	   (values l tail))
+	  ((is-type? 'flic-let l)
+	   (setf (flic-let-body l) (make-append (flic-let-body l) ys))
+	   (values l tail))
+	  ((seq-app? l)
+	   (setf (cadr (flic-app-args l))
+		 (make-append (cadr (flic-app-args l)) ys))
+	   (values l tail))
+	  ((if-with-nil? l)
+	   (values (push-into-if-with-nil (function make-append) l ys) tail))
+	  (else
+	   (values fn args)))))
 
 
 ;;; Mess with compile-time expansion of short string constants.
@@ -2878,6 +2978,11 @@
 	  lambda-vars recursive-vars (the fixnum (1- c))))
 	((or flic-const flic-pack)
 	 (values (the fixnum (1- c)) lambda-vars))
+	(flic-if
+	 (simple-function-body-1/l
+	   (list (flic-if-test-exp exp) (flic-if-then-exp exp)
+		 (flic-if-else-exp exp))
+	   lambda-vars recursive-vars c))
 	(else
          ;; case & let & lambda not allowed.
 	 (values -1 '())))))
@@ -3361,7 +3466,7 @@
 
 (define *specialize?* '#t)
 (define *specialize-first-iteration* 1)
-(define *specialize-last-iteration* 9)   ; with foldr's 15 iterations
+(define *specialize-last-iteration* 11)   ; with foldr's 17 iterations
 (define *specialize-max-per-module* 200)
 
 ;;; YALE_HASKELL_SPECIALIZE_MAX overrides the budget, for measurements.

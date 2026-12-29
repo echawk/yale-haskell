@@ -14,9 +14,11 @@
 ;;; which leaves less code to compile.
 ;;;
 ;;; The pass walks from the bindings that must stay: what the module
-;;; exports, and all that the compiler named itself (dictionaries, methods,
-;;; specializations: something other than the module's code may refer to
-;;; them).  It runs after some of the optimizer's passes; those it finds
+;;; exports, and all that the compiler named itself (dictionaries and
+;;; methods: something other than the module's code may refer to them).  A
+;;; specialization (f@spec) is inlined too when used once, but stays: a call
+;;; that turns up in a later pass may be given the same one, and what is
+;;; unused in the end goes then (remove-unused-specializations).  It runs after some of the optimizer's passes; those it finds
 ;;; used once, the next one inlines.  `--optimizers -once' turns it off.
 ;;;
 ;;; Not in the library, some of whose names the compiler puts in programs
@@ -69,7 +71,8 @@
   (when (removable-bindings? object)
     (let ((queue '())
 	  (live  (lisp:make-hash-table :test 'lisp:eq))
-	  (own   (lisp:make-hash-table :test 'lisp:eq)))
+	  (own   (lisp:make-hash-table :test 'lisp:eq))
+	  (specs (map (function cdr) (dynamic *specializations*))))
       (dynamic-let ((*usage-calls*  (lisp:make-hash-table :test 'lisp:eq))
 		    (*usage-others* (lisp:make-hash-table :test 'lisp:eq)))
 	(flet ((mark (var)
@@ -77,20 +80,28 @@
 		   (lisp:setf (lisp:gethash var live) '#t)
 		   (push var queue))))
 	  (dolist (var (flic-let-bindings object))
-	    (if (removable-binding? var)
+	    (if (or (memq var specs) (removable-binding? var))
 		(lisp:setf (lisp:gethash var own) '#t)
 		(mark var)))
 	  (dolist (var constants) (mark var))
-	  (let ((seen (lambda (var) (when (lisp:gethash var own) (mark var)))))
-	    (do () ((null? queue))
-	      (let ((var (pop queue)))
-		(when (var-value var)
-		  (dynamic-let ((*usage-calls* (if (small-exported? var)
-						   (dynamic *usage-others*)
-						   (dynamic *usage-calls*))))
-		    (usage-walk (var-value var) seen)))
-		(when (var-inline-value var)
-		  (usage-walk (var-inline-value var) seen))))))
+	  (let* ((seen (lambda (var) (when (lisp:gethash var own) (mark var))))
+		 (walk-queue
+		  (lambda ()
+		    (do () ((null? queue))
+		      (let ((var (pop queue)))
+			(when (var-value var)
+			  (dynamic-let ((*usage-calls* (if (small-exported? var)
+							   (dynamic *usage-others*)
+							   (dynamic *usage-calls*))))
+			    (usage-walk (var-value var) seen)))
+			(when (var-inline-value var)
+			  (usage-walk (var-inline-value var) seen)))))))
+	    (funcall walk-queue)
+	    ;; what the unused specializations need stays with them
+	    (dynamic-let ((*usage-calls*  (lisp:make-hash-table :test 'lisp:eq))
+			  (*usage-others* (lisp:make-hash-table :test 'lisp:eq)))
+	      (dolist (var specs) (mark var))
+	      (funcall walk-queue))))
 	(setf (flic-let-bindings object)
 	      (lisp:remove-if
 		(lambda (var)

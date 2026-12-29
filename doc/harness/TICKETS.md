@@ -144,6 +144,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-6.7 | Data.Word and Data.Int in machine words | YHS-6.6 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.7.md`, `notes/YHS-6.6.review.md`. |
 | YHS-6.8 | Code written for any monad: superclasses' methods, arities of functions that call each other, derived newtypes' methods | YHS-6.7 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.8.md`, `notes/YHS-6.6.review.md`. |
 | YHS-6.9 | gcd by the host, for exact fractions | YHS-6.8 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.9.md`, `notes/YHS-6.6.review.md`. |
+| YHS-6.10 | The list monad's steps merged, and Double's methods by the host | YHS-6.9 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.10.md`, `notes/YHS-6.6.review.md`. |
 | GATE-6 | Milestone 6 gate | YHS-6.1–6.4 | todo | |
 
 ## Milestone 7 — Runtime performance II
