@@ -20,6 +20,8 @@
   (unit dump-macros
     (require dump-params)
     (source-filename "dump-macros.mumble"))
+  (unit interface-data
+    (source-filename "interface-data.mumble"))
   (unit dump-interface
     (require dump-macros)
     (source-filename "dump-interface.mumble"))

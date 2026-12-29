@@ -156,7 +156,7 @@ file can be read; `show` of a caught `ErrorCall` is the message alone.
 |---|---|
 | `Cannot find module M` | add `-i DIR`, or `--package-db` for an installed package; `mcabal -r install PKG` if it is not installed |
 | ``The variable `<$>' is not in scope`` (or `traverse`, `Semigroup`, ...) | the program expects base's Prelude: `--modern-prelude` or `--ghc2021` |
-| a program is slow only the first time | it is being compiled; later runs use the cache |
+| a program is slow only the first time | it is being compiled, with the library modules it imports; later runs use the cache. `make warm` compiles the common library modules ahead |
 | `stack overflow` (status 2) | deep recursion: `YALE_HASKELL_STACK_MB=2048` gives the program more stack |
 | a compile seems stuck | `YALE_HASKELL_TRACE=1` prints each unit and phase with its time |
 | a Lisp error or a crash | `YALE_HASKELL_DEBUG=1` prints a Lisp backtrace |

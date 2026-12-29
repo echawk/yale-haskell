@@ -1,0 +1,127 @@
+;;; interface-data.mumble -- interface files as data
+;;;
+;;; An interface file is code that builds a module's definitions when it is
+;;; loaded (dump-interface.mumble), once.  Compiling that code took the Lisp
+;;; compiler longer than everything else about a library module together
+;;; (Data.Map, Control.Monad.State and Data.Text: 22 of 34 seconds, and on
+;;; ECL most of ten minutes for Template Haskell's).  So the file holds the
+;;; code as a constant, which costs nothing to compile, and run-interface-code
+;;; interprets it.  It does little but call functions with constants, so
+;;; that is as fast as loading it compiled.
+;;;
+;;; encode-interface-code expands the macros when the file is written.  What
+;;; is left is the forms run-interface-form knows: constants, variables,
+;;; quote, function, if, progn, setq, let, let* and calls of global
+;;; functions.  It returns '#f for code with anything else in it, which is
+;;; then compiled as before.
+
+(define (encode-interface-code code)
+  (let ((data (lisp:catch 'cannot-encode
+		(encode-form code))))
+    (when (and (not data) (trace-compile?))
+      (lisp:format lisp:*error-output* "~&  the interface is compiled as code~%"))
+    data))
+
+(define (encode-forms forms)
+  (map (function encode-form) forms))
+
+(define (encode-form x)
+  (cond ((symbol? x)
+	 (multiple-value-bind (y expanded?) (lisp:macroexpand-1 x)
+	   (if expanded? (encode-form y) x)))
+	((not (pair? x)) x)
+	((pair? (car x))
+	 (lisp:throw 'cannot-encode '#f))
+	(else
+	 (case (car x)
+	   ((quote) x)
+	   ((function)
+	    (if (and (pair? (cadr x)) (not (eq? (car (cadr x)) 'lisp:setf)))
+		(lisp:throw 'cannot-encode '#f)
+		x))
+	   ((if lisp:progn)
+	    (cons (car x) (encode-forms (cdr x))))
+	   ((lisp:setq)
+	    (if (eqv? (length x) 3)
+		(list 'lisp:setq (cadr x) (encode-form (caddr x)))
+		(lisp:throw 'cannot-encode '#f)))
+	   ((lisp:the) (encode-form (caddr x)))
+	   ((lisp:locally) (encode-body (cdr x)))
+	   ((lisp:let lisp:let*)
+	    (list (car x)
+		  (map (lambda (b)
+			 (if (pair? b)
+			     (list (car b) (encode-form (cadr b)))
+			     (list b '#f)))
+		       (cadr x))
+		  (encode-body (cddr x))))
+	   (else
+	    (if (lisp:special-operator-p (car x))
+		(lisp:throw 'cannot-encode '#f)
+		(multiple-value-bind (y expanded?) (lisp:macroexpand-1 x)
+		  (if expanded?
+		      (encode-form y)
+		      (cons (car x) (encode-forms (cdr x)))))))))))
+
+(define (encode-body forms)
+  (let ((forms (lisp:remove-if
+		 (lambda (f) (and (pair? f) (eq? (car f) 'lisp:declare)))
+		 forms)))
+    (if (and (pair? forms) (null? (cdr forms)))
+	(encode-form (car forms))
+	(cons 'lisp:progn (encode-forms forms)))))
+
+
+;;; ENV: the let variables, ((name . value) ...).
+
+(define (run-interface-code x)
+  (run-interface-form x '()))
+
+(define (run-interface-form x env)
+  (cond ((symbol? x)
+	 (let ((local (assq x env)))
+	   (if local (cdr local) (lisp:symbol-value x))))
+	((not (pair? x)) x)
+	(else
+	 (let ((op   (car x))
+	       (args (cdr x)))
+	   (case op
+	     ((quote) (car args))
+	     ((lisp:progn)
+	      (let ((value '#f))
+		(dolist (a args)
+		  (setf value (run-interface-form a env)))
+		value))
+	     ((lisp:let lisp:let*)
+	      (let ((inner env))
+		(dolist (b (car args))
+		  (push (cons (car b)
+			      (run-interface-form (cadr b)
+						  (if (eq? op 'lisp:let) env inner)))
+			inner))
+		(run-interface-form (cadr args) inner)))
+	     ((lisp:setq)
+	      (let ((value (run-interface-form (cadr args) env))
+		    (local (assq (car args) env)))
+		(if local
+		    (setf (cdr local) value)
+		    (setf (lisp:symbol-value (car args)) value))
+		value))
+	     ((if)
+	      (if (run-interface-form (car args) env)
+		  (run-interface-form (cadr args) env)
+		  (if (null? (cddr args))
+		      '#f
+		      (run-interface-form (caddr args) env))))
+	     ((function) (lisp:fdefinition (car args)))
+	     (else
+	      (let ((fn (lisp:symbol-function op)))
+		(cond ((null? args) (funcall fn))
+		      ((null? (cdr args))
+		       (funcall fn (run-interface-form (car args) env)))
+		      ((null? (cddr args))
+		       (funcall fn (run-interface-form (car args) env)
+				(run-interface-form (cadr args) env)))
+		      (else
+		       (apply fn (map (lambda (a) (run-interface-form a env))
+				      args)))))))))))

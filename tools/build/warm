@@ -1,0 +1,38 @@
+#!/bin/sh
+#
+# warm -- compile the common library modules into the unit cache, so that the
+# first program that imports them does not wait for it (`make warm').
+#
+#   tools/build/warm [-j JOBS]       default: one job per processor
+#
+# The jobs are ordinary runs of bin/yale-haskell that share the cache: one
+# waits for a module that another is compiling.
+
+cd "$(dirname "$0")/../.." || exit 1
+jobs=$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 2)
+[ "$1" = -j ] && jobs=$2
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/yh-warm.XXXXXX") || exit 1
+trap 'rm -rf "$tmp"' EXIT
+
+n=0
+while read -r modules; do
+  n=$((n+1))
+  { for m in $modules; do echo "import qualified $m"; done
+    echo "main = return () :: IO ()"; } > "$tmp/$n.hs"
+done <<'EOF'
+Data.List Data.Char Data.Maybe Data.Ord Data.Function Data.Foldable Data.Traversable Data.Bits Data.Word Data.Int
+Data.Sequence Data.IntMap.Strict Data.IntSet
+Data.Map.Strict Data.Set Data.Tree Data.Graph
+Control.Monad.State Control.Monad.Reader Control.Monad.Writer Control.Monad.Except Control.Monad.RWS
+Data.Text Data.Text.IO Data.Text.Lazy
+Data.ByteString Data.ByteString.Char8 Data.ByteString.Lazy Data.ByteString.Builder
+Data.Array Data.Array.ST Data.Array.Unboxed Data.Array.IO Data.IORef Data.STRef
+System.IO System.Exit System.Environment Control.Exception Control.Concurrent Control.Concurrent.STM Text.Printf Text.Read Debug.Trace
+System.Directory System.Process System.FilePath Data.Time
+GHC.Generics Data.Typeable Data.Coerce Data.Kind Data.Proxy Data.Void Data.List.NonEmpty Data.Semigroup
+EOF
+
+find "$tmp" -name '*.hs' | sort |
+  xargs -n 1 -P "$jobs" bin/yale-haskell --ghc2021 || {
+    echo "warm: a module did not compile" >&2; exit 1; }

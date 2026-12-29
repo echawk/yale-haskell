@@ -94,7 +94,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-3.4c | `(Num a, Num b, a ~ b) =>` instances get wrong code (T2985); a literal pattern under an existential's class (gadt2) | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.4c.md`, `notes/YHS-3.4c.review.md`. |
 | YHS-3.4d | The compiler fails on T5759 and T4235 | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.4c.md`, `notes/YHS-3.4c.review.md`. |
 | YHS-3.5 | Fixpoint round counters | GATE-2 | todo | |
-| YHS-3.6 | Compile-time benchmark | GATE-2 | todo | Cold unit cache: set `YALE_HASKELL_CACHE_DIR` to a fresh directory. |
+| YHS-3.6 | Compile-time benchmark | GATE-2 | done | Done before GATE-2 at the owner's request (2026-12-29); interfaces as data came with it. See `notes/YHS-3.6.md`, `notes/YHS-3.6.review.md`. |
 | YHS-3.7 | HasCallStack with locations | YHS-3.2 | done | Merged into `ng`. See `notes/YHS-3.7.md`, `notes/YHS-3.7.review.md`. |
 | YHS-3.8 | A type with one constructor of one lazy field is its field | — | done | Merged into `ng`. See `notes/YHS-3.8.md`, `notes/YHS-3.8.review.md`. |
 | YHS-3.9 | Error messages: the source line, the cause, a suggestion | YHS-3.2 | done | Added at the owner's request (2026-12-23). Merged into `ng`. See `notes/YHS-3.7.md`, `notes/YHS-3.7.review.md`. |

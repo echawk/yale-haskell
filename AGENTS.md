@@ -197,7 +197,8 @@ make LISP=ecl && YALE_HASKELL_LISP=ecl tests/run-tests -j 8   # ECL (also abcl)
   (`git submodule update --init`; YHS-0.5) and network access.
 - **Missing tools.** mallet and sblint are not installed. Tests needing a
   missing tool (z3, ghc, mallet) must skip with a message, not fail.
-- **Debugging variables.** `YALE_HASKELL_TIME=1`, `YALE_HASKELL_PROFILE=1`,
+- **Debugging variables.** `YALE_HASKELL_TIME=1`, `YALE_HASKELL_PROFILE=1`
+  (`=alloc`, `=compile`),
   `YALE_HASKELL_TRACE`, `YALE_HASKELL_DEBUG=1`, `YALE_HASKELL_NO_SPECIALIZE`
   (`claude-prompt.md` §2). `YALE_HASKELL_LINT=1` checks FLIC and GRIN after
   every pass and names the pass and the definition that break them: set it

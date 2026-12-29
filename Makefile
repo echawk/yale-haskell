@@ -5,6 +5,8 @@
 #   make haskell-1.2  also build the Haskell 1.2 one (the original system)
 #   make test       run the test suite (tests/README.md)
 #   make liquid-test  run yale-liquid's tests (tests/liquid/README.md)
+#   make warm         compile the common library modules now, not when a
+#                     program first imports them (half a minute)
 #   make embed-test   run the tests of Haskell in Lisp files (doc/EMBEDDING.md)
 #   make bench      time the benchmark programs (bench/README.md)
 #   make profile FILE=prog.hs   profile a Haskell 98 program (sb-sprof)
@@ -109,7 +111,7 @@ define step
 	  echo "*** $(1) failed; full log in $(LOGS)/$(1).log"; exit 1; }
 endef
 
-.PHONY: all compiler test liquid-test embed-test bench profile clean ref deps $(ALL_DIALECTS)
+.PHONY: all compiler warm test liquid-test embed-test bench profile clean ref deps $(ALL_DIALECTS)
 .SECONDEXPANSION:
 .SECONDARY:
 
@@ -157,6 +159,10 @@ endif
 
 deps:
 	ocicl install
+
+# The common library modules into the unit cache, before a program needs them
+warm: all
+	@tools/build/warm
 
 # TESTFLAGS: options and paths for tests/run-tests
 test: all

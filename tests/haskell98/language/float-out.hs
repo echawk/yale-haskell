@@ -1,6 +1,8 @@
 -- What a function computes from nothing of its own is computed once for all
 -- its calls (YHS-6.5).  Each count is of the evaluations of an argument of
 -- `count'; .stdout is ghc -O1's, which does the same (-ffull-laziness).
+-- metamorphic: needs float
+-- metamorphic: needs constant
 import Data.IORef
 import System.IO.Unsafe (unsafePerformIO)
 

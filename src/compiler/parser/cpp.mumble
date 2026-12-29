@@ -40,6 +40,7 @@
 ;;; package being compiled, they are not for the library's files nor an
 ;;; installed package's.  So the unit cache keeps one copy of those,
 ;;; whatever a program's cpp settings (unit-cache-filename).
+(predefine (package-of-file filename))	; in csys/packages.mumble
 (define (cpp-program-file? filename)
   (not (or (library-source-file? filename)
 	   (package-of-file filename))))

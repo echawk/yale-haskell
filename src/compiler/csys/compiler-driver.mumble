@@ -250,6 +250,7 @@
 ;;; Actually parse contents of the unit file.
 
 ;;; These are in the command-interface stuff.
+(predefine (encode-interface-code code))	; in interface-data.mumble
 (predefine (set-printers args mode))
 (predefine (set-optimizers args mode))
 (predefine (parse-command-args string start next end))
@@ -1018,7 +1019,10 @@
 	       (lambda ()
 		 (write-compiled-code-file
 		  (ucache-cifile c)
-		  icode
+		  (let ((data (encode-interface-code icode)))
+		    (if data
+			`(run-interface-code ',data)
+			icode))
 		  (generated-code-quality (dynamic *interface-code-quality*))
 		  (dynamic *interface-chunk-size*))))
 	      (write-interpreted-code-file (ucache-sifile c) icode '#f))

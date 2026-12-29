@@ -3,6 +3,41 @@
 ;;; This requires that the module table be created and updated with new
 ;;; modules first.  *unit* must also be defined.
 
+;;; What the Haskell 98 Prelude here exports beside base's Prelude: hidden
+;;; from an explicit import Prelude, where a program's own definition of
+;;; the name would be ambiguous.
+(define *not-in-base-prelude*
+  (append
+   (map (lambda (name) (make entity-abbreviated (name name)))
+	'(|Ix| |Array| |Assoc| |Complex| |Ratio| |ReadPrec|))
+   (map (lambda (name) (make entity-var (name name)))
+	'(|expm1| |log1p| |log1pexp| |log1mexp| |readPrec| |readListPrec|))))
+
+;;; PreludeModern's names that base's Prelude does not export (they are
+;;; Control.Applicative's), as the hiding list of its implicit import.
+;;; Hiding the class hides its methods (empty, <|>, some, many).
+(define *not-in-ghc-prelude*
+  (cons (make entity-abbreviated (name '|Alternative|))
+    (cons (make entity-abbreviated (name '|WrappedMonad|))
+    (cons (make entity-abbreviated (name '|IP|))
+    (cons (make entity-abbreviated (name '|TypeEquality|))
+    (cons (make entity-datatype (name '|CallStack|)
+		(constructors '(|;EmptyCallStack| |;PushCallStack| |;FreezeCallStack|)))
+    (cons (make entity-datatype (name '|SrcLoc|) (constructors '(|;SrcLoc|)))
+    (cons (make entity-abbreviated (name '|QuantifiedConstraint|))
+     (cons (make entity-abbreviated (name '|NonEmpty|))
+	  (map (lambda (name) (make entity-var (name name)))
+	       '(|<**>| |liftA| |liftA3| |optional|
+		 ;; Data.Foldable's
+		 |toList| |foldl'| |foldr'| |find| |maximumBy| |minimumBy|
+		 |fold| |foldMap'|
+		 ;; Data.Semigroup's
+		 |sconcat| |stimes|
+		 ;; GHC.Stack's
+		 |callStackText| |callSiteText| |srcLocPackage|
+		 |srcLocModule| |srcLocFile| |srcLocStartLine|
+		 |srcLocStartCol| |srcLocEndLine| |srcLocEndCol|)))))))))))
+
 ;;; Things initialized there:
 ;;;  all tables in the module structure
 ;;;  the module slot of all import declarations and entity-modules
@@ -230,40 +265,6 @@
 		    (renamings '()))
 	      (module-imports *module*))))
 
-;;; What the Haskell 98 Prelude here exports beside base's Prelude: hidden
-;;; from an explicit import Prelude, where a program's own definition of
-;;; the name would be ambiguous.
-(define *not-in-base-prelude*
-  (append
-   (map (lambda (name) (make entity-abbreviated (name name)))
-	'(|Ix| |Array| |Assoc| |Complex| |Ratio| |ReadPrec|))
-   (map (lambda (name) (make entity-var (name name)))
-	'(|expm1| |log1p| |log1pexp| |log1mexp| |readPrec| |readListPrec|))))
-
-;;; PreludeModern's names that base's Prelude does not export (they are
-;;; Control.Applicative's), as the hiding list of its implicit import.
-;;; Hiding the class hides its methods (empty, <|>, some, many).
-(define *not-in-ghc-prelude*
-  (cons (make entity-abbreviated (name '|Alternative|))
-    (cons (make entity-abbreviated (name '|WrappedMonad|))
-    (cons (make entity-abbreviated (name '|IP|))
-    (cons (make entity-abbreviated (name '|TypeEquality|))
-    (cons (make entity-datatype (name '|CallStack|)
-		(constructors '(|;EmptyCallStack| |;PushCallStack| |;FreezeCallStack|)))
-    (cons (make entity-datatype (name '|SrcLoc|) (constructors '(|;SrcLoc|)))
-    (cons (make entity-abbreviated (name '|QuantifiedConstraint|))
-     (cons (make entity-abbreviated (name '|NonEmpty|))
-	  (map (lambda (name) (make entity-var (name name)))
-	       '(|<**>| |liftA| |liftA3| |optional|
-		 ;; Data.Foldable's
-		 |toList| |foldl'| |foldr'| |find| |maximumBy| |minimumBy|
-		 |fold| |foldMap'|
-		 ;; Data.Semigroup's
-		 |sconcat| |stimes|
-		 ;; GHC.Stack's
-		 |callStackText| |callSiteText| |srcLocPackage|
-		 |srcLocModule| |srcLocFile| |srcLocStartLine|
-		 |srcLocStartCol| |srcLocEndLine| |srcLocEndCol|)))))))))))
 
 (define (filter-complete-module-exports exports)
   (if (null? exports)
