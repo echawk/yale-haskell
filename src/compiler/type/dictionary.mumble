@@ -92,10 +92,22 @@
 		 (append (placeholder-gadt-matches p) (dynamic *gadt-index-refinements*))))
     (if (mp-placeholder? p)
 	(process-mp-placeholder p deferred decls)
-	(process-placeholder-1 p deferred decls))))
+	(let* ((before  *deferred-error*)
+	       (left    (process-placeholder-1 p deferred decls)))
+	  ;; -fdefer-type-errors: a dictionary that nothing gives
+	  (when (and (deferring-type-errors?)
+		     (not (eq? before *deferred-error*))
+		     (eq? (placeholder-exp p) '#f)
+		     (not (memq p left)))
+	    (setf (placeholder-exp p) (deferred-error-exp)))
+	  left))))
+
+;;; The placeholder being processed, for an error message.
+(define *current-placeholder* '#f)
 
 (define (process-placeholder-1 p deferred decls)
-  (process-placeholder-at p (prune (placeholder-tyvar p)) deferred decls))
+  (dynamic-let ((*current-placeholder* p))
+    (process-placeholder-at p (prune (placeholder-tyvar p)) deferred decls)))
 
 ;;; Whether no instance of P's class matches TYPE yet, but one could once
 ;;; its arguments' variables, an enclosing binding's, are known.
@@ -311,6 +323,13 @@
 	  ((gadt-equal-type type)
 	   (instantiate-tyvar type (gadt-equal-type type))
 	   (process-placeholder p deferred decls))
+	  ;; a signature's variable, wanted where a constraint family was to
+	  ;; give it and does not (mp-classes.mumble's
+	  ;; pending-placeholder-in-family?): no default
+	  ((pending-placeholder-family-given? p type decls)
+	   (signal-no-dictionary (placeholder-class p) '())
+	   (setf (placeholder-exp p) (no-dictionary-exp))
+	   deferred)
 	  (else
 	   ;; Since default types are monotypes, no new vars will
 	   ;; be added to old-placeholders
@@ -320,6 +339,17 @@
 	      (process-placeholder p deferred decls))
 	   deferred))))
 	       
+;;; Whether a binding around P is given a constraint family's constraint at
+;;; TYVAR.
+(define (pending-placeholder-family-given? p tyvar decls)
+  (let ((decl (find-enclosing-decl (placeholder-enclosing-decls p) decls)))
+    (lisp:some (lambda (param)
+		 (let ((fam (class-constraint-family (mp-param-class param))))
+		   (and fam (memq tyvar (collect-tyvars
+					 (**ntycon fam (mp-param-types param)))))))
+	       (append (placeholder-given-locals/any p)
+		       (if decl (valdef-mp-dict-params decl) '())))))
+
 ;;; The class of a dictionary or method placeholder.
 (define (placeholder-class p)
   (if (dict-placeholder? p)
@@ -390,6 +420,28 @@
 	     (setf dict (**app dict (dict-reference-code c param-vars))))
 	   dict))))
 
+;;; In place of a dictionary whose lack has been reported.
+(define (no-dictionary-exp)
+  (if (deferring-type-errors?)
+      (deferred-error-exp)
+      (**abort "no dictionary")))
+
+(define (signal-no-dictionary class param-vars)
+  (let* ((p   (dynamic *current-placeholder*))
+	 (sig (and p (signature-of-tyvar (prune (placeholder-tyvar p))))))
+    (if sig
+	;; a signature's variable: what to add to it, once
+	(when (not (lisp:member (cons sig class) *reported-missing*
+				:test (function lisp:equal)))
+	  (push (cons sig class) *reported-missing*)
+	  (signal-missing-constraint/classes (list class)
+					     (placeholder-overloaded-var p) sig))
+	(phase-error 'no-dictionary
+	  "The class ~A is needed at a type for which only ~A ~A given."
+	  (def-name class)
+	  (map (lambda (p) (def-name (tuple-2-1 p))) param-vars)
+	  (if (null? (cdr param-vars)) "is" "are")))))
+
 ;;; Functor m or Applicative m from Monad m (type-utils.mumble's
 ;;; monad-implied-class?): the instance for WrappedMonad m, a newtype,
 ;;; applied to the Monad dictionary.
@@ -400,12 +452,8 @@
 	(begin
 	  ;; (in an alternative of a GADT's constructor, where the constraint
 	  ;; could have come from the signature: gadt-given-tyvar)
-	  (phase-error 'no-dictionary
-	    "The class ~A is needed at a type for which only ~A ~A given."
-	    (def-name class)
-	    (map (lambda (p) (def-name (tuple-2-1 p))) param-vars)
-	    (if (null? (cdr param-vars)) "is" "are"))
-	  (**abort "no dictionary"))
+	  (signal-no-dictionary class param-vars)
+	  (no-dictionary-exp))
 	(**app (dict-ref-code (lookup-instance wrapped class))
 	       (dict-reference-code (implying-class class) param-vars)))))
 
@@ -675,6 +723,14 @@
 		   (push p deferred))
 		  (else
 		   (signal-unresolved-app-constraint ntype p)))))
+	 ((and (ntyvar? ntype)
+	       (not (dict-params-give? class (ntyvar-dict-params ntype)))
+	       (cfam-given-component (**dict-placeholder class ntype edecls var)
+				     class (list ntype) decls))
+	  ;; out of a constraint family's given constraint
+	  (setf dict (**app dict (cfam-given-component
+				  (**dict-placeholder class ntype edecls var)
+				  class (list ntype) decls))))
 	 ((non-generic? ntype)
 	  (let ((p (**dict-placeholder
 		    class ntype edecls var)))

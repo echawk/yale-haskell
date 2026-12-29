@@ -94,7 +94,8 @@
     (recover-type-error 
        (lambda (r)
 	 (make-dummy-sigs decls)
-	 (setf (dynamic *dict-placeholders*) old-placeholders)
+	 (dolist (d decls) (defer-definition d))
+	 (setf (dynamic *placeholders*) old-placeholders)
 	 (funcall r))
        ;; Type the lhs of each decl and then mark each variable bound
        ;; in the decl as recursive.
@@ -272,6 +273,7 @@
      (recover-type-error
       (lambda (r)
         (make-dummy-sigs (list decl))
+	(defer-definition decl)
 	(setf (dynamic *placeholders*) old-placeholders)
         (funcall r))
       (type-decl-lhs decl lhs-type)
@@ -770,10 +772,29 @@
 	  (let ((vars (map (function prune) (cadr pre))))
 	    (when (or (not (every (function ntyvar?) vars))
 		      (not (eqv? (length (lisp:remove-duplicates vars)) (length vars))))
-	      (type-error "Signature too general: ~A for the signature's variables of ~A."
-			  vars (def-name var)))
+	      (signature-too-general var (gtype-tyvar-names sig) vars))
 	    (values (car pre) vars (caddr pre)))))))
   
+;;; The types TYS that VAR's definition gives its signature's variables
+;;; NAMES are not all variables, or not different ones: f :: Maybe a -> a,
+;;; where a would have to be Maybe t.
+(define (signature-too-general var names tys)
+  (let ((seen '()) (problem '#f))
+    (dolist2 (name names) (ty tys)
+      (when (ntyvar? ty)
+	(let ((other (assq ty seen)))
+	  (when (and other (not problem))
+	    (setf problem (format '#f "~A and ~A would have to be the same type"
+				  (cdr other) name)))
+	  (push (cons ty name) seen))))
+    (dynamic-let ((*printed-tyvar-names*
+		   (append seen (dynamic *printed-tyvar-names*))))
+      (dolist2 (name names) (ty tys)
+	(when (and (not problem) (not (ntyvar? ty)))
+	  (setf problem (format '#f "~A would have to be ~A" name (type->string ty))))))
+    (type-error "The definition of `~A' is less general than its signature:~%~A."
+		(def-name var) problem)))
+
 ;;; Once the declaration context is computed, it must be compared to the
 ;;; contexts given by the user.  All we need to check is that all tyvars
 ;;; constrained in the user signatures are also in the decl-context.
@@ -805,6 +826,22 @@
 ;;; This is used during error recovery.  When a type error occurs, all
 ;;; variables defined in the enclosing declaration are set to type `a'
 ;;; and typing is resumed.
+
+;;; -fdefer-type-errors: DECL, which has the error just reported, is a value
+;;; that raises it.
+
+(define (defer-definition decl)
+  (when (deferring-type-errors?)
+    (setf (valdef-definitions decl)
+	  (list (make single-fun-def
+		      (args '())
+		      (rhs-list (list (make guarded-rhs
+					    (guard (**omitted-guard))
+					    (rhs (deferred-error-exp)))))
+		      (where-decls '())
+		      (infix? '#f))))
+    (setf (valdef-dictionary-args decl) '())
+    (setf (valdef-mp-dict-params decl) '())))
 
 (define (make-dummy-sigs decls)
   (let ((dummy-type (make gtype (context '(()))

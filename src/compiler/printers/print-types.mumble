@@ -225,7 +225,11 @@
 	  (write-commaized-list types xp)))))
 
 (define-ast-printer class-ref (object xp)
-  (write-tyclsid (class-ref-name object) xp))
+  (let ((s (symbol->string (class-ref-name object))))
+    (if (string-starts? "%cfam:" s)
+	;; a constraint family's class (top/symbol-table.mumble)
+	(write-string (substring s 6 (string-length s)) xp)
+	(write-tyclsid (class-ref-name object) xp))))
         
   
   

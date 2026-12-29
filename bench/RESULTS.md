@@ -1148,3 +1148,41 @@ arithmetic, the two cryptarithms from the list monad's `>>=` in loops.
 A higher floor for the optimizer's growth check (40,000 nodes for 10,000) was
 tried for arith011, which stops after its second pass: 1.5 to 1.9 s for 1.0 to
 1.4 with compiling, so it was not kept.
+
+## Show, Word to Double, and cheap expressions early (YHS-6.11, 2026-12-29)
+
+SBCL 2.6.10, the same machine; nofib's imaginary and spectral programs, one
+at a time, before (YHS-6.10) and after; the last column is GHC 9.4.7 -O2:
+
+| program | before (s) | after (s) | GHC (s) | allocated (MB) |
+|---|---|---|---|---|
+| imaginary/kahan | 0.87 | 0.32 | 0.10 | 1,670 to 480 |
+| spectral/fish | 0.45 | 0.24 | 0.07 | 1,206 to 700 |
+| spectral/calendar | 2.71 | 2.02 | 0.75 | 5,999 to 5,881 |
+| spectral/awards | 0.25 | 0.20 | 0.09 | 562 to 522 |
+
+The 66 programs that run for 0.05 s or more take 0.94 of the time (geometric
+mean), and the 62 that can be compared 2.18 times GHC's, from 2.33.
+
+## Small functions inlined more (YHS-6.12, 2026-12-29)
+
+The same machine and programs, before (YHS-6.11) and after, one run each; the
+last column is GHC 9.4.7 -O2:
+
+| program | before (s) | after (s) | GHC (s) | allocated (MB) |
+|---|---|---|---|---|
+| spectral/ansi | 2.53 | 1.47 | 0.60 | 10,630 to 6,472 |
+| spectral/mandel2 | 0.61 | 0.32 | 0.00 | 1,859 to 394 |
+| spectral/rewrite | 3.47 | 2.81 | 0.64 | 9,904 to 8,276 |
+| spectral/cse | 2.89 | 2.33 | 0.69 | 8,549 to 6,660 |
+| spectral/lambda | 2.19 | 1.95 | 0.77 | 6,771 to 5,787 |
+| spectral/hartel/sched | 3.88 | 4.25 | 0.84 | 11,554 to 13,181 |
+
+The others with the same allocation differ by up to a tenth either way, and as
+much between two runs. The 66 programs together take 0.98 of the time, and
+compile in 61 s for 57. sched, code that a compiler wrote, is the one that
+loses: its lazy selections, inlined, make bigger thunks.
+
+nofib's sorting took 3.6 s for 2.1 until two things were mended that kept
+`sort` functions from being specialized at `Ord [Char]` in another module
+(notes/YHS-6.12.md); it is where it was.

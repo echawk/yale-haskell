@@ -34,10 +34,11 @@ timers :: IO ()
 timers = do
   mgr <- getSystemTimerManager
   m <- newEmptyMVar
-  k1 <- registerTimeout mgr 20000 (putMVar m "first")
-  k2 <- registerTimeout mgr 10000 (putMVar m "cancelled")
+  -- (long enough for a busy machine to cancel the second in time)
+  k1 <- registerTimeout mgr 900000 (putMVar m "first")
+  k2 <- registerTimeout mgr 500000 (putMVar m "cancelled")
   unregisterTimeout mgr k2
-  updateTimeout mgr k1 30000
+  updateTimeout mgr k1 600000
   takeMVar m >>= putStrLn
   threadDelay 30000
   isEmptyMVar m >>= print

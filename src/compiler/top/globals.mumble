@@ -65,6 +65,9 @@
 
 (define *printed-tyvars* '())
 (define *printed-tyvar-names* '())   ; (tyvar . string): names to print
+;;; The names of a signature's variables as it was written, by number, for
+;;; its gtype; the ones it lacks are a, b, ..
+(define *printed-gtyvar-names* '())
 
 
 ;;; Used by the symbol table routines
@@ -239,6 +242,11 @@
 (define (module-extension? name)
   (and (dynamic *module*)
        (mem-string name (module-extensions (dynamic *module*)))))
+
+;;; The same for the module named MODULE.
+(define (extension-of-module? module name)
+  (let ((m (table-entry *modules* module)))
+    (and m (mem-string name (module-extensions m)))))
 
 ;;; YALE_HASKELL_LINT=1: check the intermediate code after every pass
 ;;; (flic/lint-flic.mumble, grin/grin-lint.mumble).

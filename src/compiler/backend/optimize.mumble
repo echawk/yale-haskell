@@ -62,6 +62,12 @@
 
 (define *structured-constants* '())
 (define *structured-constants-table* '#f)
+
+;;; The value of the top-level variable being optimized.  When it becomes a
+;;; structured constant (a dictionary, when a method is inlined into it),
+;;; it stays: it has a name already, by which importing modules know a
+;;; dictionary (constant-dictionary-key).
+(define *toplevel-value* '#f)
 (define *lambda-depth* 0)
 (define *local-bindings* '())
 
@@ -467,6 +473,7 @@
 	      (when (top-level-alias-of-inline? var val)
 		(setf (var-force-inline? var) '#t))
 	      ;; Then walk value normally.
+	      (when toplevel? (setf *toplevel-value* val))
 	      (let ((new-val  (optimize-binding-value var val)))
 		(setf (var-value var) new-val)
 		(setf (var-simple? var)
@@ -576,7 +583,9 @@
      (is-foldr-or-build-app? (flic-let-body exp)))
     (flic-ref
      (let ((val  (var-value (flic-ref-var exp))))
-       (and val (is-foldr-or-build-app? val))))
+       (and val
+	    (not (alias-of-itself? (flic-ref-var exp)))
+	    (is-foldr-or-build-app? val))))
     (else
      '#f)))
 
@@ -865,6 +874,7 @@
 	     (temp '#f))
 	 (when (eqv? (length new-args) (con-arity con))
 	   (cond ((and (dynamic *do-constant-optimizations*)
+		       (not (eq? object *toplevel-value*))
 		       (every-1 (function structured-constant?) new-args))
 		  ;; This is a structured constant that
 		  ;; can be replaced with a top-level binding.
@@ -1986,28 +1996,40 @@
 ;;; Is (PRED e) true of some subexpression e of EXP (EXP included)?
 ;;; Bindings' values and lambda bodies are searched.
 (define (flic-find pred exp)
-  (or (funcall pred exp)
-      (typecase exp
-	(flic-app
-	 (or (flic-find pred (flic-app-fn exp))
-	     (lisp:some (lambda (a) (flic-find pred a)) (flic-app-args exp))))
-	(flic-lambda (flic-find pred (flic-lambda-body exp)))
-	(flic-let
-	 (or (lisp:some (lambda (b) (flic-find pred (var-value b)))
-			(flic-let-bindings exp))
-	     (flic-find pred (flic-let-body exp))))
-	(flic-case-block
-	 (lisp:some (lambda (e) (flic-find pred e)) (flic-case-block-exps exp)))
-	(flic-return-from (flic-find pred (flic-return-from-exp exp)))
-	(flic-and (lisp:some (lambda (e) (flic-find pred e)) (flic-and-exps exp)))
-	(flic-if
-	 (or (flic-find pred (flic-if-test-exp exp))
-	     (flic-find pred (flic-if-then-exp exp))
-	     (flic-find pred (flic-if-else-exp exp))))
-	(flic-sel (flic-find pred (flic-sel-exp exp)))
-	(flic-is-constructor (flic-find pred (flic-is-constructor-exp exp)))
-	(flic-con-number (flic-find pred (flic-con-number-exp exp)))
-	(else '#f))))
+  (flic-find-outside '#f pred exp))
+
+;;; The same, leaving out the subexpressions that STOP? holds of, if it is
+;;; not #f.
+(define (flic-find-outside stop? pred exp)
+  (cond ((and stop? (funcall stop? exp))
+	 '#f)
+	((funcall pred exp)
+	 '#t)
+	(else
+	 (flic-find-in-parts stop? pred exp))))
+
+(define (flic-find-in-parts stop? pred exp)
+  (typecase exp
+    (flic-app
+     (or (flic-find-outside stop? pred (flic-app-fn exp))
+	 (lisp:some (lambda (a) (flic-find-outside stop? pred a)) (flic-app-args exp))))
+    (flic-lambda (flic-find-outside stop? pred (flic-lambda-body exp)))
+    (flic-let
+     (or (lisp:some (lambda (b) (flic-find-outside stop? pred (var-value b)))
+		    (flic-let-bindings exp))
+	 (flic-find-outside stop? pred (flic-let-body exp))))
+    (flic-case-block
+     (lisp:some (lambda (e) (flic-find-outside stop? pred e)) (flic-case-block-exps exp)))
+    (flic-return-from (flic-find-outside stop? pred (flic-return-from-exp exp)))
+    (flic-and (lisp:some (lambda (e) (flic-find-outside stop? pred e)) (flic-and-exps exp)))
+    (flic-if
+     (or (flic-find-outside stop? pred (flic-if-test-exp exp))
+	 (flic-find-outside stop? pred (flic-if-then-exp exp))
+	 (flic-find-outside stop? pred (flic-if-else-exp exp))))
+    (flic-sel (flic-find-outside stop? pred (flic-sel-exp exp)))
+    (flic-is-constructor (flic-find-outside stop? pred (flic-is-constructor-exp exp)))
+    (flic-con-number (flic-find-outside stop? pred (flic-con-number-exp exp)))
+    (else '#f)))
 
 ;;; Is V, as one of ARGS, passed where FN's type has SystemState?
 (define (state-arg-of? fn args v)
@@ -2516,7 +2538,7 @@
       (flic-ref
        ;; Check to see whether this is bound to a pack application
        (let ((val  (is-bound-to-constructor-app? (flic-ref-var new-exp))))
-	 (if val
+	 (if (and val (selects-from? object val))
 	     ;; Yup, it is.  Now extract the appropriate component,
 	     ;; provided it is inlineable.
 	     (let* ((i      (flic-sel-i object))
@@ -2533,6 +2555,7 @@
       (flic-app
        ;; The obvious optimization.
        (if (and (is-constructor-app-prim? new-exp)
+		(selects-from? object new-exp)
 		(null? (list-remove-1
 			 (list-ref (flic-app-args new-exp) (flic-sel-i object))
 			 (unforced-fields new-exp))))
@@ -2559,6 +2582,13 @@
 
 
 
+
+;;; Whether SEL is of APP's constructor.  In a branch that is not reached it
+;;; can be of another, as case A x of { B _ y -> y } comes to be, and there
+;;; may be no such field.
+
+(define (selects-from? sel app)
+  (eq? (flic-sel-con sel) (flic-pack-con (flic-app-fn app))))
 
 ;;; Do similar stuff for is-constructor.
 
@@ -2662,7 +2692,7 @@
      ;; See if we can determine anything about the value the variable
      ;; is bound to.
      (let ((value  (var-value (flic-ref-var exp))))
-       (if value
+       (if (and value (not (alias-of-itself? (flic-ref-var exp))))
 	   (is-constructor-app? value)
 	   '#f)))
     (flic-let
@@ -2728,8 +2758,18 @@
   (let ((fields  (constructor-unforced-fields exp)))
     (or (null? fields)
 	(and (prelude-seq-var)
-	     (not (is-type? 'flic-let exp))
+	     (not (constructor-inside-let? exp))
 	     (every-1 (lambda (x) (is-type? 'flic-ref x)) fields)))))
+
+;;; A let around the application may bind them, also one that is the value
+;;; of the variable EXP.
+
+(define (constructor-inside-let? exp)
+  (typecase exp
+    (flic-ref  (and (not (alias-of-itself? (flic-ref-var exp)))
+		    (constructor-inside-let? (var-value (flic-ref-var exp)))))
+    (flic-let  '#t)
+    (else      '#f)))
 
 (define (is-return-from-block? sym exp)
   (and (is-type? 'flic-return-from exp)
@@ -2892,6 +2932,7 @@
 
 (define (is-selector? con i exp)
   (or (and (is-type? 'flic-ref exp)
+	   (not (alias-of-itself? (flic-ref-var exp)))
 	   (is-selector? con i (var-value (flic-ref-var exp))))
       (and (is-type? 'flic-sel exp)
 	   (eq? (flic-sel-con exp) con)
@@ -2961,13 +3002,19 @@
 ;;; since this `firstifies' the program.
 
 ;;; Here's the criteria:
-;;;  An inline function gets to reference no more that 2 non-parameter
-;;;  values (including constants and repeated parameter references).
-;;; For non-toplevel functions, be slightly more generous since the
-;;; fixed overhead of binding the local function would go away.
+;;;  An inline function gets to reference no more than so many
+;;;  non-parameter values (including constants, selections and repeated
+;;;  parameter references): 8 at the top level, enough for bind in
+;;;    m `bind` f = \s -> let (s', a) = m s in f a s'
+;;;  whose f is then known, and 4 for a local function.  With 2, as it was,
+;;;  nofib's ansi and rewrite took half as long again; from 8 to 20 little
+;;;  more is won.  (bench/RESULTS.md, YHS-6.12.)
+
+(define *inline-allowance* 8)
+(define *inline-allowance-local* 4)
 
 (define (simple-function-body? exp lambda-vars recursive-vars toplevel?)
-  (let ((c  (if toplevel? 2 4)))
+  (let ((c  (if toplevel? *inline-allowance* *inline-allowance-local*)))
     (>= (the fixnum (simple-function-body-1 exp lambda-vars recursive-vars c))
 	0)))
 
@@ -3007,8 +3054,22 @@
 	   (list (flic-if-test-exp exp) (flic-if-then-exp exp)
 		 (flic-if-else-exp exp))
 	   lambda-vars recursive-vars c))
+	(flic-and
+	 (simple-function-body-1/l (flic-and-exps exp) lambda-vars recursive-vars c))
+	(flic-let
+	 ;; Its variables are like parameters: the first reference is free.
+	 (if (flic-let-recursive? exp)
+	     (values -1 '())
+	     (let ((vars  lambda-vars))
+	       (dolist (v (flic-let-bindings exp))
+		 (when (>= c 0)
+		   (multiple-value-bind (c1 vars1)
+		       (simple-function-body-1 (var-value v) vars recursive-vars c)
+		     (setf c c1)
+		     (setf vars (cons v vars1)))))
+	       (simple-function-body-1 (flic-let-body exp) vars recursive-vars c))))
 	(else
-         ;; case & let & lambda not allowed.
+         ;; case & lambda not allowed.
 	 (values -1 '())))))
 
 (define (list-remove-1 item list)
@@ -3050,6 +3111,7 @@
        (or (memq var stack)
 	   (var-toplevel? var)
 	   (and (memq var recursive-vars)
+		(not (alias-of-itself? var))
 		(structured-constant-recursive?
 		 (var-value var) recursive-vars (cons var stack))))))
     (flic-pack
@@ -3064,6 +3126,17 @@
      (lambda-hoistable? object))
     (else
      '#f)))
+
+;;; a = a, or a = b with b = a: no constant, whatever refers to it.
+(define (alias-of-itself? var)
+  (let ((seen  '())
+	(val   (make-flic-ref var)))
+    (do () ((not (is-type? 'flic-ref val)) '#f)
+      (let ((v  (flic-ref-var val)))
+	(when (memq v seen)
+	  (return-from alias-of-itself? '#t))
+	(push v seen)
+	(setf val (var-value v))))))
 
 (define (structured-constant-app-recursive? fn args recursive-vars stack)
   (and (is-type? 'flic-pack fn)
@@ -3122,12 +3195,22 @@
     (flic-is-constructor
      (lambda-hoistable-aux (flic-is-constructor-exp object) local-vars))
     (flic-app
-     (and (lambda-hoistable-aux (flic-app-fn object) local-vars)
+     (and (not (specialized-later? object))
+	  (lambda-hoistable-aux (flic-app-fn object) local-vars)
 	  (every-1 (lambda (x) (lambda-hoistable-aux x local-vars))
 		   (flic-app-args object))))
     (else
      '#f)))
 
+
+;;; A call of a function of dictionaries, which this pass or a later one
+;;; may specialize.  A hoisted constant is not optimized again, so it would
+;;; keep the call as it is.
+
+(define (specialized-later? object)
+  (and (is-type? 'flic-ref (flic-app-fn object))
+       (specializing-goes-on?)
+       (> (dictionary-params-count (flic-ref-var (flic-app-fn object))) 0)))
 
 ;;; Having determined that something is a structured constant,
 ;;; enter it (and possibly its subcomponents) in the hash table
@@ -3522,11 +3605,14 @@
 			  :test (function string=?))))))
 
 (define (specialize-now?)
+  (and (>= (dynamic *current-optimize-iteration*)
+	   (dynamic *specialize-first-iteration*))
+       (specializing-goes-on?)))
+
+(define (specializing-goes-on?)
   (and (dynamic *specialize?*)
        (not (no-specialize-module?))
        (dynamic *do-inline-optimizations*)
-       (>= (dynamic *current-optimize-iteration*)
-	   (dynamic *specialize-first-iteration*))
        (<= (dynamic *current-optimize-iteration*)
 	   (min (dynamic *specialize-last-iteration*)
 		(- (dynamic *max-optimize-iterations*) 4)))))

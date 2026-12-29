@@ -70,7 +70,7 @@
 		     (tycon (list (class->ast)))
 		     (else (signal-invalid-syntax "a deriving clause"))))
 	   (strategy (if (at-varid-named? "via")
-			 (begin (advance-token) (parse-atype))
+			 (begin (advance-token) (parse-type))
 			 strategy))
 	   (rest (parse-optional-deriving)))
       (if (or (eq? strategy 'stock) (eq? strategy '#f))

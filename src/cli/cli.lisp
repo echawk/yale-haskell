@@ -97,6 +97,11 @@
     (cond ((null argv) '())
           ((string= arg "-main-is")
            (split-program-args (cons "--main-is" (rest argv))))
+          ;; GHC's flags for errors put off until the program meets them
+          ((string= arg "-fdefer-type-errors")
+           (list* "-X" "DeferTypeErrors" (split-program-args (rest argv))))
+          ((string= arg "-fdefer-typed-holes")
+           (list* "-X" "DeferTypedHoles" (split-program-args (rest argv))))
           ((member arg *value-options* :test #'string=)
            (if (rest argv)
                (list* arg (second argv) (split-program-args (cddr argv)))

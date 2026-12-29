@@ -35,6 +35,8 @@
 (define-integrable is-constructor-complexity 1)
 (define-integrable pack-complexity 2)
 (define-integrable con-number-complexity 1)
+(define-integrable if-complexity 1)
+(define-integrable complexity-limit 60)
 
 (define (add-complexity c1 c2)
   (cond ((not c1)
@@ -42,9 +44,10 @@
 	((not c2)
 	 '#f)
 	(else
-	 ;; *** We might want to establish an arbitrary cutoff here.
-	 ;; *** e.g., if complexity > N then set it to '#f.
-	 (the fixnum (+ (the fixnum c1) (the fixnum c2))))))
+	 ;; What is evaluated early may not be needed: not too much of it.
+	 (let ((c (+ (the fixnum c1) (the fixnum c2))))
+	   (declare (type fixnum c))
+	   (if (> c complexity-limit) '#f c)))))
 
 
 
@@ -162,16 +165,29 @@
 (define (box-analysis-let-aux object already-forced uninitialized)
   (let ((recursive?  (flic-let-recursive? object))
 	(bindings    (flic-let-bindings object))
-	(body        (flic-let-body object)))
+	(body        (flic-let-body object))
+	(complexity  0)
+	(forced      already-forced))
     (when recursive? (setf uninitialized (append bindings uninitialized)))
     (dolist (var bindings)
-      (let* ((value   (var-value var))
-	     (strict? (var-strict? var))
-	     (result  (do-box-analysis value already-forced uninitialized
-				       strict?)))
+      (let ((value   (var-value var))
+	    (strict? (var-strict? var))
+	    (result  '#f)
+	    (value-complexity '#f))
+	(lisp:multiple-value-setq (result value-complexity)
+	  (do-box-analysis value already-forced uninitialized strict?))
+	(setf complexity
+	      (and (not recursive?)
+		   (flic-exp-cheap? value)
+		   (add-complexity complexity value-complexity)))
 	(cond (strict?
-	       ;; Propagate information about things forced.
-	       (setf already-forced result))
+	       ;; Propagate information about things forced: to the body
+	       ;; only when recursive, as the code generator then orders
+	       ;; the bindings again (order-letrec-bindings).
+	       (if recursive?
+		   (setf forced
+			 (union-already-forced result already-forced forced))
+		   (setf already-forced result)))
 	      ((and (flic-exp-cheap? value)
 		    (flic-exp-strict-result? value))
 	       ;; The value expression is cheap unboxed value, so mark
@@ -179,10 +195,12 @@
 	       (setf (var-strict? var) '#t)
 	       (setf (flic-exp-unboxed? value) '#t))))
       (when recursive? (pop uninitialized)))
-    ;; *** Could be smarter about computing complexity.
-    (values
-      (do-box-analysis body already-forced uninitialized '#t)
-      '#f)))
+    (when recursive? (setf already-forced forced))
+    ;; Cheap when all its values and its body are: bits mixed in a few
+    ;; steps, each with a name.
+    (multiple-value-bind (result body-complexity)
+	(do-box-analysis body already-forced uninitialized '#t)
+      (values result (add-complexity complexity body-complexity)))))
 
 (define (maybe-make-more-arguments-strict var calls)
   (setf (var-strictness var)
@@ -321,20 +339,27 @@
     '#f))
 
 (define-box-analysis flic-and (object already-forced uninitialized)
-  (values
-    (box-analysis-sequence
-      (flic-and-exps object) already-forced uninitialized)
-    '#f))
+  (multiple-value-bind (result last complexity)
+      (box-analysis-sequence
+        (flic-and-exps object) already-forced uninitialized)
+    (declare (ignore last))
+    (values result complexity)))
+
+;;; Returns a third value: the complexity of all of them.
 
 (define (box-analysis-sequence exps already-forced uninitialized)
-  (let ((result
-	  (setf already-forced
-		(do-box-analysis
-		  (car exps) already-forced uninitialized '#t))))
-    (dolist (e (cdr exps))
-      (setf already-forced
-	    (do-box-analysis e already-forced uninitialized '#t)))
-    (values result already-forced)))
+  (let ((first '#t)
+	(result '#f)
+	(complexity 0))
+    (dolist (e exps)
+      (multiple-value-bind (forced c)
+	  (do-box-analysis e already-forced uninitialized '#t)
+	(setf already-forced forced)
+	(setf complexity (add-complexity complexity c)))
+      (when first
+	(setf first '#f)
+	(setf result already-forced)))
+    (values result already-forced complexity)))
 
 
 (define-box-analysis flic-return-from (object already-forced uninitialized)
@@ -358,25 +383,36 @@
       (box-analysis-if-and-aux object already-forced uninitialized)
       (box-analysis-if-other-aux object already-forced uninitialized)))
 
+;;; Cheap when the test and both branches are.  A test that is cheap forces
+;;; nothing, so then no branch counts on something it has forced.
+
 (define (box-analysis-if-other-aux object already-forced uninitialized)
-  (setf already-forced
-	(do-box-analysis
-	  (flic-if-test-exp object) already-forced uninitialized '#t))
-  (do-box-analysis (flic-if-then-exp object) already-forced uninitialized '#t)
-  (do-box-analysis (flic-if-else-exp object) already-forced uninitialized '#t)
-  (values already-forced '#f))
+  (multiple-value-bind (forced complexity)
+      (do-box-analysis
+	(flic-if-test-exp object) already-forced uninitialized '#t)
+    (values forced
+	    (box-analysis-branches object complexity forced forced
+				   uninitialized))))
 
 (define (box-analysis-if-and-aux object already-forced uninitialized)
-  (let* ((test-exp  (flic-if-test-exp object))
-	 (subexps   (flic-and-exps test-exp))
-	 (then-exp  (flic-if-then-exp object))
-	 (else-exp  (flic-if-else-exp object)))
+  (let ((test-exp  (flic-if-test-exp object)))
     (setf (flic-exp-unboxed? test-exp) '#t)
-    (multiple-value-bind (result1 resultn)
-	(box-analysis-sequence subexps already-forced uninitialized)
-      (do-box-analysis then-exp resultn uninitialized '#t)
-      (do-box-analysis else-exp result1 uninitialized '#t)
-      (values result1 '#f))))
+    (multiple-value-bind (result1 resultn complexity)
+	(box-analysis-sequence
+	  (flic-and-exps test-exp) already-forced uninitialized)
+      (values result1
+	      (box-analysis-branches object complexity resultn result1
+				     uninitialized)))))
+
+(define (box-analysis-branches object complexity then-forced else-forced
+			       uninitialized)
+  (dolist (branch (list (cons (flic-if-then-exp object) then-forced)
+			(cons (flic-if-else-exp object) else-forced)))
+    (multiple-value-bind (result c)
+	(do-box-analysis (car branch) (cdr branch) uninitialized '#t)
+      (declare (ignore result))
+      (setf complexity (add-complexity complexity c))))
+  (add-complexity complexity if-complexity))
 
 
 (define-box-analysis flic-sel (object already-forced uninitialized)

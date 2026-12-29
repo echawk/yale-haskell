@@ -35,7 +35,9 @@ instance Real Natural where
   toRational (Natural n) = toRational n
 instance Enum Natural where
   toEnum = natural . toInteger
-  fromEnum (Natural n) = fromInteger n
+  -- (the bound of GHC's Int, as in Data.Word)
+  fromEnum (Natural n) | n >= 2 ^ (63 :: Int) = error "fromEnum: out of Int range"
+                       | otherwise = fromInteger n
   succ (Natural n) = Natural (n + 1)
   pred (Natural n) = natural (n - 1)
   enumFrom (Natural n) = map Natural (enumFrom n)

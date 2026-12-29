@@ -130,6 +130,9 @@
    ;; GADTs: a constructor whose declared result type refines the
    ;; type's parameters (type/gadts.mumble)
    (gadt? (type bool) (default '#f))
+   ;; what a GADT's constructor calls the type's last parameter (its field
+   ;; types say so), or |none| where its result has another type there
+   (gadt-last-tyvar (type (maybe symbol)) (default '#f))
    ))
 
 

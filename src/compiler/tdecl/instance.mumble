@@ -366,10 +366,32 @@
 	    (resolve-class (mp-context-class c))
 	    (dolist (ty (mp-context-types c))
 	      (resolve-type-1 ty '() '#t)))
-	  (setf (instance-mcontext inst) mcontext)
+	  (set-instance-mcontext inst mcontext tyvars)
 	  (setf (instance-decls inst) decls)
 	  (setf (instance-ok? inst) '#t)
 	  inst))))))
+
+;;; INST's multi-parameter constraints, MCONTEXT as written, with what they
+;;; and its context (set already) imply: its dictionary takes a parameter
+;;; for each, and each use passes them.
+
+(define (set-instance-mcontext inst mcontext tyvars)
+  ;; with its one-parameter classes' multi-parameter
+  ;; superclasses (Unbox a gives G.Vector Vector a), which the
+  ;; methods' signatures get (util/signature.mumble)
+  (setf (instance-mcontext inst)
+	(with-mp-mp-superclasses
+	 (append-new-mp-contexts
+	  mcontext (one-parameter-mp-superclasses (instance-context inst)))))
+  ;; and its multi-parameter constraints' one-parameter
+  ;; superclasses, as the dictionary's signature has them
+  (setf (instance-mcontext inst)
+	(instance-mcontext-with-mp-supers
+	 (instance-context inst) (instance-mcontext inst) tyvars))
+  (setf (instance-context inst)
+	(append (instance-context inst)
+		(instance-head-mp-super-contexts
+		 (instance-context inst) mcontext tyvars))))
 
 (define (instance->def-2 inst-decl)
  (recover-errors '#f
@@ -418,22 +440,7 @@
 		(resolve-class (mp-context-class c))
 		(dolist (ty (mp-context-types c))
 		  (resolve-type-1 ty '() '#t)))
-	      ;; with its one-parameter classes' multi-parameter
-	      ;; superclasses (Unbox a gives G.Vector Vector a), which the
-	      ;; methods' signatures get (util/signature.mumble)
-	      (setf (instance-mcontext inst)
-		    (with-mp-mp-superclasses
-		     (append-new-mp-contexts
-		      mcontext (one-parameter-mp-superclasses context))))
-	      ;; and its multi-parameter constraints' one-parameter
-	      ;; superclasses, as the dictionary's signature has them
-	      (setf (instance-mcontext inst)
-		    (instance-mcontext-with-mp-supers
-		     (instance-context inst) (instance-mcontext inst) tyvars))
-	      (setf (instance-context inst)
-		    (append (instance-context inst)
-			    (instance-head-mp-super-contexts
-			     (instance-context inst) mcontext tyvars)))
+	      (set-instance-mcontext inst mcontext tyvars)
 	      (setf (instance-decls inst) decls)
 	      (setf (instance-ok? inst) '#t)
 	      inst))))))))
@@ -703,8 +710,10 @@
 						  ;; B.ByteString)): S at its head,
 						  ;; as the type checker finds it among
 						  ;; S's instances for the constructor
-						  (and (not (null? (instance-head-args inst)))
-						       (several-instances? algdata c))
+						  ;; (nor need S's one be the
+						  ;; dictionary: S (P t) given, and
+						  ;; an instance S (P Int))
+						  (flexible-instances? algdata c)
 						  (super-by-catch-all? algdata c)
 						  ;; Typeable (T a) wants Typeable a, from
 						  ;; the instance's context (instance
@@ -819,6 +828,15 @@
   (> (lisp:count-if (lambda (i) (eq? (instance-algdata i) algdata))
 		    (class-instances class))
      1))
+
+;;; Whether CLASS's instances for ALGDATA are for some of its types only,
+;;; or several.
+(define (flexible-instances? algdata class)
+  (and algdata
+       (let ((inst  (lookup-instance algdata class)))
+	 (and inst
+	      (or (not (null? (instance-head-args inst)))
+		  (several-instances? algdata class))))))
 
 ;;; Whether ALGDATA has no instance of SUPER of its own but one for every
 ;;; type (instance Show a => Named a, superclass of a Greet Int).
@@ -1251,19 +1269,22 @@
 	  (inst-context (instance-gcontext inst))
 	  (alg-context (gtype-context (algdata-signature algdata))))
      (when (not (full-context-implies? inst-context alg-context))
-       (signal-instance-context-needs-alg-context algdata))
+       (maybe-remember-context inst
+	 (signal-instance-context-needs-alg-context algdata)))
      (dolist (super-c (class-super class))
        (let ((super-inst (lookup-instance algdata super-c)))
 	 (cond ((num-stub-superclass? inst super-c))
 	       ;; (its context's needs: the superclass's placeholder's)
 	       ((super-by-catch-all? algdata super-c))
 	       ((eq? super-inst '#f)
-		(signal-no-super-class-instance class algdata super-c))
+		(maybe-remember-context inst
+		  (signal-no-super-class-instance class algdata super-c)))
 	       (else
 		(when (not (full-context-implies?
 			     inst-context (instance-context super-inst)))
-		  (signal-instance-context-insufficient-for-super
-		    class algdata super-c))))))
+		  (maybe-remember-context inst
+		    (signal-instance-context-insufficient-for-super
+		      class algdata super-c)))))))
      ))
 
 (define (signal-instance-context-needs-alg-context algdata)
@@ -1273,13 +1294,14 @@
 
 (define (signal-no-super-class-instance class algdata super-c)
   (fatal-error 'no-super-class-instance
-    "The instance ~A(~A) requires that the instance ~A(~A) be provided."
-    class algdata super-c algdata))
+    "The instance ~A ~A needs an instance ~A ~A: ~A is a superclass of ~A."
+    class algdata super-c algdata super-c class))
 
 (define (signal-instance-context-insufficient-for-super class algdata super-c)
   (phase-error 'instance-context-insufficient-for-super
-    "Instance ~A(~A) does not imply super class ~A instance context."
-    class algdata super-c))
+    "The context of the instance ~A ~A does not give what the instance ~A ~A needs:~%~
+     ~A is a superclass of ~A."
+    class algdata super-c algdata super-c class))
 
 ;;; The type variable names of a class's methods' signatures other than
 ;;; the class's own (which substitute-class-tyvars replaces), which

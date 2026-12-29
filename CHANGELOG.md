@@ -29,13 +29,14 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
 - **Safe mode:** `YALE_HASKELL_SAFETY=1` or `3` compiles programs and
   library modules with type checks, and `make SAFE=1` builds a compiler
   whose Prelude and runtime have them too (README.md).
-- **Faster programs:** over nofib's 99 programs the time is about three
-  times GHC -O2's (bench/RESULTS.md).  New in the optimizer: full laziness,
+- **Faster programs:** over nofib's 99 programs the time is about two
+  to three times GHC -O2's (bench/RESULTS.md).  New in the optimizer: full laziness,
   a module's own functions inlined where they are used once, arities of
-  functions defined together, and the list monad's steps merged into loops.
+  functions defined together, the list monad's steps merged into loops, and
+  small functions (a hand-written state monad's bind) inlined.
   `Int64`, `Word64` and their kin, `gcd`, and `truncate`, `round`,
   `isNaN` and the other methods of `Double` and `Float` use the host's own
-  arithmetic.  Library modules compile in less than half the time.
+  arithmetic, and `show` of numbers and tuples is ordinary code.  Library modules compile in less than half the time.
 - **Error messages:** a compile error shows its line of the source, the
   part that is wrong underlined, and what is wrong with it; where a name is
   misspelled or an import or `deriving` is missing it says so.  Messages
@@ -49,7 +50,9 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   program's name, and shows the line of the source when the file can be
   read.  **Changed text:** `head{PreludeList}: head []` is now
   `Prelude.head: empty list`, and the like.
-- **GHC's testsuite:** 842 of the 1,054 programs that
+- **`-fdefer-type-errors`** and `-fdefer-typed-holes`: a type error is a
+  warning, and an error when the program comes to it.
+- **GHC's testsuite:** 874 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**

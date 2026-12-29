@@ -625,22 +625,26 @@
 	(else '#f)))
 
 (define (signal-cant-derive-bounded alg)
-  (phase-error 'cant-derive-Bounded
-    "A Bounded instance for ~A cannot be derived.  It is neither an~%~
-     enumeration nor a single-constructor datatype."
-    alg))
+  (remember-context (definition-decl alg)
+    (phase-error 'cant-derive-Bounded
+      "A Bounded instance for ~A cannot be derived.  It is neither an~%~
+       enumeration nor a single-constructor datatype."
+      alg)))
 
 
 (define (signal-cant-derive-ix alg)
-  (phase-error 'cant-derive-IX
-    "An Ix instance for ~A cannot be derived.  It is not an enumeration~%~
-     or single-constructor datatype."
-    alg))
+  (remember-context (definition-decl alg)
+    (phase-error 'cant-derive-IX
+      "An Ix instance for ~A cannot be derived.  It is not an enumeration~%~
+       or single-constructor datatype."
+      alg)))
 
 (define (signal-cant-derive-enum alg)
-  (phase-error 'cant-derive-Enum
-    "An Enum instance for ~A cannot be derived.  It is not an enumeration."
-    alg))
+  (remember-context (definition-decl alg)
+    (phase-error 'cant-derive-Enum
+      "An Enum instance for ~A cannot be derived.  It is not an enumeration~%~
+       (constructors without fields)."
+      alg)))
 
 (define (signal-not-derivable class)
   (recoverable-error 'not-derivable
@@ -693,14 +697,19 @@
 
 (define (propagate-constructor-contexts inst constrs)
   (or (null? constrs)
-      (and (propagate-contexts inst (instance-class inst)
-			       (con-types (car constrs)))
+      (and (propagate-field-contexts inst (car constrs)
+				     (con-types (car constrs)) 0)
 	   (propagate-constructor-contexts inst (cdr constrs)))))
 
-(define (propagate-contexts inst class types)
+;;; The field a context is wanted for, (constructor type . number), as an
+;;; error message names it.
+(define *deriving-field* '#f)
+
+(define (propagate-field-contexts inst con types n)
   (or (null? types)
-      (and (propagate-type-context inst class (car types))
-	   (propagate-contexts inst class (cdr types)))))
+      (and (dynamic-let ((*deriving-field* (cons con (cons (car types) n))))
+	     (propagate-type-context inst (instance-class inst) (car types)))
+	   (propagate-field-contexts inst con (cdr types) (1+ n)))))
 
 ;;; This propagates a context out to a given type.  The type can only contain
 ;;; the tyvars which are args to the algdata.
@@ -733,7 +742,7 @@
 	((tyapp? type)
 	 ;; Needs a context on an application of a type variable.
 	 (signal-cannot-derive-instance
-	   (instance-class inst) (instance-algdata inst))
+	   (instance-class inst) (instance-algdata inst) class type)
 	 (setf (instance-ok? inst) '#f)
 	 (setf *di-context-changed* '#t)
 	 '#f)
@@ -784,10 +793,16 @@
 	 (let* ((algdata (tycon-def type))  ; must be a algdata
 	        (args (tycon-args type))
 		(new-inst (lookup-instance algdata class)))
-	   (cond ((or (eq? new-inst '#f)
+	   (cond ((and (or (eq? new-inst '#f)
+			   (not (instance-ok? new-inst)))
+		       (extension-of-module? (def-module (instance-algdata inst))
+					     "DeferTypeErrors"))
+		  ;; (the type checker finds the lack in the methods)
+		  '#t)
+		 ((or (eq? new-inst '#f)
 		      (not (instance-ok? new-inst)))
 		  (signal-cannot-derive-instance
-		    (instance-class inst) (instance-algdata inst))
+		    (instance-class inst) (instance-algdata inst) class type)
 		  (setf (instance-ok? inst) '#f)
 		  (setf *di-context-changed* '#t)
 		  '#f)
@@ -809,13 +824,43 @@
 	(else
 	 (single-ast-context-implies? (cdr ast-context) class tyvar))))
 
-;;; *** This message makes no sense to me.  What is the problem that
-;;; *** makes it impossible to derive the instance?
+;;; CLASS cannot be derived for ALG: a field needs NEEDED at TYPE, which has
+;;; no instance.
 
-(define (signal-cannot-derive-instance class alg)
-  (phase-error 'cannot-derive-instance
-    "Instance ~A(~A) cannot be derived."
-    class alg))
+(define (signal-cannot-derive-instance class alg needed type)
+  (let* ((field (dynamic *deriving-field*))
+	 (con   (car field)))
+    (remember-context (definition-decl alg)
+     (remember-context (cadr field)
+      (phase-error 'cannot-derive-instance
+	"~A cannot be derived for ~A: there is no instance ~A ~A, which ~A needs.~A"
+	class alg needed (type-argument-string type)
+	(field-description con (cddr field))
+	(if (and (tycon? type) (algdata? (tycon-def type))
+		 (definition-decl (tycon-def type))
+		 (memq (def-name needed) '(|Eq| |Ord| |Show| |Read| |Ix|)))
+	    (format '#f "~%Add `deriving ~A' to the declaration of ~A."
+		    needed (tycon-def type))
+	    ""))))))
+
+(define (type-argument-string type)
+  (let ((s (format '#f "~A" type)))
+    (if (and (lisp:find #\space s)
+	     (not (memv (string-ref s 0) '(#\( #\[))))
+	(string-append "(" s ")")
+	s)))
+
+(define (field-description con n)
+  (let ((labels (con-field-labels con)))
+    (if (null? labels)
+	(format '#f "the ~A~A of ~A"
+		(if (eqv? (con-arity con) 1)
+		    ""
+		    (case n
+		      ((0) "first ") ((1) "second ") ((2) "third ")
+		      (else (format '#f "~Dth " (1+ n)))))
+		"field" con)
+	(format '#f "the field ~A of ~A" (list-ref labels n) con))))
 
 
 ;;; This propagates contexts into structure components.  The context

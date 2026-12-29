@@ -34,7 +34,14 @@
   (setf *type-checked-modules* (map (function module-name) modules))
   (lisp:clrhash *checked-signature-vars*)
   (setf *type-error-seen?* '#f)
+  (setf *deferrable-errors*
+	(if (lisp:some (lambda (m) (mem-string "DeferTypeErrors" (module-extensions m)))
+		       modules)
+	    '(type-error missing-constraint ambiguous-type no-dictionary
+	      unresolved-mp-constraint constructor-arity)
+	    '()))
   (setf *reported-ambiguities* '())
+  (setf *reported-missing* '())
   ;; Built in types
   (setf *char-type* (**ntycon (core-symbol "Char") '()))
   (setf *string-type* (**ntycon (core-symbol "List")

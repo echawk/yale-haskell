@@ -930,8 +930,9 @@
         "An extension for module ~A cannot redefine the symbol ~A"
 	modname name)
      (phase-error 'multiple-definition-in-module
+        ;; (a string: the symbol T is Lisp's truth, printed #t)
         "There is more than one definition for the name ~a in module ~a."
-	name modname)))
+	(symbol->string name) modname)))
 
 (define (signal-redefinition-by-imported-symbol name modname)
   (phase-error 'redefinition-by-imported-symbol

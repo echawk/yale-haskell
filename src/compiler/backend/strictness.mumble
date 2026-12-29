@@ -686,16 +686,12 @@
 		 ;; The val is going to be wrapped in a delay.
 		 (var-strictness-walk val '() '()))
 		(else
-		 ;; Watch out for x = x and x = cdr x circularities.
-		 ;; *** I am still a little confused about this.  It
-		 ;; *** seems like the stack should be passed through
-		 ;; *** when walking already-boxed values that appear as
-                 ;; *** non-strict function arguments as well, but doing
-		 ;; *** so generates some apparently bogus complaints
-		 ;; *** about infinite loops.  So maybe doing it here
-		 ;; *** is incorrect too, and we just haven't run across
-		 ;; *** a test case that triggers it???
-		 (var-strictness-walk val '() (cons var stack)))
+		 ;; Watch out for x = x and x = cdr x circularities.  Not
+		 ;; for the variables on the path: VAR is not needed now, and
+		 ;; its value is put off if it uses one that has none yet
+		 ;; (box.mumble's uninitialized), as in
+		 ;;   d = let f = snd d in (f, 1)
+		 (var-strictness-walk val '() (list var)))
 		)))))
 
 

@@ -236,7 +236,7 @@ def select(dirname):
 
 
 def yale_flags(flags):
-    """The -X, -D and -main-is flags of a GHC command line, as Yale's."""
+    """The -X, -D, -main-is and -fdefer flags of a GHC command line, as Yale's."""
     out = []
     words = flags.split()
     for i, f in enumerate(words):
@@ -246,6 +246,8 @@ def yale_flags(flags):
             out += ['--main-is', words[i + 1]]
         elif f.startswith('-D') or f == '-cpp':
             out.append('--cpp' if f == '-cpp' else f)
+        elif f in ('-fdefer-type-errors', '-fdefer-typed-holes'):
+            out.append(f)
     return out
 
 

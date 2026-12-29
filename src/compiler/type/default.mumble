@@ -145,10 +145,14 @@
 ;;; that the definition needs (same :: a -> a -> Bool; same x y = x == y).
 
 (define (signal-missing-constraint type def sig)
+  (signal-missing-constraint/classes (ntyvar-context type) def sig))
+
+(define (signal-missing-constraint/classes classes def sig)
   (remember-context def
     (haskell-error 'missing-constraint 'phase
       (map (lambda (l) (list "~A" l))
-	   (missing-constraint-lines (car sig) (cdr sig) (ntyvar-context type))))))
+	   (dynamic-let ((*printed-gtyvar-names* '()))
+	     (missing-constraint-lines (car sig) (cdr sig) classes))))))
 
 ;;; One report for each type variable, however many uses it has; and none
 ;;; once a type error has been reported: what it left unknown is not the
@@ -218,10 +222,6 @@
 
 (define (extended-default-rules? module)
   (extension-of-module? module "ExtendedDefaultRules"))
-
-(define (extension-of-module? module name)
-  (let ((m (table-entry *modules* module)))
-    (and m (mem-string name (module-extensions m)))))
 
 ;;; OverloadedStrings and ExtendedDefaultRules allow a plain `default' of
 ;;; module M types that are not in Num (String).  Whether one fits is seen

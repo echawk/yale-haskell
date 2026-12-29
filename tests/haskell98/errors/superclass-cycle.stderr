@@ -1,0 +1,5 @@
+tests/haskell98/errors/superclass-cycle.hs:3:7: error: [CYCLIC-CLASS-STRUCTURE]
+    The classes C and D are superclasses of each other.
+  |
+3 | class D a => C a
+  |       ^^^^^^^^^^

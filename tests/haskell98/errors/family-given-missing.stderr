@@ -1,0 +1,7 @@
+tests/haskell98/errors/family-given-missing.hs:14:1: error: [MISSING-CONSTRAINT]
+    The definition of `g' needs Num b, which its signature does not give.
+      Declared: g :: Needs a b => G a -> b -> Either String b
+      Perhaps:  g :: (Num b, Needs a b) => G a -> b -> Either String b
+   |
+14 | g Tish x = Left (show x)
+   | ^

@@ -1,0 +1,12 @@
+tests/haskell98/errors/cannot-derive-enum.hs:3:6: error: [CANT-DERIVE-ENUM]
+    An Enum instance for T cannot be derived.  It is not an enumeration
+    (constructors without fields).
+  |
+3 | data T = A Int | B deriving Enum
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/haskell98/errors/cannot-derive-enum.hs:6:6: error: [CANT-DERIVE-BOUNDED]
+    A Bounded instance for B cannot be derived.  It is neither an
+    enumeration nor a single-constructor datatype.
+  |
+6 | data B = X Int | Y Int deriving Bounded
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

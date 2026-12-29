@@ -441,9 +441,11 @@
 	((eq? (car p) '%forall)
 	 (substitute-tyvars-simultaneously (cadr p) (caddr p) types))
 	((eq? (car p) '%app)
-	 (**tyapp (instantiate-mp-super-template (cadr p) types)
-		  (map (lambda (a) (instantiate-mp-super-template a types))
-		       (cddr p))))
+	 ;; (T a, not T applied to a, for ctx a at ctx = T: the same type,
+	 ;; whose dictionary is not passed twice)
+	 (apply-ast-type (instantiate-mp-super-template (cadr p) types)
+			 (map (lambda (a) (instantiate-mp-super-template a types))
+			      (cddr p))))
 	(else
 	 (**tycon/def (car p)
 		      (map (lambda (a) (instantiate-mp-super-template a types))
@@ -734,8 +736,10 @@
 				   inner)
 		   vars)))
 	((tyapp? type)
+	 ;; (the function may be a type constructor put for a variable: the
+	 ;; superclass C (f a) of D f a, for D Maybe a)
 	 (resolve-type/list (tyapp-args type)
-			    (resolve-type-1 (tyapp-fun type) vars '#f)))
+			    (resolve-type-1 (tyapp-fun type) vars '#t)))
 	(else
 	 (resolve-tycon type)
 	 (when (and (haskell98?) (pair? (tycon-args type))

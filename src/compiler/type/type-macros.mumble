@@ -33,6 +33,8 @@
 (define *type-checked-modules* '())   ; the names of those being checked
 (define *type-error-seen?* '#f)       ; in them
 (define *reported-ambiguities* '())   ; type variables (default.mumble)
+;;; ((variable . n) . class) of what signal-no-dictionary has reported.
+(define *reported-missing* '())
 
 ;;; The instance variables each signature was checked with: the instance
 ;;; generalize-overloaded-type makes is linked to it, those only its

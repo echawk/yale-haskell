@@ -65,6 +65,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-1.5 | Coverage floor with sb-cover | GATE-0 | todo | Does sb-cover see mumble code? **verify** |
 | YHS-1.6 | Wire correctness tools into check and CI | YHS-1.2, YHS-1.3, YHS-1.4, YHS-1.5 | todo | Updates the `correctness` skill. |
 | YHS-1.7 | Lint of FLIC and GRIN after every pass | — | done | Added at the owner's request (2026-12-29: "more assurance"). See `notes/YHS-1.7.md`, `notes/YHS-1.7.review.md`. |
+| YHS-1.8 | Why an instance cannot be derived | — | done | The message names the field, the missing instance and a remedy. See `notes/YHS-1.8.md`, `notes/YHS-1.8.review.md`. |
 | GATE-1 | Milestone 1 gate | YHS-1.1–1.6 | todo | |
 
 ## Milestone 2 — Miscompilations (Agda faults and the fuzzer)
@@ -112,6 +113,9 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-3.21 | A new unboxed array holds zeros | YHS-3.20 | done | GHC's arr018; the dictionary of a one-method class may be a constant. See `notes/YHS-3.21.md`, `notes/YHS-6.6.review.md`. |
 | YHS-3.22 | A stack overflow is an exception, and the stack has its guard pages | YHS-3.21 | done | GHC's conc012. See `notes/YHS-3.22.md`, `notes/YHS-6.6.review.md`. |
 | YHS-3.23 | Typeable of applied variables; contexts at whole types in methods | YHS-3.22 | done | GHC's T25998. See `notes/YHS-3.23.md`. |
+| YHS-3.24 | Type errors put off; a constraint family settled by a match; unboxed fields shown | YHS-3.23 | done | Eleven of GHC's test programs. See `notes/YHS-3.24.md`, `notes/YHS-1.8.review.md`. |
+| YHS-3.25 | Template Haskell's look at the module's own fields and methods | YHS-3.24 | done | Splices run in the text's order; `deriving .. via` a type of several words. See `notes/YHS-3.25.md`, `notes/YHS-1.8.review.md`. |
+| YHS-3.26 | Odds and ends that GHC's test programs show: derived instances of existential constructors, views in or-patterns, superclasses at applied types | YHS-6.12 | done | A superclass's dictionary passed twice was a crash. See `notes/YHS-3.26.md`, `notes/YHS-1.8.review.md`. |
 | GATE-3 | Milestone 3 gate | YHS-3.1–3.6 | todo | |
 
 ## Milestone 4 — Pandoc chain I: basement, memory, crypton (Track P)
@@ -151,6 +155,8 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-6.8 | Code written for any monad: superclasses' methods, arities of functions that call each other, derived newtypes' methods | YHS-6.7 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.8.md`, `notes/YHS-6.6.review.md`. |
 | YHS-6.9 | gcd by the host, for exact fractions | YHS-6.8 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.9.md`, `notes/YHS-6.6.review.md`. |
 | YHS-6.10 | The list monad's steps merged, and Double's methods by the host | YHS-6.9 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.10.md`, `notes/YHS-6.6.review.md`. |
+| YHS-6.11 | Numbers and tuples shown by ordinary code; Word to Double; small safe expressions computed at once | YHS-6.10 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.11.md`, `notes/YHS-1.8.review.md`. |
+| YHS-6.12 | Small functions inlined more; a recursive let's strict values in the order they need each other | YHS-6.11, YHS-3.25 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.12.md`, `notes/YHS-1.8.review.md`. |
 | GATE-6 | Milestone 6 gate | YHS-6.1–6.4 | todo | |
 
 ## Milestone 7 — Runtime performance II

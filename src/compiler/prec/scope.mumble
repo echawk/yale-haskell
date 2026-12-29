@@ -925,8 +925,17 @@
 	       (not (lisp:some (lambda (frame) (assq (var-ref-name object) frame)) env)))
       (return-from scope-var-ref
 	(scope-ast-1 (field-getter (symbol->string (var-ref-name object))) env)))
-    (setf (var-ref-var object)
-	  (lookup-name (var-ref-name object) env)))
+    (if (or (module-extension? "DeferTypeErrors")
+	    (and (module-extension? "DeferTypedHoles")
+		 (string-starts? "_" (symbol->string (var-ref-name object)))))
+	(let ((before  *deferred-error*))
+	  (dynamic-let ((*deferrable-errors* '(undefined-symbol)))
+	    (setf (var-ref-var object)
+		  (lookup-name (var-ref-name object) env)))
+	  (when (not (eq? before *deferred-error*))
+	    (return-from scope-var-ref (deferred-error-exp))))
+	(setf (var-ref-var object)
+	      (lookup-name (var-ref-name object) env))))
   object)))
 
 

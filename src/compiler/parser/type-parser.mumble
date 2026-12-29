@@ -445,6 +445,9 @@
 		    (tycon
 		     (list (parse-single-context)))
 		    (\( (parse-contexts))
+		    ((no-advance satisfies at-type-wildcard?)
+		     (parse-context-wildcard)
+		     '())
 		    ((no-advance satisfies constraint-variable-ahead?)
 		     (list (parse-constraint-variable-assertion)))
 		    (else
@@ -527,9 +530,21 @@
 	     (setf rest (cdr rest))))
 	 op)))
 
+;;; PartialTypeSignatures (GHC): _ stands for the constraints that the
+;;; signature leaves out.
+(define (parse-context-wildcard)
+  (advance-token)
+  (setf *signature-wildcard?* '#t))
+
 (define (parse-contexts)
   (token-case
     (\) '())
+    ((no-advance satisfies at-type-wildcard?)
+     (parse-context-wildcard)
+     (token-case
+      (\, (parse-contexts))
+      (\) '())
+      (else (signal-missing-token "`)' or `,'" "context"))))
     ((no-advance satisfies equality-assertion-ahead?)
      (let ((context (parse-equality-assertion)))
        (token-case
