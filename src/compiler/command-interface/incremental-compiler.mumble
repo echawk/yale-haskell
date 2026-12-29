@@ -204,8 +204,8 @@
 (define (run-program name)
   (let ((t0  (timing-point)))
     (if (compile/load name)
-	(let ((main-mod (table-entry *modules* '|Main|))
-	      (t1       (timing-point)))
+	(let* ((main-mod (table-entry *modules* '|Main|))
+	       (t1       (begin (put-compiler-data-aside) (timing-point))))
 	  (if main-mod
 	      (let ((main-var (table-entry (module-symbol-table main-mod) '|main|)))
 		(if main-var

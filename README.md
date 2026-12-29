@@ -167,7 +167,8 @@ Haskell's CPU time is 0.1x to 3x GHC -O2's, 1.4x at the geometric mean
 (except statemonad, mostly garbage collection, which varied from 1.8x
 to 5.6x between runs), and below GHC -O0's on 13 of the 17; it
 allocates about as much (1.1x at the geometric mean of the 14 that
-allocate).
+allocate).  Over 93 programs of GHC's own nofib suite it is 3.0x GHC -O2's,
+as fast as GHC -O0's (2026-12-29, Linux x86-64; `bench/compare-nofib`).
 
 | program | Yale (s) | GHC -O2 (s) | ratio | Yale MB | GHC MB |
 |---|---|---|---|---|---|

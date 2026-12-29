@@ -186,7 +186,7 @@
 		       chunk-size)
   (let* ((output-filename
 	  (if (cache-unit-output? filename stable? lisp-files)
-	      (unit-cache-filename output-filename)
+	      (unit-cache-filename filename output-filename)
 	      output-filename))
 	 (cifilename
 	  (make-cifilename output-filename))

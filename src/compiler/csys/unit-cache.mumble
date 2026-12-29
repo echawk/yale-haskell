@@ -35,11 +35,15 @@
 
 (define *unit-cache-directory* '#f)   ; ends in /; '#f: no cache
 (define *unit-cache-policy* 'off)     ; off, library or all
+(define *unit-cache-program-key* "")  ; "" or "cpp-HASH/": see
+				      ; unit-cache-filename
 
 ;;; Turns the cache on for POLICY (all or library), within what
-;;; $YALE_HASKELL_CACHE allows.  MODE-KEY names the compilation mode.
+;;; $YALE_HASKELL_CACHE allows.  MODE-KEY names the compilation mode,
+;;; PROGRAM-KEY what else the program's own units depend on.
 
-(define (setup-unit-cache policy mode-key)
+(define (setup-unit-cache policy mode-key program-key)
+  (setf *unit-cache-program-key* program-key)
   (let* ((env      (or (getenv "YALE_HASKELL_CACHE") ""))
 	 (policy   (cond ((mem-string env '("0" "off" "no")) 'off)
 			 ((string=? env "library")
@@ -155,11 +159,19 @@
 	   (package-unit? ufile)
 	   (package-of-file ufile))))
 
-;;; Where a unit with output name FILENAME keeps its files in the cache.
+;;; Where the unit UFILE with output name FILENAME keeps its files in the
+;;; cache.  A program's own unit is under its cpp settings, which the
+;;; library's and the packages' files do not see (cpp-program-file?): a
+;;; program with an -I or -D of its own shares their units.
 
-(define (unit-cache-filename filename)
+(define (unit-cache-filename ufile filename)
   (let ((abs  (absolute-filename filename)))
     (string-append (dynamic *unit-cache-directory*)
+		   (if (or (library-source-file? ufile)
+			   (package-unit? ufile)
+			   (package-of-file ufile))
+		       ""
+		       *unit-cache-program-key*)
 		   (if (and (> (string-length abs) 0)
 			    (char=? (string-ref abs 0) #\/))
 		       (substring abs 1 (string-length abs))

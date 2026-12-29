@@ -550,7 +550,9 @@ instance  Ix Char  where
 	| otherwise	=  error "Prelude.index: Index out of range."
     inRange (c,c') ci	=  ord c <= i && i <= ord c'
 			   where i = ord ci
+    rangeSize (c,c')	=  if c <= c' then ord c' - ord c + 1 else 0
     {-# range :: Inline #-}
+    {-# rangeSize :: Inline #-}
     {-# index :: Inline #-}
     {-# inRange :: Inline #-}
 
@@ -699,7 +701,9 @@ instance  Ix Int  where
 	| inRange b i	=  i - m
 	| otherwise	=  error "Prelude.index: Index out of range."
     inRange (m,n) i	=  m <= i && i <= n
+    rangeSize (m,n)	=  if m <= n then n - m + 1 else 0
     {-# range :: Inline #-}
+    {-# rangeSize :: Inline #-}
     {-# index :: Inline #-}
     {-# inRange :: Inline #-}
 
@@ -709,7 +713,9 @@ instance  Ix Integer  where
 	| inRange b i	=  fromInteger (i - m)
 	| otherwise	=  error "Prelude.index: Index out of range."
     inRange (m,n) i	=  m <= i && i <= n
+    rangeSize (m,n)	=  if m <= n then fromInteger (n - m) + 1 else 0
     {-# range :: Inline #-}
+    {-# rangeSize :: Inline #-}
     {-# index :: Inline #-}
     {-# inRange :: Inline #-}
 
@@ -1033,7 +1039,8 @@ instance  (Read a) => Read [a]  where
 -- Tuples
 
 -- Tuple instances of Eq, Ord, Ix, Bounded, Show and Read are built by the
--- runtime for every arity (src/runtime/tuple-prims.mumble, PreludeTuple).
+-- runtime for every arity (src/runtime/tuple-prims.mumble, PreludeTuple),
+-- unless the instance is below.
 
 -- Tuples up to seven components: instances as GHC derives them, so that their
 -- comparisons are ordinary code the optimizer can specialize and inline.
@@ -1051,6 +1058,56 @@ instance (Ord a, Ord b) => Ord (a, b) where
   (a, b) <= (c, d) = a < c || (a == c && b <= d)
   (a, b) >  (c, d) = a > c || (a == c && b >  d)
   (a, b) >= (c, d) = a > c || (a == c && b >= d)
+
+-- Ix of tuples up to five components, those of the Report, is ordinary code
+-- too: an array indexed by (Int, Int) then finds its elements without
+-- building a dictionary and calling through it for each component.
+
+instance (Ix a, Ix b) => Ix (a, b) where
+  range ((l1, l2), (u1, u2)) =
+    [(i1, i2) | i1 <- range (l1, u1), i2 <- range (l2, u2)]
+  index ((l1, l2), (u1, u2)) (i1, i2) =
+    index (l1, u1) i1 * rangeSize (l2, u2) + index (l2, u2) i2
+  inRange ((l1, l2), (u1, u2)) (i1, i2) =
+    inRange (l1, u1) i1 && inRange (l2, u2) i2
+  rangeSize ((l1, l2), (u1, u2)) =
+    rangeSize (l1, u1) * rangeSize (l2, u2)
+  {-# index :: Inline #-}
+  {-# inRange :: Inline #-}
+  {-# rangeSize :: Inline #-}
+
+instance (Ix a, Ix b, Ix c) => Ix (a, b, c) where
+  range ((l1, l2, l3), (u1, u2, u3)) =
+    [(i1, i2, i3) | i1 <- range (l1, u1), i2 <- range (l2, u2), i3 <- range (l3, u3)]
+  index ((l1, l2, l3), (u1, u2, u3)) (i1, i2, i3) =
+    (index (l1, u1) i1 * rangeSize (l2, u2) + index (l2, u2) i2) * rangeSize (l3, u3) + index (l3, u3) i3
+  inRange ((l1, l2, l3), (u1, u2, u3)) (i1, i2, i3) =
+    inRange (l1, u1) i1 && inRange (l2, u2) i2 && inRange (l3, u3) i3
+  rangeSize ((l1, l2, l3), (u1, u2, u3)) =
+    rangeSize (l1, u1) * rangeSize (l2, u2) * rangeSize (l3, u3)
+  {-# index :: Inline #-}
+  {-# inRange :: Inline #-}
+  {-# rangeSize :: Inline #-}
+
+instance (Ix a, Ix b, Ix c, Ix d) => Ix (a, b, c, d) where
+  range ((l1, l2, l3, l4), (u1, u2, u3, u4)) =
+    [(i1, i2, i3, i4) | i1 <- range (l1, u1), i2 <- range (l2, u2), i3 <- range (l3, u3), i4 <- range (l4, u4)]
+  index ((l1, l2, l3, l4), (u1, u2, u3, u4)) (i1, i2, i3, i4) =
+    ((index (l1, u1) i1 * rangeSize (l2, u2) + index (l2, u2) i2) * rangeSize (l3, u3) + index (l3, u3) i3) * rangeSize (l4, u4) + index (l4, u4) i4
+  inRange ((l1, l2, l3, l4), (u1, u2, u3, u4)) (i1, i2, i3, i4) =
+    inRange (l1, u1) i1 && inRange (l2, u2) i2 && inRange (l3, u3) i3 && inRange (l4, u4) i4
+  rangeSize ((l1, l2, l3, l4), (u1, u2, u3, u4)) =
+    rangeSize (l1, u1) * rangeSize (l2, u2) * rangeSize (l3, u3) * rangeSize (l4, u4)
+
+instance (Ix a, Ix b, Ix c, Ix d, Ix e) => Ix (a, b, c, d, e) where
+  range ((l1, l2, l3, l4, l5), (u1, u2, u3, u4, u5)) =
+    [(i1, i2, i3, i4, i5) | i1 <- range (l1, u1), i2 <- range (l2, u2), i3 <- range (l3, u3), i4 <- range (l4, u4), i5 <- range (l5, u5)]
+  index ((l1, l2, l3, l4, l5), (u1, u2, u3, u4, u5)) (i1, i2, i3, i4, i5) =
+    (((index (l1, u1) i1 * rangeSize (l2, u2) + index (l2, u2) i2) * rangeSize (l3, u3) + index (l3, u3) i3) * rangeSize (l4, u4) + index (l4, u4) i4) * rangeSize (l5, u5) + index (l5, u5) i5
+  inRange ((l1, l2, l3, l4, l5), (u1, u2, u3, u4, u5)) (i1, i2, i3, i4, i5) =
+    inRange (l1, u1) i1 && inRange (l2, u2) i2 && inRange (l3, u3) i3 && inRange (l4, u4) i4 && inRange (l5, u5) i5
+  rangeSize ((l1, l2, l3, l4, l5), (u1, u2, u3, u4, u5)) =
+    rangeSize (l1, u1) * rangeSize (l2, u2) * rangeSize (l3, u3) * rangeSize (l4, u4) * rangeSize (l5, u5)
 
 instance (Eq a, Eq b, Eq c) => Eq (a, b, c) where
   (a, b, c) == (d, e, f) = a == d && b == e && c == f

@@ -1,0 +1,13 @@
+bound: 2450, evaluated 1
+bound2: 35, evaluated 6
+table: 6765, evaluated 21
+search: [True,False,False,True,False,False,False,False,True,False,False,False,False,False,False,True,False,False,False,False,False,False,False,False,True,False,False,False,False,False], evaluated 10
+folded: 30, evaluated 5
+twice: (7,8), evaluated 5
+partial: [13,14,15,16,17], evaluated 4
+operator: [-7,-8,-9,-10,-11], evaluated 3
+parser: [5,5,3], evaluated 3
+7
+8
+9
+3

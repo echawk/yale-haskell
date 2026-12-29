@@ -59,6 +59,7 @@
                       (cl:setf *capabilities* n)
                       ;; before any worker runs (read-barrier tests it)
                       (cl:setf *parallel-active* cl:t)
+                      (cl:setf *force-thunk-slowly* cl:t)
                       (yale-host:barrier (:memory))
                       (cl:setf lparallel:*kernel*
                                (lparallel:make-kernel (cl:1- n) :name "spark"))))))))

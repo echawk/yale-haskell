@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Compare the run and compile times of nofib's programs with GHC.
+
+    bench/compare-nofib [-n RUNS] [-t SECONDS] [--suite NAME]...
+                        [--yale FILE] [--no-ghc] [-o TSV] [PROGRAM_DIR ...]
+
+Every program that tools/conformance/nofib.py passes (ref/nofib, see
+ref/README.md) is run at nofib's normal size, or its fast size if the
+normal one takes longer than SECONDS (default 60) here.  Printed, the best
+of RUNS (default 2):
+
+  comp     CPU seconds yale-haskell takes to compile the program (its own
+           modules every time, the libraries once)
+  run      CPU seconds of running main, and of those gc in the collector
+  -O0 -O2  the CPU seconds of the same program built by ghc
+  g-comp   CPU seconds of ghc -O0 compiling and linking it
+  ratio    run / -O2 (only where one of them takes 0.05 s or more)
+  MB       allocated here, and by ghc -O2's program
+
+Outputs are compared with nofib's.  The table also goes to TSV (default
+build/bench/nofib.tsv), one line per program.  --yale runs another build's
+bin/yale-haskell (to compare with before a change), --no-ghc only Yale.
+"""
+import importlib.machinery, importlib.util, os, re, resource, shutil, subprocess, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+
+
+def load(name, path):
+    loader = importlib.machinery.SourceFileLoader(name, os.path.join(ROOT, path))
+    spec = importlib.util.spec_from_loader(name, loader)
+    m = importlib.util.module_from_spec(spec)
+    loader.exec_module(m)
+    return m
+
+
+nofib = load('nofib', 'tools/conformance/nofib.py')
+cg = load('compare_ghc', 'bench/compare-ghc')
+OUT = os.path.join(ROOT, 'build', 'bench', 'nofib')
+TIME = re.compile(r'compile ([0-9.]+) s cpu ([0-9.]+) s real; run ([0-9.]+) s cpu ([0-9.]+) s real'
+                  r'(?: \(([0-9.]+) s GC\))?, ([0-9,]+) bytes')
+
+
+def ghc(d, rel, opt, args, stdin_file, runs, limit):
+    """(compile seconds, best run seconds, megabytes, output) or an error string"""
+    work = os.path.join(OUT, opt, rel)
+    exe = os.path.join(work, 'prog')
+    shutil.rmtree(work, ignore_errors=True)
+    shutil.copytree(d, work)
+    main = 'Main.hs' if os.path.exists(os.path.join(work, 'Main.hs')) else 'Main.lhs'
+    mk = nofib.read(os.path.join(d, 'Makefile')) if os.path.exists(os.path.join(d, 'Makefile')) else ''
+    flags = re.findall(r'-(?:X\w+|fglasgow-exts|cpp|package \w+)', mk)
+    flags = [w for f in flags for w in f.split()]
+    r, cpu = cg.child_cpu(['env', '-C', work, 'ghc', '-' + opt, '-rtsopts', '-w', '-I' + d]
+                          + flags + ['-o', 'prog', main])
+    if r.returncode != 0:
+        return 'ghc fails: ' + r.stderr.decode('latin-1').strip().replace('\n', ' ')[:150]
+    best = None
+    for _ in range(runs):
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        with open(stdin_file or os.devnull, 'rb') as inp:
+            try:
+                r = subprocess.run([exe] + args + ['+RTS', '-t' + os.path.join(work, 'stats'),
+                                                   '--machine-readable', '-RTS'],
+                                   cwd=work, stdin=inp, capture_output=True, timeout=limit)
+            except subprocess.TimeoutExpired:
+                return 'ghc -%s: over %d s' % (opt, limit)
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        t = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+        best = t if best is None else min(best, t)
+    m = cg.GHC_ALLOC.search(open(os.path.join(work, 'stats')).read())
+    return cpu, best, int(m.group(1)) / 1e6 if m else 0.0, r.stdout
+
+
+def yale(d, runs, limit):
+    """(result, detail, compile, run, gc, megabytes)"""
+    best = None
+    for _ in range(runs):
+        # =library: compile the program's own modules every time
+        env = dict(os.environ, YALE_HASKELL_TIME='1', YALE_HASKELL_CACHE='library')
+        res, detail = nofib.run_program(d, limit, False, env)
+        if res != 'pass':
+            return res, detail, 0, 0, 0, 0
+        m = TIME.search(nofib.LAST_STDERR)
+        if not m:
+            return 'NOTIME', nofib.LAST_STDERR[-200:], 0, 0, 0, 0
+        c, _, run, _, gc, mb = m.groups()
+        now = (float(c), float(run), float(gc or 0), int(mb.replace(',', '')) / 1e6)
+        if best is None:
+            best = now
+        else:
+            best = (min(best[0], now[0]),) + (now[1:] if now[1] < best[1] else best[1:])
+    return ('pass', '') + best
+
+
+def main():
+    argv, runs, limit, suites, dirs = sys.argv[1:], 2, 60, [], []
+    use_ghc, out = True, os.path.join(ROOT, 'build', 'bench', 'nofib.tsv')
+    while argv:
+        a = argv.pop(0)
+        if a == '-n': runs = int(argv.pop(0))
+        elif a == '-t': limit = int(argv.pop(0))
+        elif a == '--suite': suites.append(argv.pop(0))
+        elif a == '--yale': nofib.YALE = os.path.abspath(argv.pop(0))
+        elif a == '--no-ghc': use_ghc = False
+        elif a == '-o': out = argv.pop(0)
+        else: dirs.append(os.path.abspath(a))
+    dirs = dirs or nofib.default_programs(tuple(suites) or ('imaginary', 'spectral'))
+    os.makedirs(OUT, exist_ok=True)
+    head = '%-26s %4s %7s %7s %6s %7s %7s %7s %6s %7s %7s' % (
+        'program', 'size', 'comp', 'run', 'gc', '-O0', '-O2', 'g-comp', 'ratio', 'MB', 'ghc MB')
+    print(head, flush=True)
+    with open(out, 'w') as tsv:
+        for d in dirs:
+            rel = os.path.relpath(d.rstrip('/'), os.path.realpath(nofib.NOFIB))
+            if rel.startswith('..'):
+                rel = os.path.relpath(d.rstrip('/'), nofib.NOFIB)
+            if rel in nofib.KNOWN:
+                continue
+            for mode in ('norm', 'fast'):
+                nofib.MODE = mode
+                res, detail, comp, run, gc, mb = yale(d, runs, limit)
+                if res == 'pass':
+                    break
+            if res != 'pass':
+                print('%-26s %s %s' % (rel, res, detail[:120]), flush=True)
+                continue
+            if not use_ghc:
+                print('%-26s %4s %7.2f %7.3f %6.2f %50.0f' % (
+                    rel, mode, comp, run, gc, mb), flush=True)
+                tsv.write('\t'.join(str(x) for x in (rel, mode, comp, run, gc, 0, 0,
+                                                     0, 0, mb, 0)) + '\n')
+                tsv.flush()
+                continue
+            args, stdin_file = nofib.LAST[3], nofib.LAST[2]
+            g2 = ghc(d, rel, 'O2', args, stdin_file, runs, limit)
+            g0 = ghc(d, rel, 'O0', args, stdin_file, runs, limit * 2)
+            if isinstance(g2, str) or isinstance(g0, str):
+                print('%-26s %4s %7.2f %7.3f %6.2f  %s' % (rel, mode, comp, run, gc,
+                      g2 if isinstance(g2, str) else g0), flush=True)
+                continue
+            ratio = '%5.1fx' % (run / max(g2[1], 0.001)) if max(run, g2[1]) >= 0.05 else '-'
+            print('%-26s %4s %7.2f %7.3f %6.2f %7.3f %7.3f %7.2f %6s %7.0f %7.0f' % (
+                rel, mode, comp, run, gc, g0[1], g2[1], g0[0], ratio, mb, g2[2]), flush=True)
+            tsv.write('\t'.join(str(x) for x in (rel, mode, comp, run, gc, g0[1], g2[1],
+                                                 g0[0], g2[0], mb, g2[2])) + '\n')
+            tsv.flush()
+
+
+if __name__ == '__main__':
+    main()

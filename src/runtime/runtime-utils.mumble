@@ -65,6 +65,13 @@
 ;;; it is set before any worker thread starts.
 #+sbcl (sb-ext:defglobal *parallel-active* '#f)
 #-sbcl (define *parallel-active* '#f)
+
+;;; Whether FORCE-THUNK has more to do than evaluate the thunk: always
+;;; once *parallel-active* is true, and once after each garbage collection
+;;; (*scrub-pending*, set by init-gc-aging's hook in handle-prims.mumble).
+#+sbcl (sb-ext:defglobal *force-thunk-slowly* '#f)
+#+sbcl (sb-ext:defglobal *scrub-pending* '#f)
+#-sbcl (define *force-thunk-slowly* '#f)
 (define *capabilities* 1)   ; +RTS -N (0: one per processor)
 
 (lisp:defstruct (claim (:constructor make-claim (owner code))
@@ -143,9 +150,26 @@
 
 (define (force-thunk th)
   (declare (type pair th))
-  (cond (*parallel-active*
-	 (lisp:funcall 'force-thunk-parallel th))
+  (cond (*force-thunk-slowly* (force-thunk-slowly th))
 	(else (force-thunk-sequential th))))
+
+;;; The collector is entered through a signal, which leaves the registers of
+;;; that moment on the part of the stack that is free again after it.  The
+;;; next collection finds some of them in the unused words of its own
+;;; frames, and SBCL takes any word on the stack for a pointer: a cell of a
+;;; lazy list that was current then keeps all of the list made since.  So
+;;; the free part of the stack is cleared after each collection, here, as
+;;; the hooks after a collection run in a thread of their own.
+
+(define (force-thunk-slowly th)
+  #+sbcl
+  (when *scrub-pending*
+    (setf *scrub-pending* '#f)
+    (setf *force-thunk-slowly* *parallel-active*)
+    (sb-sys:scrub-control-stack))
+  (if *parallel-active*
+      (lisp:funcall 'force-thunk-parallel th)
+      (force-thunk-sequential th)))
 
 ;;; Store a thunk's value: the value, then the marker.  Once parallel
 ;;; evaluation has begun (a thunk entered before it may finish after), with
@@ -160,6 +184,20 @@
        (when *parallel-active* (write-barrier))
        (setf (car ,th1) '|%thunk-evaluated%|)
        ,r)))
+
+;;; A frame has words its function does not write, or not for long (a save
+;;; slot of a call that is seldom made), and they hold what was on that part
+;;; of the stack before.  In the frame of a loop that runs for long, such as
+;;; a thunk that searches a lazy list, a cell of the list left there keeps
+;;; all that is made of the list after it.  So the words where the thunk's
+;;; frames go are cleared first.
+
+(define-syntax (clear-stack-below)
+  #+sbcl
+  `(let ((sp (sb-vm::current-sp)))
+     ,@(lisp:loop for i from 1 to 12
+		  collect `(setf (sb-sys:sap-ref-word sp ,(* i -8)) 0)))
+  #-sbcl ''#f)
 
 (define (force-thunk-sequential th)
   (declare (type pair th))
@@ -179,6 +217,7 @@
 	      ;; (often a whole environment) for the length of its
 	      ;; evaluation.  Kept when tracking, to restore the thunk.
 	      (setf (cdr th) '())
+	      (clear-stack-below)
 	      (let ((result (funcall (the function code))))
 		(publish-thunk th result)))))))
 

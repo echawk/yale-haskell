@@ -133,7 +133,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 
 | ID | Title | Depends on | Status | Branch / notes |
 |---|---|---|---|---|
-| YHS-6.1 | Performance baseline | GATE-5 | todo | Quiet machine; all numbers from one session. |
+| YHS-6.1 | Performance baseline, over nofib too, and the worst of what it showed | GATE-5 | done | Done before GATE-5 at the owner's request (2026-12-29). See `notes/YHS-6.1.md`, `notes/YHS-6.1.review.md`. |
 | YHS-6.2 | One-object thunks | YHS-6.1 | todo | Metamorphic and fuzz evidence required; may split into `6.2a`/`6.2b`. |
 | YHS-6.3 | Demand analysis: absence | YHS-6.1 | todo | Metamorphic and fuzz evidence required. |
 | YHS-6.4 | Demand analysis: strict constructor fields | YHS-6.3 | todo | Metamorphic and fuzz evidence required. |
