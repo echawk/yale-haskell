@@ -434,6 +434,10 @@
 			     (def-name class)
 			     ;; (as a string: a type T's name is Lisp's true)
 			     (symbol->string (def-name tycon)))))
+	      ;; sqrt (length xs)
+	      ((and tycon (memq (def-name class) '(|Floating| |RealFloat|))
+		    (memq (def-name tycon) '(|Int| |Integer|)))
+	       (list "`fromIntegral' makes a Double of an integer."))
 	      (else '())))))
 
 ;;; ==================================================================
