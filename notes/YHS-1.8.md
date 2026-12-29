@@ -17,3 +17,5 @@ Test.hs:5:19: error: [CANNOT-DERIVE-INSTANCE]
 ```
 
 Test: `errors/cannot-derive`.
+
+The same for others without a place: a missing superclass instance, Enum, Ix and Bounded for types they cannot be derived for, type synonyms and superclasses that go round in circles. Two definitions of a type `T` were reported as two of `#t`. Tests: `errors/no-superclass-instance`, `errors/cannot-derive-enum`, `errors/recursive-synonyms`, `errors/superclass-cycle`.

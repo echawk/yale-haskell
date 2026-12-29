@@ -1251,19 +1251,22 @@
 	  (inst-context (instance-gcontext inst))
 	  (alg-context (gtype-context (algdata-signature algdata))))
      (when (not (full-context-implies? inst-context alg-context))
-       (signal-instance-context-needs-alg-context algdata))
+       (maybe-remember-context inst
+	 (signal-instance-context-needs-alg-context algdata)))
      (dolist (super-c (class-super class))
        (let ((super-inst (lookup-instance algdata super-c)))
 	 (cond ((num-stub-superclass? inst super-c))
 	       ;; (its context's needs: the superclass's placeholder's)
 	       ((super-by-catch-all? algdata super-c))
 	       ((eq? super-inst '#f)
-		(signal-no-super-class-instance class algdata super-c))
+		(maybe-remember-context inst
+		  (signal-no-super-class-instance class algdata super-c)))
 	       (else
 		(when (not (full-context-implies?
 			     inst-context (instance-context super-inst)))
-		  (signal-instance-context-insufficient-for-super
-		    class algdata super-c))))))
+		  (maybe-remember-context inst
+		    (signal-instance-context-insufficient-for-super
+		      class algdata super-c)))))))
      ))
 
 (define (signal-instance-context-needs-alg-context algdata)
@@ -1273,13 +1276,14 @@
 
 (define (signal-no-super-class-instance class algdata super-c)
   (fatal-error 'no-super-class-instance
-    "The instance ~A(~A) requires that the instance ~A(~A) be provided."
-    class algdata super-c algdata))
+    "The instance ~A ~A needs an instance ~A ~A: ~A is a superclass of ~A."
+    class algdata super-c algdata super-c class))
 
 (define (signal-instance-context-insufficient-for-super class algdata super-c)
   (phase-error 'instance-context-insufficient-for-super
-    "Instance ~A(~A) does not imply super class ~A instance context."
-    class algdata super-c))
+    "The context of the instance ~A ~A does not give what the instance ~A ~A needs:~%~
+     ~A is a superclass of ~A."
+    class algdata super-c algdata super-c class))
 
 ;;; The type variable names of a class's methods' signatures other than
 ;;; the class's own (which substitute-class-tyvars replaces), which

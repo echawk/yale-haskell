@@ -195,9 +195,12 @@
     (class-ref-name class) class-var tyvar))
 
 (define (signal-cyclic-class-structure classes)
-  (fatal-error 'cyclic-class-structure
-    "There is a cycle in the superclass relation involving these classes:~%~a"
-    classes))
+  (remember-context (definition-decl (car classes))
+    (fatal-error 'cyclic-class-structure
+      (if (null? (cdr classes))
+	  "The class ~A is its own superclass."
+	  "The classes ~A are superclasses of each other.")
+      (names-in-sentence classes))))
 
 
 ;;;  This sets up the following fields in the class entry:

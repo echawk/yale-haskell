@@ -91,10 +91,40 @@
    ))
 
 
+;;; The declaration of DEF, a type, synonym or class, where its module is
+;;; being compiled, or '#f.
+(define (definition-decl def)
+  (let ((module (table-entry *modules* (def-module def))))
+    (and module
+	 (eq? (module-type module) 'standard)
+	 (or (lisp:find-if (lambda (d)
+			     (and (is-type? 'data-decl d)
+				  (eq? (tycon-def (data-decl-simple d)) def)))
+			   (module-algdatas module))
+	     (lisp:find-if (lambda (d)
+			     (eq? (tycon-def (synonym-decl-simple d)) def))
+			   (module-synonyms module))
+	     (lisp:find-if (lambda (d)
+			     (eq? (class-ref-class (class-decl-class d)) def))
+			   (module-classes module))))))
+
+;;; The names of DEFS in a sentence: A, B and C.
+(define (names-in-sentence defs)
+  (let ((names (map (lambda (d) (format '#f "~A" d)) defs)))
+    (if (null? (cdr names))
+	(car names)
+	(lisp:format lisp:nil "~{~A~^, ~} and ~A" (lisp:butlast names)
+		     (car (lisp:last names))))))
+
 (define (signal-recursive-synonyms vals)
-  (fatal-error 'recursive-synonyms
-    "There is a cycle in type synonym definitions involving these types:~%~a"
-    vals))
+  (remember-context (definition-decl (car vals))
+    (fatal-error 'recursive-synonyms
+      (if (null? (cdr vals))
+	  "The type synonym ~A is defined by itself, without end.~%~
+	   Only a data or newtype declaration can be recursive."
+	  "The type synonyms ~A are defined by each other, without end.~%~
+	   Only data and newtype declarations can be recursive.")
+      (names-in-sentence vals))))
 
 (define (add-new-module-decl decl)
   (setf (module-decls *module*) (cons decl (module-decls *module*))))

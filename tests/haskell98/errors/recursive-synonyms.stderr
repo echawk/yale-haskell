@@ -1,0 +1,6 @@
+tests/haskell98/errors/recursive-synonyms.hs:3:6: error: [RECURSIVE-SYNONYMS]
+    The type synonyms A, B and C are defined by each other, without end.
+    Only data and newtype declarations can be recursive.
+  |
+3 | type A = Maybe B
+  |      ^^^^^^^^^^^

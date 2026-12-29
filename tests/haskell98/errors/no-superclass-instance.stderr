@@ -1,0 +1,5 @@
+tests/haskell98/errors/no-superclass-instance.hs:4:10: error: [NO-SUPER-CLASS-INSTANCE]
+    The instance Ord T needs an instance Eq T: Eq is a superclass of Ord.
+  |
+4 | instance Ord T where compare _ _ = EQ
+  |          ^^^^^

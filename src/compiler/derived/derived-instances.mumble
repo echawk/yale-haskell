@@ -625,22 +625,26 @@
 	(else '#f)))
 
 (define (signal-cant-derive-bounded alg)
-  (phase-error 'cant-derive-Bounded
-    "A Bounded instance for ~A cannot be derived.  It is neither an~%~
-     enumeration nor a single-constructor datatype."
-    alg))
+  (remember-context (definition-decl alg)
+    (phase-error 'cant-derive-Bounded
+      "A Bounded instance for ~A cannot be derived.  It is neither an~%~
+       enumeration nor a single-constructor datatype."
+      alg)))
 
 
 (define (signal-cant-derive-ix alg)
-  (phase-error 'cant-derive-IX
-    "An Ix instance for ~A cannot be derived.  It is not an enumeration~%~
-     or single-constructor datatype."
-    alg))
+  (remember-context (definition-decl alg)
+    (phase-error 'cant-derive-IX
+      "An Ix instance for ~A cannot be derived.  It is not an enumeration~%~
+       or single-constructor datatype."
+      alg)))
 
 (define (signal-cant-derive-enum alg)
-  (phase-error 'cant-derive-Enum
-    "An Enum instance for ~A cannot be derived.  It is not an enumeration."
-    alg))
+  (remember-context (definition-decl alg)
+    (phase-error 'cant-derive-Enum
+      "An Enum instance for ~A cannot be derived.  It is not an enumeration~%~
+       (constructors without fields)."
+      alg)))
 
 (define (signal-not-derivable class)
   (recoverable-error 'not-derivable
@@ -820,28 +824,18 @@
 (define (signal-cannot-derive-instance class alg needed type)
   (let* ((field (dynamic *deriving-field*))
 	 (con   (car field)))
-    (remember-context (local-data-decl alg)
+    (remember-context (definition-decl alg)
      (remember-context (cadr field)
       (phase-error 'cannot-derive-instance
 	"~A cannot be derived for ~A: there is no instance ~A ~A, which ~A needs.~A"
 	class alg needed (type-argument-string type)
 	(field-description con (cddr field))
 	(if (and (tycon? type) (algdata? (tycon-def type))
-		 (local-data-decl (tycon-def type))
+		 (definition-decl (tycon-def type))
 		 (memq (def-name needed) '(|Eq| |Ord| |Show| |Read| |Ix|)))
 	    (format '#f "~%Add `deriving ~A' to the declaration of ~A."
 		    needed (tycon-def type))
 	    ""))))))
-
-;;; ALG's declaration, where its module is being compiled, or '#f.
-(define (local-data-decl alg)
-  (let ((module (table-entry *modules* (def-module alg))))
-    (and module
-	 (eq? (module-type module) 'standard)
-	 (lisp:find-if (lambda (d)
-			 (and (is-type? 'data-decl d)
-			      (eq? (tycon-def (data-decl-simple d)) alg)))
-		       (module-algdatas module)))))
 
 (define (type-argument-string type)
   (let ((s (format '#f "~A" type)))
