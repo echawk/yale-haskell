@@ -1095,3 +1095,34 @@ A first compile takes 0.37 to 0.45 of the time, a start from the cache 0.75 to
 compiler on the generated code (`YALE_HASKELL_PROFILE=compile`: a flat profile,
 17% in its constraint and type passes), so the way on is less code, not a
 faster phase of ours.  `make warm` compiles the common modules ahead of time.
+
+## Functions called once, arities of groups, words and gcd (YHS-6.6 to 6.9, 2026-12-29)
+
+The `once` pass (6.6), 64-bit arithmetic in the sized types (6.7), arities of
+functions defined together and coercions the optimizer sees through (6.8), and
+the host's `gcd` (6.9).  The build before 6.6 and the one after 6.8, one run of
+each of nofib's 99 programs, side by side on the same machine (so both are
+slower than when run alone):
+
+```
+geometric mean, after / before:   0.97 (96 programs)
+```
+
+| program | before (s) | after (s) | before MB | after MB | GHC -O2 (s) |
+|---|---|---|---|---|---|
+| real/fulsom | 16.34 | 2.44 | 44427 | 4633 | 0.38 |
+| spectral/lambda | 8.40 | 3.11 | 18274 | 6767 | 0.77 |
+| imaginary/kahan | 2.21 | 0.93 | 3804 | 1670 | 0.10 |
+| gc/power (6.9, run alone) | 7.18 | 3.92 | 10324 | 3094 | 1.20 |
+| spectral/power (6.9, run alone) | 0.43 | 0.25 | 792 | 511 | |
+| gc/constraints (run alone) | 1.24 | 2.63 | 3309 | 2902 | 0.50 |
+
+Four other programs that looked slower (listcopy, pic, simple, bernouilli) take
+the same time as before when run alone.  gc/constraints does take twice the
+time: with the function that makes the search tree inlined, full laziness
+finds that five searches walk the same tree and keeps it, 200 MB of it, so the
+time goes into garbage collection.  GHC's program also holds 43 MB.  Without
+`once`, or without `float`, it takes 1.4 s.
+
+Loops over sized types, before 6.7 and after it: xorshift on Word64 about 8
+times faster, murmur's hash on Word32 about 3 times.
