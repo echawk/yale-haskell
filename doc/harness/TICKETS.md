@@ -65,6 +65,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-1.5 | Coverage floor with sb-cover | GATE-0 | todo | Does sb-cover see mumble code? **verify** |
 | YHS-1.6 | Wire correctness tools into check and CI | YHS-1.2, YHS-1.3, YHS-1.4, YHS-1.5 | todo | Updates the `correctness` skill. |
 | YHS-1.7 | Lint of FLIC and GRIN after every pass | — | done | Added at the owner's request (2026-12-29: "more assurance"). See `notes/YHS-1.7.md`, `notes/YHS-1.7.review.md`. |
+| YHS-1.8 | Why an instance cannot be derived | — | done | The message names the field, the missing instance and a remedy. See `notes/YHS-1.8.md`. |
 | GATE-1 | Milestone 1 gate | YHS-1.1–1.6 | todo | |
 
 ## Milestone 2 — Miscompilations (Agda faults and the fuzzer)

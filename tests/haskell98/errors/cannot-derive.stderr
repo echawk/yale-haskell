@@ -1,0 +1,34 @@
+tests/haskell98/errors/cannot-derive.hs:12:9: error: [CANNOT-DERIVE-INSTANCE]
+    Show cannot be derived for J: there is no instance Show (Int -> Int), which the field of J needs.
+   |
+12 | newtype J = J (Int -> Int) deriving Show
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/haskell98/errors/cannot-derive.hs:11:17: error: [CANNOT-DERIVE-INSTANCE]
+    Ord cannot be derived for I: there is no instance Ord (IO a), which the second field of I needs.
+   |
+11 | data I a = I a (IO a) deriving Ord
+   |                 ^^
+tests/haskell98/errors/cannot-derive.hs:10:6: error: [CANNOT-DERIVE-INSTANCE]
+    Eq cannot be derived for G: there is no instance Eq F, which the second field of G needs.
+    Add `deriving Eq' to the declaration of F.
+   |
+10 | data G a = G Int [Maybe F] | H { gx :: Int, gy :: a -> F } deriving Eq
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/haskell98/errors/cannot-derive.hs:7:19: error: [CANNOT-DERIVE-INSTANCE]
+    Eq cannot be derived for D: there is no instance Eq F, which the field x of D needs.
+    Add `deriving Eq' to the declaration of F.
+  |
+7 | data D = D { x :: F }
+  |                   ^
+tests/haskell98/errors/cannot-derive.hs:7:19: error: [CANNOT-DERIVE-INSTANCE]
+    Ord cannot be derived for D: there is no instance Ord F, which the field x of D needs.
+    Add `deriving Ord' to the declaration of F.
+  |
+7 | data D = D { x :: F }
+  |                   ^
+tests/haskell98/errors/cannot-derive.hs:5:12: error: [CANNOT-DERIVE-INSTANCE]
+    Show cannot be derived for B: there is no instance Show F, which the field of B needs.
+    Add `deriving Show' to the declaration of F.
+  |
+5 | data B = B F
+  |            ^
