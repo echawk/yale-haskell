@@ -158,6 +158,7 @@
   "Before the first forked thread runs: thread-safe thunk evaluation."
   (cl:unless *parallel-active*
     (cl:setf *parallel-active* cl:t)
+    (cl:setf *force-thunk-slowly* cl:t)
     #+sbcl (sb-thread:barrier (:memory))))
 
 ;;; ------------------------------------------------------------------

@@ -8,6 +8,8 @@
 (define-compilation-unit backend
   (source-filename "$Y2/src/compiler/backend/")
   (require flic)
+  (unit call-arity
+	(source-filename "call-arity.mumble"))
   (unit optimize
 	(source-filename "optimize.mumble"))
   (unit strictness

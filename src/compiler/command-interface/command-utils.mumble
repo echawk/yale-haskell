@@ -216,7 +216,8 @@
   (setup-unit-cache (if (and (eq? policy 'all) (not (null? *printers*)))
 			'library
 			policy)
-		    (unit-cache-mode-key)))
+		    (unit-cache-mode-key)
+		    (unit-cache-cpp-key)))
 
 ;;; The settings that change compiled code, as a directory name:
 ;;; "h98-", "h2010-" or "modern-", "safety1-" or "safety3-" in safe mode
@@ -225,8 +226,7 @@
 (define (unit-cache-mode-key)
   (let ((settings  (format '#f "~S"
 			   (list (current-backend) *optimizers*
-				 *grin-optimizations*
-				 *cpp?* *cpp-defines* *cpp-include-dirs*))))
+				 *grin-optimizations*))))
     (lisp:format lisp:nil "~A-~@[safety~D-~]~36R"
 	    (cond ((modern-prelude?) "modern")
 		  ((haskell2010?) "h2010")
@@ -235,6 +235,17 @@
 	    (let ((level  (safety-level)))
 	      (if (eqv? level 0) '#f level))
 	    (string-hash-fnv settings))))
+
+;;; The same for --cpp, -D and -I, which only the program's own units
+;;; depend on: "" without them.
+
+(define (unit-cache-cpp-key)
+  (if (or *cpp?* (not (null? *cpp-defines*)) (not (null? *cpp-include-dirs*)))
+      (lisp:format lisp:nil "cpp-~36R/"
+		   (string-hash-fnv
+		    (format '#f "~S" (list *cpp?* *cpp-defines*
+					   *cpp-include-dirs*))))
+      ""))
 
 ;;; FNV-1a, 32 bits: the same in every Lisp and every run.
 

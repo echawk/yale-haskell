@@ -896,3 +896,107 @@ still builds a new state record and a result pair); its allocation
 halves.  tests/haskell98/language/arity-raising.hs checks that a
 function with a branch returning something other than a lambda is left
 alone, so a shared partial application keeps its work shared.
+
+## Baseline over nofib; work kept shared, loops for folds, the nursery (YHS-6.1, 2026-12-29)
+
+All of GHC's nofib that both compilers run, with `bench/compare-nofib` (new):
+99 programs of its imaginary, spectral, real and gc suites, each with its
+normal input, or its fast one where GHC needs no time or Yale more than 20 s.
+Linux x86-64, 4 cores, SBCL 2.6.10, GHC 9.4.7; one run each, CPU time; `main`
+only for Yale, the whole process for GHC.  Before is `ng` at 3101cde.
+
+```
+geometric mean, Yale / GHC -O2:   3.9 before, 3.1 after (the 76 programs with the same
+                                  input that take GHC 0.02 s or more); 3.0 after over all 93
+                Yale / GHC -O0:   1.0 after
+compiling all of them:            Yale 48 s, GHC -O0 54 s, GHC -O2 101 s
+garbage collection, 77 programs:  37.5 s before, 9.3 s after (run time 209 s, 149 s)
+```
+
+What changed, by how much each gives:
+
+- **Work that the optimizer repeated.**  Four rewrites moved a computation
+  into a loop or a function, to be done at each step or call: a list
+  comprehension's bound (`[0 .. length xs - 1]`: the variable's lambda depth
+  was one pass old), a table bound outside the function that searches it (a
+  foldr/build producer counted as a value), the invariant arguments of a local
+  loop, and the arguments of a partial application (`map (find (table n)) xs`
+  built the table for each element).  `language/sharing-kept` counts the
+  evaluations.
+- **Folds that return functions are loops** (`backend/call-arity.mumble`, the
+  optimizer `arity`).  `sum`, `length` and `foldl` over a filter or a nested
+  comprehension made a closure and a thunk at each element; they are loops
+  with an accumulator now, as by GHC's call arity.
+- **Ix's tuple instances** are ordinary code, inlined, for two to five
+  components (pic).
+- **The garbage collector keeps what survives in the nursery** until more
+  comes to survive.  SBCL promotes all of generation 0 at every second
+  collection.  The cell a program had reached in a lazy list was promoted
+  with it, soon was garbage in generation 1, and kept all of the list made
+  since: `length [1 .. 20000000]` held 550 MB, now 36.  Stale words on the
+  stack kept lists the same way; a thunk's evaluation clears the few below it.
+  (`YALE_HASKELL_GC_AGING=0` is SBCL's own way.)
+- **-I and -D compiled the library again** for each program with its own.
+
+| program | before (s) | after (s) | before MB | after MB | GHC -O0 (s) | GHC -O2 (s) |
+|---|---|---|---|---|---|---|
+| real/pic | 2.95 | 0.35 | 7356 | 696 | 1.08 | 0.13 |
+| spectral/simple | 1.66 | 0.26 | 4388 | 451 | 0.74 | 0.08 |
+| real/linear | 14.94 | 3.06 | 38784 | 7376 | 3.17 | 1.22 |
+| spectral/multiplier | 8.70 | 2.29 | 4658 | 4658 | 1.53 | 0.72 |
+| real/scs | 8.54 | 2.50 | 22314 | 6841 | 2.23 | 0.63 |
+| spectral/cryptarithm1 | 6.07 | 2.04 | 6227 | 6227 | 3.77 | 0.61 |
+| imaginary/exp3_8 | 8.04 | 2.79 | 4650 | 4650 | 0.81 | 1.01 |
+| spectral/atom | 3.12 | 1.18 | 2619 | 2618 | 0.94 | 0.68 |
+| imaginary/x2n1 | 8.28 | 3.50 | 23810 | 13699 | 24.52 | 1.60 |
+| spectral/ansi | 5.96 | 2.92 | 7406 | 9247 | 0.58 | 0.60 |
+| gc/circsim | 5.09 | 3.45 | 5585 | 5562 | 2.29 | 1.17 |
+| spectral/cryptarithm2 | 5.17 | 5.12 | 13766 | 13768 | 4.46 | 0.62 |
+| real/parser | 3.16 | 3.02 | 8296 | 8295 | 1.37 | 0.60 |
+| spectral/boyer | 3.16 | 3.14 | 9572 | 9572 | 1.37 | 0.87 |
+| real/symalg | 3.50 | 3.54 | 311 | 316 | 0.94 | 0.90 |
+| real/reptile | 1.64 | 1.61 | 2429 | 2424 | 1.64 | 0.89 |
+
+(exp3_8, cryptarithm1 and multiplier were mostly the garbage collector.)
+What is slowest now:
+
+| program | Yale (s) | GHC -O0 (s) | GHC -O2 (s) | ratio | why |
+|---|---|---|---|---|---|
+| spectral/mandel2 | 0.71 | 2.21 | 0.005 | 157x | full laziness |
+| real/fulsom | 14.67 | 16.00 | 0.376 | 39x | full laziness and strictness |
+| real/bspt | 3.27 | 3.37 | 0.094 | 35x | full laziness |
+| spectral/hartel/parstof | 2.02 | 0.48 | 0.092 | 22x | not known |
+| imaginary/kahan | 1.53 | 5.32 | 0.101 | 15x | a Double boxed at each step of a loop in ST |
+| spectral/mandel | 0.61 | 0.36 | 0.061 | 10x | boxed Doubles |
+| imaginary/integrate | 0.49 | 0.45 | 0.058 | 8x | boxed Doubles |
+| spectral/lambda | 6.63 | 5.62 | 0.768 | 9x | full laziness, in part |
+| spectral/cryptarithm2 | 5.12 | 4.46 | 0.625 | 8x | rewrite rules (StateT over lists) |
+| spectral/fish | 0.51 | 0.19 | 0.070 | 7x | `++` |
+
+(Where it says why, GHC without that optimization is as slow or allocates as
+much.)  `bench/compare-ghc -n 3`, the same day, the best of three:
+
+| program | before (s) | after (s) | before MB | after MB | GHC -O2 (s) | after / GHC |
+|---|---|---|---|---|---|---|
+| bigint | 0.360 | 0.418 | 552 | 552 | 0.168 | 2.5x |
+| integrate | 0.037 | 0.037 | 51 | 51 | 0.234 | 0.2x |
+| interp | 0.200 | 0.203 | 176 | 176 | 0.064 | 3.2x |
+| ioloop | 0.424 | 0.348 | 629 | 629 | 0.192 | 1.8x |
+| loop | 0.261 | 0.268 | 0 | 0 | 0.273 | 1.0x |
+| nfib | 0.811 | 0.829 | 0 | 0 | 0.548 | 1.5x |
+| queens | 0.248 | 0.246 | 123 | 123 | 0.217 | 1.1x |
+| sieve | 0.123 | 0.120 | 131 | 131 | 0.029 | 4.1x |
+| tree | 0.727 | 0.485 | 580 | 589 | 0.343 | 1.4x |
+| wheel | 0.012 | 0.013 | 10 | 10 | 0.013 | 1.0x |
+| arity | 0.026 | 0.037 | 75 | 75 | 0.022 | 1.7x |
+| existential | 0.059 | 0.037 | 86 | 86 | 0.049 | 0.8x |
+| foldable | 0.864 | 0.876 | 1124 | 1124 | 0.528 | 1.7x |
+| ioref | 0.037 | 0.037 | 0 | 0 | 0.020 | 1.8x |
+| mapcount | 1.103 | 0.953 | 1740 | 1708 | 0.662 | 1.4x |
+| starray | 0.220 | 0.211 | 1 | 5 | 0.063 | 3.3x |
+| statemonad | 0.040 | 0.041 | 165 | 165 | 0.027 | 1.5x |
+| textproc | 0.266 | 0.247 | 432 | 419 | 0.144 | 1.7x |
+
+Slower: bigint, by 0.06 s.  Its numbers live for a while and are now copied in
+the nursery twice.  ansi allocates 25% more: what its continuations do is made
+ready outside them, once, where some of it is never used.

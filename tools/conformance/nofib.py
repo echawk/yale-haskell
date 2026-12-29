@@ -80,7 +80,18 @@ def map_imports(src):
         return m.group(1) + (m.group(2) or '') + MODULE_MAP.get(mod, mod)
     return re.sub(r'^(>?\s*import\s+)(qualified\s+)?([A-Z][\w.]*)', sub, src, flags=re.M)
 
-def run_program(d, timeout, verbose):
+# bench/compare-nofib times the programs through this module: it sets MODE
+# to run them at nofib's normal size, and reads what the last one ran from
+# LAST: (command, directory, input file or None, program's arguments).
+# YALE is the yale-haskell it runs (another build's, for a comparison).
+MODE = 'fast'
+YALE = os.path.join(ROOT, 'bin', 'yale-haskell')
+LAST = None
+LAST_STDERR = ''
+
+def run_program(d, timeout, verbose, env=None):
+    global LAST, LAST_STDERR
+    LAST = None
     d = d.rstrip('/')
     name = os.path.basename(d)
     suite = os.path.basename(os.path.dirname(d))
@@ -88,7 +99,7 @@ def run_program(d, timeout, verbose):
     srcs = [f for f in os.listdir(d) if f.endswith(('.hs', '.lhs'))]
     main = 'Main.hs' if 'Main.hs' in srcs else ('Main.lhs' if 'Main.lhs' in srcs else None)
     expected = None
-    for e in (name + '.faststdout', name + '.stdout'):
+    for e in ((name + '.faststdout',) if MODE == 'fast' else ()) + (name + '.stdout',):
         if os.path.exists(os.path.join(d, e)):
             expected = os.path.join(d, e); break
     # the arguments the expected output is for: FAST_OPTS with a
@@ -100,11 +111,13 @@ def run_program(d, timeout, verbose):
                 or makefile_var(mk, 'NORM_OPTS') or '')
     args = shlex.split(args)   # the Makefile's quoting: ".*:..*" is one argument
     stdin_file = None
-    for s_ in (name + '.faststdin', name + '.stdin'):
+    for s_ in ((name + '.faststdin',) if MODE == 'fast' else ()) + (name + '.stdin',):
         if os.path.exists(os.path.join(d, s_)):
             stdin_file = os.path.join(d, s_); break
     if main is None:
         return 'SKIP', 'no Main'
+    if MODE == 'norm' and expected is None:
+        return 'SKIP', 'no expected output at the normal size'
     if expected is None:
         expected = ghc_expected(d, suite, name, main, args, stdin_file)
         if expected is None:
@@ -157,15 +170,17 @@ def run_program(d, timeout, verbose):
     if cpp and suite == 'hartel':
         shutil.copy(os.path.join(ROOT, 'tools', 'conformance', 'Fast2haskell.hs'),
                     os.path.join(OUT, suite, 'Fast2haskell.hs'))
-    cmd = [os.path.join(ROOT, 'bin', 'yale-haskell'), '--haskell98', '--modern-prelude'] + flags + [main] + args
+    cmd = [YALE, '--haskell98', '--modern-prelude'] + flags + [main] + args
+    LAST = (cmd, work, stdin_file, args)
     t0 = time.time()
     try:
         with open(stdin_file or os.devnull, 'rb') as inp:
-            r = subprocess.run(cmd, cwd=work, stdin=inp, capture_output=True, timeout=timeout)
+            r = subprocess.run(cmd, cwd=work, stdin=inp, capture_output=True, timeout=timeout,
+                               env=env)
     except subprocess.TimeoutExpired:
         return 'TIMEOUT', '%ds' % timeout
     secs = time.time() - t0
-    err = r.stderr.decode('latin-1')
+    err = LAST_STDERR = r.stderr.decode('latin-1')
     want = open(expected, 'rb').read()
     if r.returncode != 0:
         first = next((l for l in err.splitlines() if l.strip() and 'STYLE-WARNING' not in l), '')

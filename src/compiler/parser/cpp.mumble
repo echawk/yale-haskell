@@ -1,8 +1,8 @@
 ;;; cpp.mumble -- the C preprocessor, for Haskell sources that use it
 ;;;
 ;;; A file is preprocessed when it says {-# LANGUAGE CPP #-} (or
-;;; {-# OPTIONS_GHC -cpp #-} / -XCPP), or for every file with the command
-;;; line's --cpp.  As GHC does, a literate file is unlit first.
+;;; {-# OPTIONS_GHC -cpp #-} / -XCPP), or for every file of the program with
+;;; the command line's --cpp.  As GHC does, a literate file is unlit first.
 ;;;
 ;;; This is a cpp for Haskell, in the manner of cpphs and GHC's
 ;;; `cpp -traditional': lines with # in the first column are directives,
@@ -27,12 +27,22 @@
 (define *cpp?* '#f)               ; --cpp: every source file
 (define *cpp-defines* '())        ; -D: "NAME" or "NAME=VALUE" strings
 (define *cpp-include-dirs* '())   ; -I: directories
+				  ; (all three for the program's files
+				  ; only: cpp-program-file?)
 
 (define *cpp-macros* '#f)         ; name -> (params . body); params '#f
 				  ; for an object-like macro
 (define *cpp-includes* '())       ; the files included, for the unit cache
 (define *cpp-file* "")
 (define *cpp-line* 0)
+
+;;; Whether --cpp, -D and -I are for FILENAME: as GHC's are for the
+;;; package being compiled, they are not for the library's files nor an
+;;; installed package's.  So the unit cache keeps one copy of those,
+;;; whatever a program's cpp settings (unit-cache-filename).
+(define (cpp-program-file? filename)
+  (not (or (library-source-file? filename)
+	   (package-of-file filename))))
 
 
 ;;;=====================================================================
@@ -42,7 +52,7 @@
 ;;; The pragmas before the module header (at most 200 lines are read).
 
 (define (cpp-file? filename)
-  (or (dynamic *cpp?*)
+  (or (and (dynamic *cpp?*) (cpp-program-file? filename))
       (let ((p  (package-of-file filename)))
 	(and p (mem-string "CPP" (package-extensions p))))
       (call-with-input-file filename
@@ -115,7 +125,10 @@
 
 (define (cpp-source filename text)
   (dynamic-let ((*cpp-macros*    (lisp:make-hash-table :test 'lisp:equal))
-		(*cpp-includes*  '()))
+		(*cpp-includes*  '())
+		(*cpp-include-dirs*  (if (cpp-program-file? filename)
+					 (dynamic *cpp-include-dirs*)
+					 '())))
     (cpp-define-string "__YALE_HASKELL__=1")
     ;; -D is for the program's files, not the libraries (as GHC's -D is
     ;; for the package being compiled): -D__GLASGOW_HASKELL__ must not

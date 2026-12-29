@@ -225,7 +225,7 @@
 		      stage-names)))
     ;; the program's units are compiled (so that they print), the
     ;; library's may come from the cache
-    (setup-unit-cache 'library (unit-cache-mode-key))
+    (setup-unit-cache 'library (unit-cache-mode-key) (unit-cache-cpp-key))
     (exit-with-batch-status
      (lambda ()
        (if output

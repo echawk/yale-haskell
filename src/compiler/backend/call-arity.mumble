@@ -1,0 +1,278 @@
+;;; call-arity.mumble -- raising the arity of local loops that return a
+;;; function
+;;;
+;;; sum, length and foldl are foldr with a function as its result, so that
+;;; they fuse with a list's producer.  length (filter p xs) becomes
+;;;
+;;;   let go = \ l -> if null l then \ n -> n
+;;;                   else let rest = go (tail l)
+;;;                        in if p (head l) then \ n -> rest (n + 1) else rest
+;;;   in go xs 0
+;;;
+;;; which is a loop over l and n once go takes n as well:
+;;;
+;;;   let go = \ l n -> if null l then n
+;;;                     else if p (head l) then go (tail l) (n + 1)
+;;;                                        else go (tail l) n
+;;;   in go xs 0
+;;;
+;;; Without that each step makes a closure and a thunk for rest.  This is
+;;; GHC's call arity analysis (-fcall-arity).  Moving work into the lambda
+;;; (p's call above) is only right if what (go l) returns is called once.
+;;; So go is raised when
+;;;
+;;; * outside its own value it is only called with an argument more than it
+;;;   takes, as (go xs 0) is; and
+;;; * inside, its calls with too few arguments are either go's own result
+;;;   (else rest), called as often as that is, or bound to a variable which
+;;;   is called at most once on every path, and not in a function that
+;;;   could be called more often.
+;;;
+;;; By induction every (go l) is then called once.  A nested loop (sum [e |
+;;; x <- xs, y <- ys]) is seen through: the inner loop ends in the outer
+;;; one's rest, and is raised in the optimizer's next pass, when its calls
+;;; have the argument.
+;;;
+;;; The optimizer calls try-call-arity on each let before walking it.
+
+;;; The local functions whose calls may lack an argument in result position:
+;;; ((var . number of parameters) ...).
+(define *ca-functions* '())
+
+;;; The variables bound to such a call that may be called here, and those
+;;; that may not, being outside a lambda that may be called often.
+(define *ca-partials* '())
+(define *ca-hidden* '())
+
+;;; Raise what can be raised of the bindings of a local let (FLIC-LET).
+;;; Returns true if something was.
+
+(define (try-call-arity object)
+  (let ((bindings (flic-let-bindings object))
+	(any?     '#f))
+    (dolist (var bindings)
+      (let ((val (var-value var)))
+	(when (and (is-type? 'flic-lambda val)
+		   (ca-returns-lambda? (flic-lambda-body val))
+		   (call-arity-raisable? var val object))
+	  (ca-raise val)
+	  (setf any? '#t))))
+    any?))
+
+;;; Does some branch of a function's body return a lambda?  (Else there is
+;;; nothing to gain.)
+
+(define (ca-returns-lambda? exp)
+  (typecase exp
+    (flic-lambda '#t)
+    (flic-if (or (ca-returns-lambda? (flic-if-then-exp exp))
+		 (ca-returns-lambda? (flic-if-else-exp exp))))
+    (flic-let (ca-returns-lambda? (flic-let-body exp)))
+    (flic-app (and (ca-seq-app? exp)
+		   (ca-returns-lambda? (cadr (flic-app-args exp)))))
+    (else '#f)))
+
+(define (ca-seq-app? exp)
+  (and (is-type? 'flic-ref (flic-app-fn exp))
+       (seq-var? (flic-ref-var (flic-app-fn exp)))
+       (eqv? (length (flic-app-args exp)) 2)))
+
+(define (call-arity-raisable? var val object)
+  (dynamic-let ((*ca-functions* (list (cons var (length (flic-lambda-vars val)))))
+		(*ca-partials*  '())
+		(*ca-hidden*    '()))
+    (and (ca-value? (flic-let-body object))
+	 (every (lambda (v)
+		  (if (eq? v var)
+		      (ca-result? (flic-lambda-body val))
+		      (ca-value? (var-value v))))
+		(flic-let-bindings object)))))
+
+
+;;; Is EXP right as the result of a function whose result is called once?
+
+(define (ca-result? exp)
+  (typecase exp
+    (flic-lambda
+     (ca-value? (flic-lambda-body exp)))
+    (flic-ref
+     (let ((var (flic-ref-var exp)))
+       (not (or (assq var (dynamic *ca-functions*))
+		(memq var (dynamic *ca-hidden*))))))
+    (flic-if
+     (and (ca-value? (flic-if-test-exp exp))
+	  (ca-result? (flic-if-then-exp exp))
+	  (ca-result? (flic-if-else-exp exp))))
+    (flic-let
+     (or (ca-loop? exp)
+	 (ca-let? exp (function ca-result?))))
+    (flic-app
+     (cond ((ca-seq-app? exp)
+	    (and (ca-value? (car (flic-app-args exp)))
+		 (ca-result? (cadr (flic-app-args exp)))))
+	   ((ca-partial-call? exp)
+	    (every (function ca-value?) (flic-app-args exp)))
+	   (else (ca-value? exp))))
+    (else (ca-value? exp))))
+
+;;; A call of one of the functions with just the arguments it takes now.
+
+(define (ca-partial-call? exp)
+  (and (is-type? 'flic-app exp)
+       (is-type? 'flic-ref (flic-app-fn exp))
+       (let ((f (assq (flic-ref-var (flic-app-fn exp)) (dynamic *ca-functions*))))
+	 (and f (eqv? (length (flic-app-args exp)) (cdr f))))))
+
+;;; Is EXP right anywhere else: no call that lacks an argument in it, nor a
+;;; function or partial call otherwise than called?
+
+(define (ca-value? exp)
+  (typecase exp
+    (flic-ref
+     (let ((var (flic-ref-var exp)))
+       (not (or (assq var (dynamic *ca-functions*))
+		(memq var (dynamic *ca-partials*))
+		(memq var (dynamic *ca-hidden*))))))
+    (flic-app
+     (let ((fn (flic-app-fn exp)))
+       (and (or (and (is-type? 'flic-ref fn)
+		     (ca-called-right? (flic-ref-var fn)
+				       (length (flic-app-args exp))))
+		(ca-value? fn))
+	    (every (function ca-value?) (flic-app-args exp)))))
+    (flic-lambda
+     ;; may be called often
+     (dynamic-let ((*ca-hidden*   (append (dynamic *ca-partials*)
+					  (dynamic *ca-hidden*)))
+		   (*ca-partials* '()))
+       (ca-value? (flic-lambda-body exp))))
+    (flic-let
+     (ca-let? exp (function ca-value?)))
+    (flic-if
+     (and (ca-value? (flic-if-test-exp exp))
+	  (ca-value? (flic-if-then-exp exp))
+	  (ca-value? (flic-if-else-exp exp))))
+    (flic-case-block
+     (every (function ca-value?) (flic-case-block-exps exp)))
+    (flic-return-from (ca-value? (flic-return-from-exp exp)))
+    (flic-and (every (function ca-value?) (flic-and-exps exp)))
+    (flic-sel (ca-value? (flic-sel-exp exp)))
+    (flic-is-constructor (ca-value? (flic-is-constructor-exp exp)))
+    (flic-con-number (ca-value? (flic-con-number-exp exp)))
+    (else '#t)))
+
+(define (ca-called-right? var nargs)
+  (let ((f (assq var (dynamic *ca-functions*))))
+    (cond (f
+	   ;; An inner loop (ca-loop?) called with all its arguments would
+	   ;; call the partial calls it ends in each time.
+	   (and (> nargs (cdr f))
+		(null? (dynamic *ca-partials*))))
+	  ((memq var (dynamic *ca-partials*)) '#t)
+	  (else '#f))))
+
+;;; A let whose body is right by BODY-RIGHT?.  A variable bound to a call
+;;; that lacks an argument may be called once.
+
+(define (ca-let? exp body-right?)
+  (let ((partials '())
+	(right?   '#t)
+	(rec?     (flic-let-recursive? exp)))
+    (dolist (v (flic-let-bindings exp))
+      (when right?
+	(let ((val (var-value v)))
+	  (if (and (not rec?)
+		   (ca-partial-call? val)
+		   (every (function ca-value?) (flic-app-args val))
+		   (<= (ca-count v exp) 1))
+	      (push v partials)
+	      (setf right? (ca-value? val))))))
+    (and right?
+	 (dynamic-let ((*ca-partials* (append partials (dynamic *ca-partials*))))
+	   (funcall body-right? (flic-let-body exp))))))
+
+;;; An inner loop whose result is the function's: each of its own results is
+;;; called once too, and it ends once.
+
+(define (ca-loop? exp)
+  (let ((bindings (flic-let-bindings exp)))
+    (and (flic-let-recursive? exp)
+	 (every (lambda (v) (is-type? 'flic-lambda (var-value v))) bindings)
+	 (dynamic-let ((*ca-functions*
+			(append (map (lambda (v)
+				       (cons v (length (flic-lambda-vars
+							(var-value v)))))
+				     bindings)
+				(dynamic *ca-functions*))))
+	   (and (every (lambda (v)
+			 (ca-result? (flic-lambda-body (var-value v))))
+		       bindings)
+		(ca-result? (flic-let-body exp)))))))
+
+;;; The most often a run of EXP can come upon VAR.
+
+(define (ca-count var exp)
+  (typecase exp
+    (flic-ref (if (eq? (flic-ref-var exp) var) 1 0))
+    (flic-app
+     (+ (ca-count var (flic-app-fn exp)) (ca-count-list var (flic-app-args exp))))
+    (flic-lambda (ca-count var (flic-lambda-body exp)))
+    (flic-let
+     (+ (ca-count-list var (map (function var-value) (flic-let-bindings exp)))
+	(ca-count var (flic-let-body exp))))
+    (flic-if
+     (+ (ca-count var (flic-if-test-exp exp))
+	(max (ca-count var (flic-if-then-exp exp))
+	     (ca-count var (flic-if-else-exp exp)))))
+    (flic-case-block (ca-count-list var (flic-case-block-exps exp)))
+    (flic-return-from (ca-count var (flic-return-from-exp exp)))
+    (flic-and (ca-count-list var (flic-and-exps exp)))
+    (flic-sel (ca-count var (flic-sel-exp exp)))
+    (flic-is-constructor (ca-count var (flic-is-constructor-exp exp)))
+    (flic-con-number (ca-count var (flic-con-number-exp exp)))
+    (else 0)))
+
+(define (ca-count-list var exps)
+  (let ((n 0))
+    (dolist (e exps)
+      (setf n (+ n (ca-count var e))))
+    n))
+
+
+;;; Give the function VAL (a FLIC-LAMBDA) one more parameter.
+
+(define (ca-raise val)
+  (let ((new (init-flic-var (create-temp-var 'acc) '#f '#f)))
+    (setf (flic-lambda-body val) (ca-apply (flic-lambda-body val) new))
+    (setf (flic-lambda-vars val) (append (flic-lambda-vars val) (list new)))))
+
+;;; EXP applied to the variable NEW, in each branch of it.
+
+(define (ca-apply exp new)
+  (typecase exp
+    (flic-lambda
+     (let* ((vars (flic-lambda-vars exp))
+	    (body (flic-lambda-body exp)))
+       (setf (var-value (car vars)) (make-flic-ref new))
+       (setf (var-single-ref (car vars)) '#f)
+       (make-flic-let (list (car vars))
+		      (if (null? (cdr vars))
+			  body
+			  (make-flic-lambda (cdr vars) body))
+		      '#f)))
+    (flic-if
+     (setf (flic-if-then-exp exp) (ca-apply (flic-if-then-exp exp) new))
+     (setf (flic-if-else-exp exp) (ca-apply (flic-if-else-exp exp) new))
+     exp)
+    (flic-let
+     (setf (flic-let-body exp) (ca-apply (flic-let-body exp) new))
+     exp)
+    (flic-app
+     (if (ca-seq-app? exp)
+	 (setf (cadr (flic-app-args exp))
+	       (ca-apply (cadr (flic-app-args exp)) new))
+	 (setf (flic-app-args exp)
+	       (append (flic-app-args exp) (list (make-flic-ref new)))))
+     exp)
+    (else
+     (make-flic-app exp (list (make-flic-ref new)) '#f))))

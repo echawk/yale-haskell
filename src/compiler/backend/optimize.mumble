@@ -30,7 +30,8 @@
 
 ;;; Flags for enabling various optimizations
 
-;;; arity: raising a self-recursive function's arity (optimize-binding-value)
+;;; arity: raising a recursive function's arity (optimize-binding-value and
+;;; call-arity.mumble)
 (define *all-optimizers* '(foldr inline constant lisp arity))
 (define *optimizers* *all-optimizers*)
 
@@ -293,9 +294,17 @@
 
 ;;; *** Maybe this should look for hoistable constant lambdas too.
 
+;;; *lambda-depth* counts the lambdas around an expression that may be
+;;; called more than once: build calls its argument once, so what is bound
+;;; outside that lambda may be moved into it (to be fused with there).
+
+(define *one-shot-lambda* '#f)
+
 (define-optimize flic-lambda (object)
   (let ((vars  (flic-lambda-vars object)))
-    (dynamic-let ((*lambda-depth*   (1+ (dynamic *lambda-depth*)))
+    (dynamic-let ((*lambda-depth*   (if (eq? object (dynamic *one-shot-lambda*))
+					(dynamic *lambda-depth*)
+					(1+ (dynamic *lambda-depth*))))
 		  (*local-bindings* (cons vars (dynamic *local-bindings*))))
       (dolist (var vars)
 	(setf (var-referenced var) 0))
@@ -323,6 +332,12 @@
 (define (optimize-flic-let-aux object toplevel?)
   (let ((bindings      (flic-let-bindings object))
 	(recursive?    (flic-let-recursive? object)))
+    (when (and (not toplevel?)
+	       recursive?
+	       (dynamic *do-inline-optimizations*)
+	       (do-optimization? 'arity)
+	       (try-call-arity object))
+      (record-hack 'let-call-arity))
     ;; *** This handling of *local-bindings* isn't quite right since
     ;; *** it doesn't account for the sequential nature of bindings
     ;; *** in a non-recursive let, but it's close enough.  We won't
@@ -331,6 +346,15 @@
 		    (if (and recursive? (not toplevel?))
 			(cons bindings (dynamic *local-bindings*))
 			(dynamic *local-bindings*))))
+      ;; The depth optimize-flic-ref-aux compares the reference's with is
+      ;; the binding's in this pass: the one noted in the last pass is
+      ;; stale when a lambda around the let has gone since (build's, once
+      ;; inlined), and then a binding seemed to be in the lambda that
+      ;; refers to it, and its work was moved into the loop.
+      (when (not toplevel?)
+	(dolist (var bindings)
+	  (when (var-single-ref var)
+	    (setf (var-single-ref var) (dynamic *lambda-depth*)))))
       (optimize-flic-let-bindings bindings recursive? toplevel?)
       (when (and (not recursive?) (not toplevel?))
 	(setf bindings
@@ -506,7 +530,19 @@
      '#f)))
 
 
+;;; What optimize-flic-let-rewrite-1 finds must be computed once, outside
+;;; the let: the invariant arguments that do work (hoist-invariant-args).
+(define *hoisted-invariant-vars* '())
+
 (define (optimize-flic-let-rewrite object bindings recursive?)
+  (dynamic-let ((*hoisted-invariant-vars* '()))
+    (let ((result  (optimize-flic-let-rewrite-1 object bindings recursive?))
+	  (vars    (dynamic *hoisted-invariant-vars*)))
+      (if (null? vars)
+	  result
+	  (make-flic-let vars result '#f)))))
+
+(define (optimize-flic-let-rewrite-1 object bindings recursive?)
   ;; Delete unused variables from the list.
   (setf bindings
 	(list-delete-if
@@ -626,12 +662,53 @@
 (define-optimize flic-app (object)
   (optimize-flic-app-aux object))
 
+(define (build-app? exp)
+  (and (is-type? 'flic-app exp)
+       (is-type? 'flic-ref (flic-app-fn exp))
+       (memq (flic-ref-var (flic-app-fn exp))
+	     (list (core-symbol "build") (core-symbol "inlineBuild")))
+       (eqv? (length (flic-app-args exp)) 1)))
+
+;;; The Prelude's seq called with its two arguments is its primitive: at
+;;; once, as inlining it as a function would first bind the second argument
+;;; to a variable outside the case-block that a return-from in it leaves
+;;; (a match with a bang pattern).
+
+(define (seq-to-primitive! object)
+  (let ((fn (flic-app-fn object)))
+    (when (and (is-type? 'flic-ref fn)
+	       (eq? (def-name (flic-ref-var fn)) '|seq|)
+	       (seq-var? (flic-ref-var fn))
+	       (not (null? (cdr (flic-app-args object)))))
+      (let ((prim (seq-primitive (flic-ref-var fn))))
+	(when prim
+	  (setf (flic-app-fn object) (make-flic-ref prim)))))))
+
+;;; The variable of the primitive that SEQ, \ x y -> primSeq x y, calls, or
+;;; '#f.
+(define (seq-primitive seq)
+  (let ((val (var-value seq)))
+    (and val
+	 (is-type? 'flic-lambda val)
+	 (is-type? 'flic-app (flic-lambda-body val))
+	 (is-type? 'flic-ref (flic-app-fn (flic-lambda-body val)))
+	 (let ((prim (flic-ref-var (flic-app-fn (flic-lambda-body val)))))
+	   (and (seq-var? prim)
+		(not (eq? prim seq))
+		prim)))))
+
 (define (optimize-flic-app-aux object)
+  (seq-to-primitive! object)
   (let ((new-fn   (optimize (flic-app-fn object)))
 	(new-args (eta-reduce-dictionary-lambdas
-		   (if (seq-app? object)
-		       (optimize-seq-args (flic-app-args object))
-		       (optimize-list (flic-app-args object))))))
+		   (cond ((seq-app? object)
+			  (optimize-seq-args (flic-app-args object)))
+			 ((build-app? object)
+			  (dynamic-let ((*one-shot-lambda*
+					 (car (flic-app-args object))))
+			    (optimize-list (flic-app-args object))))
+			 (else
+			  (optimize-list (flic-app-args object)))))))
     (typecase new-fn
       (flic-ref
        ;; The function is a variable.
@@ -668,6 +745,14 @@
 		;; the arguments are invariant.
 		(incf (var-fn-referenced var))
 		(note-invariant-args new-args (flic-lambda-vars val)))
+	       ((and (> n 2)
+		     (seq-var? var))
+		;; seq x f a  =>  seq x (f a): f, State's step after a bang
+		;; pattern, then meets its argument
+		(record-hack 'app-push-into-seq)
+		(setf new-args
+		      (list (car new-args)
+			    (make-flic-app (cadr new-args) (cddr new-args) '#f))))
 	       ((and (eqv? n 2)
 		     (seq-var? var)
 		     (evaluated-constructor? (car new-args)))
@@ -753,6 +838,23 @@
        (setf new-args '())
        (setf (flic-let-body new-fn) object)
        )
+      (flic-if
+       ;; (if c then f else g) a  =>  if c then f a else g a, for arguments
+       ;; that may be copied.
+       (when (every-1 (lambda (a)
+			(or (is-type? 'flic-ref a) (is-type? 'flic-const a)))
+		      new-args)
+	 (record-hack 'app-push-into-if)
+	 (dolist (a new-args)
+	   (when (and (is-type? 'flic-ref a)
+		      (not (var-toplevel? (flic-ref-var a))))
+	     (incf (var-referenced (flic-ref-var a)))))
+	 (setf (flic-if-then-exp new-fn)
+	       (make-flic-app (flic-if-then-exp new-fn) new-args '#f))
+	 (setf (flic-if-else-exp new-fn)
+	       (make-flic-app (flic-if-else-exp new-fn)
+			      (map (function copy-flic-top) new-args) '#f))
+	 (setf new-args '())))
       (flic-app
        ;; Try to compress nested applications.
        ;; This may make the call saturated and permit further optimizations
@@ -863,11 +965,26 @@
 	     (length (flic-lambda-vars value))))
       (var-arity var)))
 
+;;; The arguments that do work are bound outside the lambda, to be computed
+;;; once for all its calls: `map (find (buildTable xs)) ys` is not to build
+;;; the table for every y (nofib's parstof built the rest of its parser
+;;; again for every character: 22.6 s, GHC 3.7 s without optimization).
+
 (define (do-app-make-saturated app fn args arity nargs)
   (declare (type fixnum arity nargs))
   (record-hack 'app-make-saturated fn args)
   (let ((newvars  '())
-	(newargs  '()))
+	(newargs  '())
+	(shared   '()))
+    (setf args
+	  (map (lambda (a)
+		 (if (cheap-partial-arg? a)
+		     a
+		     (let ((v  (init-flic-var (create-temp-var 'arg) a '#f)))
+		       (setf (var-referenced v) 1)
+		       (push v shared)
+		       (make-flic-ref v))))
+	       args))
     (dotimes (i (- arity nargs))
       (declare (type fixnum i))
       (let ((v  (init-flic-var (create-temp-var 'arg) '#f '#f)))
@@ -875,7 +992,19 @@
 	(push (make-flic-ref v) newargs)))
     (setf (flic-app-fn app) fn)
     (setf (flic-app-args app) (nconc args newargs))
-    (make-flic-lambda newvars app)))
+    (if (null? shared)
+	(make-flic-lambda newvars app)
+	(make-flic-let (nreverse shared) (make-flic-lambda newvars app) '#f))))
+
+;;; An argument that may be computed at each call: no work, a cheap
+;;; primitive's, or a dictionary's making.
+(define (cheap-partial-arg? exp)
+  (or (hoistable-into-lambda? exp)
+      (cheap-primitive-call? exp)
+      (and (is-type? 'flic-app exp)
+	   (is-type? 'flic-ref (flic-app-fn exp))
+	   (dictionary-fn-value (flic-ref-var (flic-app-fn exp)))
+	   (every-1 (function cheap-partial-arg?) (flic-app-args exp)))))
 
 
 
@@ -1361,7 +1490,14 @@
 (define (do-lambda-to-let-aux new-fn new-args)
   (let ((vars     (flic-lambda-vars new-fn))
 	(body     (flic-lambda-body new-fn))
-	(matched  '()))
+	(matched  '())
+	;; with arguments missing the body stays a lambda, which the
+	;; variables are then outside of (. with two arguments): their only
+	;; reference is not at this depth
+	(depth    (if (< (the fixnum (length new-args))
+			 (the fixnum (length (flic-lambda-vars new-fn))))
+		      -1
+		      (dynamic *lambda-depth*))))
     (record-hack 'app-lambda-to-let)
     (do ()
 	((or (null? new-args) (null? vars)))
@@ -1370,7 +1506,7 @@
 	  (setf (var-value var) arg)
 	  (setf (var-simple? var) (can-inline? arg '() '#t))
 	  (if (eqv? (var-referenced var) 1)
-	      (setf (var-single-ref var) (dynamic *lambda-depth*)))
+	      (setf (var-single-ref var) depth))
 	  (push var matched)))
     (setf matched (nreverse matched))
     (if (not (null? vars))
@@ -1398,7 +1534,12 @@
     (optimize (copy-flic-top value))))
 
 ;;; A value whose evaluation does no work worth sharing: a lambda, a
-;;; constant, a constructor (applied to such values), a variable.
+;;; constant, a constructor (applied to such values), a variable.  Not a
+;;; foldr/build producer ([e | x <- xs]): copied into a function for
+;;; fusion, its elements are computed again at each call.  A table of
+;;; partial results (nofib's linear: sumparts, which its own elements
+;;; index) then lost its sharing, and the program its complexity.  A call
+;;; site's text (primSharedString of a literal) is one: it is for an error.
 
 (define (work-free-value? exp)
   (or (is-type? 'flic-lambda exp)
@@ -1406,15 +1547,11 @@
       (is-type? 'flic-pack exp)
       (is-type? 'flic-ref exp)
       (and (is-type? 'flic-app exp)
-	   (is-type? 'flic-pack (flic-app-fn exp))
-	   (every-1 (function work-free-value?) (flic-app-args exp)))
-      ;; a foldr/build producer ([1 .. n], a comprehension): copied for
-      ;; fusion, as GHC treats build as cheap; its work is the
-      ;; consumer's loop, which no longer allocates the list
-      (and (is-type? 'flic-app exp)
-	   (is-type? 'flic-ref (flic-app-fn exp))
-	   (memq (flic-ref-var (flic-app-fn exp))
-		 (list (core-symbol "build") (core-symbol "inlineBuild"))))))
+	   (or (is-type? 'flic-pack (flic-app-fn exp))
+	       (and (is-type? 'flic-ref (flic-app-fn exp))
+		    (eq? (flic-ref-var (flic-app-fn exp))
+			 (core-symbol "primSharedString"))))
+	   (every-1 (function work-free-value?) (flic-app-args exp)))))
 
 ;;; Arity raising for a function's own calls (GHC's arity analysis, as
 ;;; far as these loops need it).  A function whose every branch returns a
@@ -1479,16 +1616,17 @@
 	 (and c
 	      (eqv? (length (flic-app-args exp)) (cdr c))
 	      (every-1 (lambda (a)
-			 (or (work-free-value? a)
-			     (and (is-type? 'flic-app a)
-				  (is-type? 'flic-ref (flic-app-fn a))
-				  (var-complexity (flic-ref-var (flic-app-fn a)))
-				  (every-1 (function work-free-value?) (flic-app-args a)))))
+			 (or (work-free-value? a) (cheap-primitive-call? a)))
 		       (flic-app-args exp))))))
 
+(define (cheap-primitive-call? exp)
+  (and (is-type? 'flic-app exp)
+       (is-type? 'flic-ref (flic-app-fn exp))
+       (var-complexity (flic-ref-var (flic-app-fn exp)))
+       (every-1 (function work-free-value?) (flic-app-args exp))))
+
 ;;; A binding that may move inside a lambda (let-hoist-lambda): one doing no
-;;; work, but not a list producer (build), which would make its list again
-;;; at each call; or a cheap one, as GHC's exprIsCheap: a field selection
+;;; work, or a cheap one, as GHC's exprIsCheap: a field selection
 ;;; from a variable, a method taken from a dictionary variable, a call of
 ;;; error (bottom), a let of such.  ST and IO code is full of these
 ;;; around its state lambdas (starray: 1.38 s with only work-free
@@ -1496,11 +1634,7 @@
 ;;; are calls that build something, which do not move).
 
 (define (hoistable-into-lambda? exp)
-  (or (and (work-free-value? exp)
-	   (not (and (is-type? 'flic-app exp)
-		     (is-type? 'flic-ref (flic-app-fn exp))
-		     (memq (flic-ref-var (flic-app-fn exp))
-			   (list (core-symbol "build") (core-symbol "inlineBuild"))))))
+  (or (work-free-value? exp)
       (cheap-to-repeat? exp)))
 
 (define (field-selection-of-var? exp)
@@ -1542,10 +1676,14 @@
 
 (define *state-hack?* '#t)
 
+;;; Only the first parameter counts.  let t = table 5 in \ x s -> ... is a
+;;; function of x that gives an action: mapM_ (print . find t) xs calls it
+;;; once for each x, and is not to build the table each time.
+
 (define (state-lambda? lam)
   (and (dynamic *state-hack?*)
-       (lisp:some (lambda (v) (flic-uses-as-state? (flic-lambda-body lam) v))
-	     (flic-lambda-vars lam))))
+       (flic-uses-as-state? (flic-lambda-body lam)
+			    (car (flic-lambda-vars lam)))))
 
 (define (flic-uses-as-state? exp v)
   (flic-find (lambda (e)
@@ -2773,6 +2911,9 @@
 ;;;     in <let-body>
 ;;; The original foo binding is inlined on subsequent passes and 
 ;;; should go away.  Likewise, the binding of y should be inlined also.
+;;; That is for a value that does no work: any other would be computed at
+;;; every call of foo1, every step of a loop (the bound of [0 .. length
+;;; vs - 1] was: nofib's linear), so its y is bound outside the let.
 ;;; *** This is kind of bogus because of the way it depends on the
 ;;; *** magic force-inline bit.  It would be better to do a code walk
 ;;; *** now on the entire let expression to rewrite all the calls to foo.
@@ -2822,14 +2963,15 @@
     (dolist (v (flic-lambda-vars val))
       (let ((new-v  (copy-temp-var (def-name v))))
 	(push (init-flic-var new-v '#f '#f) foo-def-vars)
-	(if (var-arg-invariant? v)
-	    (push (init-flic-var
-		    v (copy-flic-top (var-arg-invariant-value v)) '#f)
-		  foo1-let-vars)
-	    (begin
-	      (push v foo1-def-vars)
-	      (push (make-flic-ref new-v) foo1-app-args))
-	  )))
+	(cond ((not (var-arg-invariant? v))
+	       (push v foo1-def-vars)
+	       (push (make-flic-ref new-v) foo1-app-args))
+	      (else
+	       (init-flic-var
+		 v (copy-flic-top (var-arg-invariant-value v)) '#f)
+	       (if (work-free-value? (var-value v))
+		   (push v foo1-let-vars)
+		   (push v (dynamic *hoisted-invariant-vars*)))))))
     (setf foo1-def-vars (nreverse foo1-def-vars))
     (setf foo1-app-args (nreverse foo1-app-args))
     (setf foo1-let-vars (nreverse foo1-let-vars))
