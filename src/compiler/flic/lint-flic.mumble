@@ -1,0 +1,139 @@
+;;; lint-flic.mumble -- check that FLIC code is well formed
+;;;
+;;; With YALE_HASKELL_LINT=1 (top/globals.mumble's lint?) the code is
+;;; checked after it is made from the core, after every pass of the
+;;; optimizer and after strictness analysis, so that a pass that breaks it
+;;; is named, with the definition, when it does, and not by wrong output or
+;;; a crash of the compiled program.  What every pass relies on:
+;;;
+;;; * a local variable is used in the scope of its binding;
+;;; * a variable is bound once (its value is in the variable itself, so a
+;;;   second binding overwrites the first one's);
+;;; * the code is a tree: a node in two places is rewritten twice, as the
+;;;   passes modify nodes;
+;;; * a return-from is in its case-block, and not in a function in it,
+;;;   which may run when the block is over (nor in a thunk, but that shows
+;;;   only once strictness is known: grin/grin-lint.mumble);
+;;; * constructors and field selections are within their arity, and a
+;;;   function, lambda or call has parameters or arguments;
+;;; * once the code is final, a call marked saturated has as many arguments
+;;;   as the function has parameters.
+
+(define *lint-where* "")		; after what
+(define *lint-definition* '#f)		; the top-level variable
+(define *lint-scope* '#f)		; table of local variables: in, out
+(define *lint-nodes* '#f)		; table of the nodes seen
+(define *lint-blocks* '())		; the case-blocks around
+(define *lint-final?* '#f)
+
+(define (lint-flic big-let where final?)
+  (dynamic-let ((*lint-where*  where)
+		(*lint-final?* final?)
+		(*lint-scope*  (make-table))
+		(*lint-nodes*  (make-table))
+		(*lint-blocks* '()))
+    (dolist (v (flic-let-bindings big-let))
+      (when (var-value v)
+	(dynamic-let ((*lint-definition* v))
+	  (when (not (var-toplevel? v))
+	    (lint-error "it is bound at top level but not marked so"))
+	  (lint-exp (var-value v)))))
+    big-let))
+
+(define (lint-error text . args)
+  (compiler-error 'lint "Lint ~A, in ~A: ~A."
+		  (dynamic *lint-where*)
+		  (if (dynamic *lint-definition*)
+		      (def-name (dynamic *lint-definition*))
+		      "?")
+		  (lisp:apply (function lisp:format) lisp:nil text args)))
+
+(define (lint-bind var)
+  (when (table-entry (dynamic *lint-scope*) var)
+    (lint-error "~A is bound twice" (def-name var)))
+  (when (var-toplevel? var)
+    (lint-error "~A is bound locally but marked top-level" (def-name var)))
+  (setf (table-entry (dynamic *lint-scope*) var) 'in))
+
+(define (lint-unbind var)
+  (setf (table-entry (dynamic *lint-scope*) var) 'out))
+
+(define (lint-exps exps)
+  (dolist (e exps) (lint-exp e)))
+
+(define (lint-exp exp)
+  (when (not (or (flic-ref? exp) (flic-const? exp) (flic-pack? exp) (flic-void? exp)))
+    (when (table-entry (dynamic *lint-nodes*) exp)
+      (lint-error "a ~A is in two places" (td-name (struct-type-descriptor exp))))
+    (setf (table-entry (dynamic *lint-nodes*) exp) '#t))
+  (cond ((flic-ref? exp)
+	 (let ((var (flic-ref-var exp)))
+	   (when (and (not (var-toplevel? var))
+		      (not (eq? (table-entry (dynamic *lint-scope*) var) 'in)))
+	     (lint-error "~A is not in scope" (def-name var)))))
+	((flic-app? exp) (lint-app exp))
+	((flic-lambda? exp)
+	 (when (null? (flic-lambda-vars exp))
+	   (lint-error "a function has no parameters"))
+	 (dolist (v (flic-lambda-vars exp)) (lint-bind v))
+	 (dynamic-let ((*lint-blocks* '()))
+	   (lint-exp (flic-lambda-body exp)))
+	 (dolist (v (flic-lambda-vars exp)) (lint-unbind v)))
+	((flic-let? exp)
+	 (let ((bindings (flic-let-bindings exp))
+	       (rec?     (flic-let-recursive? exp)))
+	   (when rec? (dolist (v bindings) (lint-bind v)))
+	   (dolist (v bindings)
+	     (lint-exp (var-value v))
+	     ;; (one after the other: let* in the generated code)
+	     (when (not rec?) (lint-bind v)))
+	   (lint-exp (flic-let-body exp))
+	   (dolist (v bindings) (lint-unbind v))))
+	((flic-if? exp)
+	 (lint-exp (flic-if-test-exp exp))
+	 (lint-exp (flic-if-then-exp exp))
+	 (lint-exp (flic-if-else-exp exp)))
+	((flic-case-block? exp)
+	 (dynamic-let ((*lint-blocks* (cons (flic-case-block-block-name exp)
+					    (dynamic *lint-blocks*))))
+	   (lint-exps (flic-case-block-exps exp))))
+	((flic-return-from? exp)
+	 (when (not (memq (flic-return-from-block-name exp) (dynamic *lint-blocks*)))
+	   (lint-error "a return-from ~A is not in that block"
+		       (flic-return-from-block-name exp)))
+	 (lint-exp (flic-return-from-exp exp)))
+	((flic-and? exp) (lint-exps (flic-and-exps exp)))
+	((flic-sel? exp)
+	 (when (>= (flic-sel-i exp) (con-arity (flic-sel-con exp)))
+	   (lint-error "field ~A of ~A, which has ~A" (flic-sel-i exp)
+		       (def-name (flic-sel-con exp)) (con-arity (flic-sel-con exp))))
+	 (lint-exp (flic-sel-exp exp)))
+	((flic-is-constructor? exp) (lint-exp (flic-is-constructor-exp exp)))
+	((flic-con-number? exp) (lint-exp (flic-con-number-exp exp)))
+	(else '#f)))
+
+(define (lint-app exp)
+  (let ((fn    (flic-app-fn exp))
+	(nargs (length (flic-app-args exp))))
+    (when (eqv? nargs 0)
+      (lint-error "a call has no arguments"))
+    (cond ((flic-pack? fn)
+	   (let ((arity (con-arity (flic-pack-con fn))))
+	     (when (or (> nargs arity)
+		       (and (dynamic *lint-final?*) (flic-app-saturated? exp)
+			    (< nargs arity)))
+	       (lint-error "~A of ~A fields has ~A arguments"
+			   (def-name (flic-pack-con fn)) arity nargs))))
+	  ((and (dynamic *lint-final?*) (flic-app-saturated? exp) (flic-ref? fn))
+	   (let* ((val   (var-value (flic-ref-var fn)))
+		  (arity (if (and val (flic-lambda? val))
+			     (length (flic-lambda-vars val))
+			     (var-arity (flic-ref-var fn)))))
+	     (when (and arity (not (eqv? arity nargs)))
+	       (lint-error "a call of ~A with ~A arguments is marked saturated: it takes ~A"
+			   (def-name (flic-ref-var fn)) nargs arity))))
+	  (else '#f))
+    (lint-exp fn)
+    ;; (seq's and the primitives' arguments are evaluated in place, so a
+    ;; return-from in an argument is right)
+    (lint-exps (flic-app-args exp))))

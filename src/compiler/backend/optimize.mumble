@@ -196,6 +196,8 @@
 		(append (flic-let-bindings object)
 			(nreverse (dynamic *new-specializations*))))
 	  (setf (dynamic *new-specializations*) '()))
+	(when (lint?)
+	  (lint-flic object (lisp:format lisp:nil "after optimizer pass ~D" i) '#f))
 	(push (flic-size object (optimize-growth-limit start-size)) sizes)
 	(setf stopped? (optimize-runaway? object i sizes))))))
     (remove-unused-specializations object)
