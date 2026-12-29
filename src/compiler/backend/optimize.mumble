@@ -2728,8 +2728,17 @@
   (let ((fields  (constructor-unforced-fields exp)))
     (or (null? fields)
 	(and (prelude-seq-var)
-	     (not (is-type? 'flic-let exp))
+	     (not (constructor-inside-let? exp))
 	     (every-1 (lambda (x) (is-type? 'flic-ref x)) fields)))))
+
+;;; A let around the application may bind them, also one that is the value
+;;; of the variable EXP.
+
+(define (constructor-inside-let? exp)
+  (typecase exp
+    (flic-ref  (constructor-inside-let? (var-value (flic-ref-var exp))))
+    (flic-let  '#t)
+    (else      '#f)))
 
 (define (is-return-from-block? sym exp)
   (and (is-type? 'flic-return-from exp)
