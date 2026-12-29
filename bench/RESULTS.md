@@ -1000,3 +1000,49 @@ much.)  `bench/compare-ghc -n 3`, the same day, the best of three:
 Slower: bigint, by 0.06 s.  Its numbers live for a while and are now copied in
 the nursery twice.  ansi allocates 25% more: what its continuations do is made
 ready outside them, once, where some of it is never used.
+
+## Full laziness (YHS-6.5, 2026-12-29)
+
+What a function computes from nothing of its own is computed once, outside it
+(`backend/float-out.mumble`, the optimizer `float`): GHC's `-ffull-laziness`.
+The pass runs once, after foldr/build fusion.  The same build with the pass on
+and with `--optimizers -float`, one run of each of nofib's 99 programs, the
+same day on the same machine:
+
+```
+geometric mean, Yale / GHC -O2:   3.07 off, 2.77 on (91 programs that take GHC 0.02 s or more)
+```
+
+| program | off (s) | on (s) | off MB | on MB | GHC -O2 (s) |
+|---|---|---|---|---|---|
+| spectral/hartel/solid | 6.59 | 2.56 | 12946 | 6227 | 0.93 |
+| spectral/boyer2 | 5.82 | 2.59 | 18487 | 2777 | 0.82 |
+| real/hpg | 3.23 | 2.00 | 5928 | 4600 | 0.77 |
+| spectral/last-piece | 1.45 | 1.00 | 2486 | 913 | 0.27 |
+| spectral/fft2 | 2.42 | 1.84 | 3606 | 2538 | 1.05 |
+| spectral/expert | 2.25 | 1.77 | 4038 | 2544 | 0.74 |
+| real/prolog | 1.90 | 1.61 | 5549 | 3708 | 0.72 |
+| real/lift | 2.39 | 1.81 | 5426 | 4222 | 0.73 |
+| real/gg | 1.82 | 1.55 | 2787 | 2228 | 0.68 |
+| spectral/eliza | 2.71 | 2.15 | 6808 | 6273 | 0.81 |
+| spectral/cichelli | 1.53 | 1.37 | 3021 | 2703 | 0.88 |
+| gc/circsim | 3.38 | 3.48 | 5562 | 5594 | 1.17 |
+| gc/power | 6.41 | 6.58 | 10327 | 10328 | 1.20 |
+
+bspt's normal input takes 0.02 s, from 3.3 s for its small one (GHC: 0.09 s for
+the small one); gen_regexps' 5.2 s, from 21 s.  Nothing is more than 9% slower,
+and no program holds more than 35 MB more.
+
+The first version moved whatever it could, as GHC does.  mate then allocated
+66% more and a program of parser continuations (ansi) twice as much: thunks
+were made ready at each call of a function for branches not taken.  So an
+expression leaves a loop only from where the loop goes on, a function that is
+an argument only when every call needs it, and a function that is another's
+result (`\ s -> ...`, State's) not at all; what depends on nothing still goes to
+the top level.
+
+Whole numbers written for a Double or Float (`0`, `2`) are constants now, not
+`primEncodeDouble 2 0` at each use.
+
+Still slow, and not for this reason: mandel2 (0.7 s; GHC finds that the whole
+picture is computed again and does it once), fulsom, parstof, lambda.

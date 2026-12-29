@@ -47,7 +47,7 @@ BOUND = os.path.join(ROOT, 'tools', 'bound')
 # The passes by name: *all-optimizers* in src/compiler/backend/optimize.mumble
 # and *all-grin-optimizations* in src/compiler/grin/grin-opt.mumble (the unit
 # test compares these lists with the sources).
-FLIC_PASSES = ['foldr', 'inline', 'constant', 'lisp', 'arity']
+FLIC_PASSES = ['foldr', 'inline', 'constant', 'lisp', 'arity', 'float']
 GRIN_PASSES = ['fold', 'speculate', 'inline-eval', 'self-local', 'rep-types', 'ftype']
 
 
