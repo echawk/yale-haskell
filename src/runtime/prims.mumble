@@ -533,15 +533,29 @@
 
 ;;; fromIntegral :: Int -> Double is primEncodeDouble (primIntToInteger
 ;;; i) 0: with exponent 0 a fixnum mantissa converts in one instruction
-;;; instead of a call doing a generic coerce and scale-float.
+;;; instead of a call doing a generic coerce and scale-float.  So does a
+;;; Word: one that the machine's instruction takes for negative is halved,
+;;; its last bit kept for the rounding, and the result doubled.
 (define-syntax (prim.encode-double m e)
   (if (eqv? e 0)
       (let ((temp  (gensym)))
 	`(let ((,temp ,m))
-	   (if (lisp:typep ,temp 'lisp:fixnum)
-	       (lisp:coerce (the-fixnum ,temp) 'lisp:double-float)
-	       (encode-double ,temp 0))))
+	   (lisp:typecase ,temp
+	     (lisp:fixnum
+	      (lisp:coerce (the-fixnum ,temp) 'lisp:double-float))
+	     ((lisp:unsigned-byte 64) (word64->double ,temp))
+	     (lisp:t (encode-double ,temp 0)))))
       `(encode-double ,m ,e)))
+
+(define-integrable (word64->double w)
+  (declare (type (lisp:unsigned-byte 64) w))
+  (if (lisp:logbitp 63 w)
+      (lisp:* 2d0
+	      (lisp:coerce
+		(lisp:the (lisp:unsigned-byte 63)
+			  (lisp:logior (lisp:ash w -1) (lisp:logand w 1)))
+		'lisp:double-float))
+      (lisp:coerce (lisp:the (lisp:unsigned-byte 63) w) 'lisp:double-float)))
 
 
 ;;; RealFrac's methods, which give an Integer: a float within the range of
