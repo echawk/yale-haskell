@@ -1,0 +1,41 @@
+tests/haskell98/errors/signature-names.hs:16:42: error: [MISSING-CONSTRAINT]
+    The definition of `ins' needs Eq elem, which its signature does not give.
+      Declared: ins :: elem -> [elem] -> [elem]
+      Perhaps:  ins :: Eq elem => elem -> [elem] -> [elem]
+   |
+16 | instance Coll [] where { ins x ys = if x == x then ys else ys }
+   |                                          ^^
+tests/haskell98/errors/signature-names.hs:4:1: error: [TYPE-ERROR]
+    The definition of `f' is less general than its signature:
+    a and b would have to be the same type.
+  |
+4 | f x y = [x, y]
+  | ^
+tests/haskell98/errors/signature-names.hs:6:9: error: [TYPE-ERROR]
+    This does not have the type that the signature of `g' gives it.
+      Expected: m b
+      Actual:   m a
+    a does not match b.
+  |
+6 | g m x = m
+  |         ^
+tests/haskell98/errors/signature-names.hs:8:1: error: [TYPE-ERROR]
+    The definition of `h' is less general than its signature:
+    b would have to be Maybe t1.
+  |
+8 | h x _ = do { y <- x; y }
+  | ^
+tests/haskell98/errors/signature-names.hs:10:1: error: [TYPE-ERROR]
+    The definition of `k' needs Num a, which its signature does not give.
+      Declared: k :: a -> a
+      Perhaps:  k :: Num a => a -> a
+   |
+10 | k x = 1
+   | ^
+tests/haskell98/errors/signature-names.hs:14:32: error: [MISSING-CONSTRAINT]
+    The definition of `n' needs Ord elt, which its signature does not give.
+      Declared: n :: (Monad monad, Eq elt) => elt -> monad elt -> monad Bool
+      Perhaps:  n :: (Monad monad, Eq elt, Ord elt) => elt -> monad elt -> monad Bool
+   |
+14 | n e m = do { x <- m; return (x < e) }
+   |                                ^

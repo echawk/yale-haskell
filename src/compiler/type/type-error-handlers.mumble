@@ -34,6 +34,7 @@
       (begin
         (dynamic-let ((*printed-tyvars* '())
 		      (*printed-tyvar-names* '())
+		      (*printed-gtyvar-names* '())
 		      (*type-error-description* '#f))
 	  (when (pair? (dynamic *type-error-handlers*))
 	    (dynamic-let ((*describing-type-error?* '#t)
@@ -270,10 +271,15 @@
 		s)))))
 
 (define (source-name name)
-  (let ((s (symbol->string name)))
-    (if (and (> (string-length s) 1) (has-con-prefix? s))
-	(remove-con-prefix s)
-	s)))
+  (let* ((s (symbol->string name))
+	 (i (and (string-starts? "i-" s) (lisp:position #\- s :start 2)))
+	 (j (and i (lisp:position #\- s :start (1+ i)))))
+    (cond ((and j (< (1+ j) (string-length s)))
+	   ;; an instance's method, i-Class-Type-method
+	   (substring s (1+ j) (string-length s)))
+	  ((and (> (string-length s) 1) (has-con-prefix? s))
+	   (remove-con-prefix s))
+	  (else s))))
 
 ;;; "the second argument of `f'"
 
@@ -440,6 +446,7 @@
 ;;; it.  The part of the definition at fault is shown if it can be found.
 
 (define (signature-mismatch var expected sig-vars)
+  (use-signature-names var)
   (name-signature-tyvars sig-vars)
   (let* ((decl   (and (is-type? 'valdef (dynamic *context*))
 		      (eq? (decl-var-or-false (dynamic *context*)) var)
@@ -472,12 +479,25 @@
 	  (format '#f "The definition of `~A' does not have the type its signature declares." name)
 	  (labelled-line "Declared" (format '#f "~A" (var-signature var)) 8)
 	  (labelled-line "Actual"
-			 (format '#f "~A" (ntype->gtype (remove-type-wrapper (var-type var))))
+			 (dynamic-let ((*printed-gtyvar-names* '()))
+			   (format '#f "~A" (ntype->gtype (remove-type-wrapper (var-type var)))))
 			 8))))))
 
 (define (decl-var-or-false decl)
   (and (is-type? 'var-pat (valdef-lhs decl))
        (var-ref-var (var-pat-var (valdef-lhs decl)))))
+
+;;; VAR's signature is shown with the names it was written with.
+(define (use-signature-names var)
+  (let ((sig (var-signature var)))
+    (when (gtype? sig)
+      ;; (a method's own variables have been renamed: elem-12)
+      (setf (dynamic *printed-gtyvar-names*)
+	    (map (lambda (name)
+		   (let* ((s (symbol->string name))
+			  (i (lisp:position #\- s)))
+		     (if i (string->symbol (substring s 0 i)) name)))
+		 (gtype-tyvar-names sig))))))
 
 (define (name-signature-tyvars sig-vars)
   (let ((i 0))
@@ -553,6 +573,7 @@
 ;;; it.
 
 (define (missing-constraint-lines var i classes)
+  (use-signature-names var)
   (let* ((name  (source-name (def-name var)))
 	 (tyvar (symbol->string (gtyvar->symbol i)))
 	 (sig   (var-signature var))

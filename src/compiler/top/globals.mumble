@@ -65,6 +65,9 @@
 
 (define *printed-tyvars* '())
 (define *printed-tyvar-names* '())   ; (tyvar . string): names to print
+;;; The names of a signature's variables as it was written, by number, for
+;;; its gtype; the ones it lacks are a, b, ..
+(define *printed-gtyvar-names* '())
 
 
 ;;; Used by the symbol table routines

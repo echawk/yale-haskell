@@ -94,8 +94,12 @@
 	(process-mp-placeholder p deferred decls)
 	(process-placeholder-1 p deferred decls))))
 
+;;; The placeholder being processed, for an error message.
+(define *current-placeholder* '#f)
+
 (define (process-placeholder-1 p deferred decls)
-  (process-placeholder-at p (prune (placeholder-tyvar p)) deferred decls))
+  (dynamic-let ((*current-placeholder* p))
+    (process-placeholder-at p (prune (placeholder-tyvar p)) deferred decls)))
 
 ;;; Whether no instance of P's class matches TYPE yet, but one could once
 ;;; its arguments' variables, an enclosing binding's, are known.
@@ -390,6 +394,19 @@
 	     (setf dict (**app dict (dict-reference-code c param-vars))))
 	   dict))))
 
+(define (signal-no-dictionary class param-vars)
+  (let* ((p   (dynamic *current-placeholder*))
+	 (sig (and p (signature-of-tyvar (prune (placeholder-tyvar p))))))
+    (if sig
+	;; a signature's variable: what to add to it
+	(signal-missing-constraint/classes (list class)
+					   (placeholder-overloaded-var p) sig)
+	(phase-error 'no-dictionary
+	  "The class ~A is needed at a type for which only ~A ~A given."
+	  (def-name class)
+	  (map (lambda (p) (def-name (tuple-2-1 p))) param-vars)
+	  (if (null? (cdr param-vars)) "is" "are")))))
+
 ;;; Functor m or Applicative m from Monad m (type-utils.mumble's
 ;;; monad-implied-class?): the instance for WrappedMonad m, a newtype,
 ;;; applied to the Monad dictionary.
@@ -400,11 +417,7 @@
 	(begin
 	  ;; (in an alternative of a GADT's constructor, where the constraint
 	  ;; could have come from the signature: gadt-given-tyvar)
-	  (phase-error 'no-dictionary
-	    "The class ~A is needed at a type for which only ~A ~A given."
-	    (def-name class)
-	    (map (lambda (p) (def-name (tuple-2-1 p))) param-vars)
-	    (if (null? (cdr param-vars)) "is" "are"))
+	  (signal-no-dictionary class param-vars)
 	  (**abort "no dictionary"))
 	(**app (dict-ref-code (lookup-instance wrapped class))
 	       (dict-reference-code (implying-class class) param-vars)))))
