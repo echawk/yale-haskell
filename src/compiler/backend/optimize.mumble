@@ -1135,11 +1135,22 @@
 		     field))))))
 
 (define (constant-dictionary-arg? exp)
-  (if (is-type? 'flic-ref exp)
-      (var-toplevel? (flic-ref-var exp))
-      (and (is-type? 'flic-app exp)
-	   (is-type? 'flic-ref (flic-app-fn exp))
-	   (every-1 (function constant-dictionary-arg?) (flic-app-args exp)))))
+  (cond ((is-type? 'flic-ref exp)
+	 (var-toplevel? (flic-ref-var exp)))
+	((dictionary-value? exp)
+	 '#t)
+	(else
+	 (and (is-type? 'flic-app exp)
+	      (is-type? 'flic-ref (flic-app-fn exp))
+	      (every-1 (function constant-dictionary-arg?) (flic-app-args exp))))))
+
+;;; A constant, or a constructor without fields: the dictionary of a class
+;;; with one method whose value it is (class Zero a where zero :: a).
+
+(define (dictionary-value? exp)
+  (or (is-type? 'flic-const exp)
+      (and (is-type? 'flic-pack exp)
+	   (eqv? (con-arity (flic-pack-con exp)) 0))))
 
 ;;; Arguments copied from such a binding: variable references (and
 ;;; dictionary function calls of them), whose local variables are then
@@ -1147,19 +1158,25 @@
 
 (define (simple-dictionary-arg? exp)
   (or (is-type? 'flic-ref exp)
+      (dictionary-value? exp)
       (and (is-type? 'flic-app exp)
 	   (is-type? 'flic-ref (flic-app-fn exp))
 	   (every-1 (function simple-dictionary-arg?) (flic-app-args exp)))))
 
 (define (copy-dictionary-arg exp)
-  (if (is-type? 'flic-ref exp)
-      (let ((v  (flic-ref-var exp)))
-	(when (not (var-toplevel? v))
-	  (incf (var-referenced v)))
-	(make-flic-ref v))
-      (make-flic-app (copy-dictionary-arg (flic-app-fn exp))
-		     (map (function copy-dictionary-arg) (flic-app-args exp))
-		     (flic-app-saturated? exp))))
+  (cond ((is-type? 'flic-ref exp)
+	 (let ((v  (flic-ref-var exp)))
+	   (when (not (var-toplevel? v))
+	     (incf (var-referenced v)))
+	   (make-flic-ref v)))
+	((is-type? 'flic-const exp)
+	 (make-flic-const (flic-const-value exp)))
+	((is-type? 'flic-pack exp)
+	 (make-flic-pack (flic-pack-con exp)))
+	(else
+	 (make-flic-app (copy-dictionary-arg (flic-app-fn exp))
+			(map (function copy-dictionary-arg) (flic-app-args exp))
+			(flic-app-saturated? exp)))))
 
 ;;; For a selector VAR (\d -> sel k d) applied to EXP, a saturated call of
 ;;; a dictionary function (dictionary-fn-value): \v1 ... vn -> field k
@@ -3538,7 +3555,9 @@
 	   (dynamic *specialize-max-size*))))
 
 (define (constant-dictionary-key exp)
-  (cond ((is-type? 'flic-ref exp)
+  (cond ((dictionary-value? exp)
+	 (constant-key exp))
+	((is-type? 'flic-ref exp)
 	 (let ((v  (flic-ref-var exp)))
 	   (cond ((assq v (dynamic *specialized-dictionaries*))
 		  (cdr (assq v (dynamic *specialized-dictionaries*))))
@@ -3546,7 +3565,10 @@
 		  (and (string-starts? "dict-" (symbol->string (def-name v)))
 		       (or (is-bound-to-constructor-app? v)
 			   (not (is-type? 'flic-lambda (var-value v))))
-		       v))
+		       ;; (a constant's, whichever way it is referred to)
+		       (if (dictionary-value? (var-value v))
+			   (constant-key (var-value v))
+			   v)))
 		 ((and (is-type? 'flic-app (var-value v))
 		       (not (var-arg-invariant? v)))
 		  (constant-dictionary-key (var-value v)))
@@ -3562,6 +3584,13 @@
 		(cons (flic-ref-var (flic-app-fn exp)) keys))))
 	(else '#f)))
 
+;;; A dictionary-value as a key: a number, a character, a string or a con.
+(define (constant-key exp)
+  (if (is-type? 'flic-pack exp)
+      (flic-pack-con exp)
+      (let ((value (flic-const-value exp)))
+	(if (pair? value) '#f value))))
+
 ;;; Keys hold vars, which are structures: compared by eq?, not equal?
 ;;; (which would walk into them).
 
@@ -3570,14 +3599,19 @@
 	 (and (pair? k2)
 	      (dictionary-key-eq? (car k1) (car k2))
 	      (dictionary-key-eq? (cdr k1) (cdr k2))))
-	(else (eq? k1 k2))))
+	(else (eqv? k1 k2))))
 
 (define (dictionary-key->flic key)
-  (if (pair? key)
-      (make-flic-app (make-flic-ref (car key))
-		     (map (function dictionary-key->flic) (cdr key))
-		     '#t)
-      (make-flic-ref key)))
+  (cond ((pair? key)
+	 (make-flic-app (make-flic-ref (car key))
+			(map (function dictionary-key->flic) (cdr key))
+			'#t))
+	((var? key)
+	 (make-flic-ref key))
+	((is-type? 'con key)
+	 (make-flic-pack key))
+	(else
+	 (make-flic-const key))))
 
 (define (flic-size exp limit)
   (let ((n  0))
@@ -3651,8 +3685,8 @@
 			  *specializations-made* (dynamic *optimize-module*)
 			  (def-name var)
 			  (map (lambda (k) (if (pair? k)
-					       (map (lambda (x) (if (pair? x) '|...| (def-name x))) k)
-					       (def-name k)))
+					       (map (lambda (x) (cond ((pair? x) '|...|) ((is-type? 'def x) (def-name x)) (else x))) k)
+					       (if (is-type? 'def k) (def-name k) k)))
 			       keys)))
 	   '#t))))
 
@@ -3669,9 +3703,9 @@
 			(string-append (symbol->string (def-name var)) "@spec"))))
 	   (map (lambda (d key)
 		  (setf (var-value d)
-			(make-flic-ref (if (pair? key)
-					   (specialized-dictionary key)
-					   key)))
+			(if (pair? key)
+			    (make-flic-ref (specialized-dictionary key))
+			    (dictionary-key->flic key)))
 		  (setf (var-simple? d) '#t))
 		dvars keys)
 	   (let* ((body   (make-flic-let dvars (flic-lambda-body copy) '#f))
