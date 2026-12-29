@@ -191,13 +191,17 @@
 ;;; a thunk that searches a lazy list, a cell of the list left there keeps
 ;;; all that is made of the list after it.  So the words where the thunk's
 ;;; frames go are cleared first.
+;;;
+;;; Only where SBCL's stack grows downward: on arm64 it grows upward, so what
+;;; is below the stack pointer there is this very frame (every program
+;;; crashed on a Mac).
 
 (define-syntax (clear-stack-below)
-  #+sbcl
+  #+(and sbcl (or x86-64 x86))
   `(let ((sp (sb-vm::current-sp)))
      ,@(lisp:loop for i from 1 to 12
 		  collect `(setf (sb-sys:sap-ref-word sp ,(* i -8)) 0)))
-  #-sbcl ''#f)
+  #-(and sbcl (or x86-64 x86)) ''#f)
 
 (define (force-thunk-sequential th)
   (declare (type pair th))

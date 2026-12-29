@@ -40,3 +40,5 @@ New tests, with GHC's output: `language/sharing-kept`, `language/call-arity`, `l
 
 ## Questions for the reviewer
 None.
+
+**Correction (2026-12-29):** `clear-stack-below` cleared the words below the stack pointer on every processor. SBCL's control stack grows upward on arm64, so there it cleared the running frame, and every program ended in a memory fault on a Mac (the first Mac run in CI since 2026-12-23). It is done on x86 only now; on arm64 a word left in a frame may keep a list alive for longer, as before YHS-6.1.
