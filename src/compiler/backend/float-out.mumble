@@ -1,0 +1,389 @@
+;;; float-out.mumble -- computing once what a function computes at each call
+;;;
+;;; An expression in a function that depends on nothing the function binds
+;;; has the same value at every call:
+;;;
+;;;   f xs = \ y -> y + sum xs       f xs = let v = sum xs in \ y -> y + v
+;;;
+;;; This is GHC's full laziness (-ffull-laziness, "float out").  The
+;;; expression is bound just outside the outermost lambda that it can leave,
+;;; or at the top level, and computed when it is first needed, if ever.
+;;;
+;;; What moves is as much as can: the largest expression that does work.
+;;; What is cheap to compute again stays: a constructor, a field, a method
+;;; taken from its dictionary, arithmetic, a function given too few
+;;; arguments, a call of error.
+;;;
+;;; A lambda that is called once gives nothing to gain, and its expressions
+;;; may not be needed at all.  Such are an IO action's (state-lambda?) and a
+;;; local function's that is only called where it is bound, as the shared
+;;; branch of a match is.
+;;;
+;;; It costs space where the value is a list that would else be produced and
+;;; consumed at each call.  So the pass runs after foldr/build fusion, which
+;;; leaves no such list where it can.  `--optimizers -float' turns it off.
+;;;
+;;; The pass is in two walks.  The first gives every local variable its
+;;; level, the number of lambdas (that are called more than once) around its
+;;; binding, and every expression the highest level of the variables in it.
+;;; The second moves those with a level lower than where they stand.
+
+(define *fo-levels* '#f)      ; variable -> level
+(define *fo-often* '#f)	      ; local functions that may be called often
+(define *fo-one-shot* '#f)    ; lambdas that are called once
+(define *fo-needs* '#f)	      ; expression -> level it needs, if it may move
+(define *fo-free* '#f)	      ; expression -> its free local variables
+(define *fo-moved* '())	      ; (level . variable), the last moved first
+(define *fo-count* 0)
+
+;;; In an expression that moves, what stood at its level LV now stands at the
+;;; level it needs: (LV . NEED).  Its parts gain nothing by moving as far.
+(define *fo-inside* '(-1 . 0))
+
+(define (fo-standing-level lv)
+  (if (eqv? lv (car (dynamic *fo-inside*)))
+      (cdr (dynamic *fo-inside*))
+      lv))
+
+(define (fo-level var)
+  (or (lisp:gethash var (dynamic *fo-levels*)) 0))
+
+(define (set-fo-level! var lv)
+  (lisp:setf (lisp:gethash var (dynamic *fo-levels*)) lv))
+
+;;; OBJECT is a module's top-level let.  Returns the number of expressions
+;;; moved.
+
+(define (float-out-top object)
+  (let ((new '())
+	(count 0))
+    (dolist (var (flic-let-bindings object))
+      (let ((val (var-value var)))
+	(when (and val (not (var-force-inline? var)))
+	  (dynamic-let ((*fo-levels*   (lisp:make-hash-table :test 'lisp:eq))
+			(*fo-often*    (lisp:make-hash-table :test 'lisp:eq))
+			(*fo-one-shot* (lisp:make-hash-table :test 'lisp:eq))
+			(*fo-needs*    (lisp:make-hash-table :test 'lisp:eq))
+			(*fo-free*     (lisp:make-hash-table :test 'lisp:eq))
+			(*fo-moved*    '())
+			(*fo-count*    0))
+	    (fo-analyze val 0)
+	    (if (is-type? 'flic-lambda val)
+		(dolist (v (fo-lambda val 0 (list var)))
+		  (setf (var-toplevel? v) '#t)
+		  (push v new))
+		(setf (var-value var) (fo-move val 0)))
+	    (setf count (+ count (dynamic *fo-count*)))))))
+    (setf (flic-let-bindings object)
+	  (append (nreverse new) (flic-let-bindings object)))
+    count))
+
+
+;;;=====================================================================
+;;; Levels
+;;;=====================================================================
+
+;;; Returns EXP's free local variables, a list with also the names of the
+;;; case-blocks that EXP returns from and does not contain.  LV is the level
+;;; EXP stands at.
+
+(define (fo-analyze exp lv)
+  (let ((free (fo-analyze-1 exp lv)))
+    (when (and (> (the fixnum lv) 0)
+	       (typecase exp
+		 ((or flic-app flic-let flic-if flic-case-block flic-sel
+		      flic-return-from flic-and) '#t)
+		 (else '#f)))
+      (setf (lisp:gethash exp (dynamic *fo-free*)) free)
+      (let ((need (fo-needed-level free)))
+	(when (and need (< (the fixnum need) (the fixnum lv)))
+	  (setf (lisp:gethash exp (dynamic *fo-needs*)) need))))
+    free))
+
+;;; The highest level of the variables, or '#f with a return in FREE.
+(define (fo-needed-level free)
+  (let ((need 0))
+    (dolist (v free)
+      (when need
+	(if (symbol? v)
+	    (setf need '#f)
+	    (setf need (max need (fo-level v))))))
+    need))
+
+(define (fo-union a b)
+  (cond ((null? a) b)
+	((null? b) a)
+	(else
+	 (dolist (v b)
+	   (when (not (memq v a))
+	     (push v a)))
+	 a)))
+
+(define (fo-analyze-list exps lv)
+  (let ((free '()))
+    (dolist (e exps)
+      (setf free (fo-union free (fo-analyze e lv))))
+    free))
+
+(define (fo-analyze-1 exp lv)
+  (declare (type fixnum lv))
+  (typecase exp
+    (flic-ref
+     (fo-note-variable (flic-ref-var exp) lv '#f))
+    ((or flic-const flic-pack flic-void) '())
+    (flic-app
+     (let ((fn (flic-app-fn exp)))
+       (fo-union (if (is-type? 'flic-ref fn)
+		     (fo-note-variable (flic-ref-var fn) lv '#t)
+		     (fo-analyze fn lv))
+		 (fo-analyze-list (flic-app-args exp) lv))))
+    (flic-lambda
+     (when (state-lambda? exp)
+       (setf (lisp:gethash exp (dynamic *fo-one-shot*)) '#t))
+     (let ((inner (if (lisp:gethash exp (dynamic *fo-one-shot*)) lv (1+ lv))))
+       (dolist (v (flic-lambda-vars exp))
+	 (set-fo-level! v inner))
+       (lisp:set-difference (fo-analyze (flic-lambda-body exp) inner)
+			    (flic-lambda-vars exp))))
+    (flic-let
+     (let ((vars (flic-let-bindings exp)))
+       (dolist (v vars)
+	 (set-fo-level! v lv))
+       ;; the body first: it tells how the functions are called
+       (let ((free (fo-analyze (flic-let-body exp) lv)))
+	 (dolist (v (reverse vars))
+	   (let ((val (var-value v)))
+	     (when (and (is-type? 'flic-lambda val)
+			(not (flic-let-recursive? exp))
+			(not (lisp:gethash v (dynamic *fo-often*))))
+	       (setf (lisp:gethash val (dynamic *fo-one-shot*)) '#t))
+	     (setf free (fo-union free (fo-analyze val lv)))))
+	 (lisp:set-difference free vars))))
+    (flic-if
+     (fo-union (fo-analyze (flic-if-test-exp exp) lv)
+	       (fo-union (fo-analyze (flic-if-then-exp exp) lv)
+			 (fo-analyze (flic-if-else-exp exp) lv))))
+    (flic-case-block
+     (lisp:remove (flic-case-block-block-name exp)
+		  (fo-analyze-list (flic-case-block-exps exp) lv)))
+    (flic-return-from
+     (fo-union (list (flic-return-from-block-name exp))
+	       (fo-analyze (flic-return-from-exp exp) lv)))
+    (flic-and (fo-analyze-list (flic-and-exps exp) lv))
+    (flic-sel (fo-analyze (flic-sel-exp exp) lv))
+    (flic-is-constructor (fo-analyze (flic-is-constructor-exp exp) lv))
+    (flic-con-number (fo-analyze (flic-con-number-exp exp) lv))
+    (else (error "Bad object ~s in float-out." exp))))
+
+(define (fo-note-variable var lv called?)
+  (cond ((var-toplevel? var)
+	 (if (fo-effect? var) (list 'effect) '()))
+	(else
+	 (when (or (not called?) (> (the fixnum lv) (the fixnum (fo-level var))))
+	   (setf (lisp:gethash var (dynamic *fo-often*)) '#t))
+	 (list var))))
+
+;;; An action run in pure code is left where it is: a program that makes a
+;;; new reference at each call this way means to.
+(define (fo-effect? var)
+  (memq (def-name var)
+	'(|primUnsafePerformIO| |primUnsafeInterleaveIO| |unsafePerformIO|
+	  |unsafeInterleaveIO| |unsafeDupablePerformIO|
+	  |unsafeDupableInterleaveIO|)))
+
+
+;;;=====================================================================
+;;; Moving
+;;;=====================================================================
+
+;;; Which lambdas an expression may leave, if not for the top level, where it
+;;; is made ready once for all:
+;;;
+;;; * A loop, a local function that calls itself.  Not from the branch where
+;;;   it ends, as that runs once for all the turns.
+;;; * A function that is an argument.  It may well be called once, a parser's
+;;;   continuation: so only what it needs at every call leaves it, not what
+;;;   it needs in some case, which would be made ready in vain each time.
+;;; * Not one that is a function's result, f x = \ s -> ..: a State's or a
+;;;   parser's step, which is made to be called once.
+
+(define *fo-loop* '())		; the innermost lambda is this loop's
+(define *fo-conditional?* '#f)	; in a branch of it
+(define *fo-barrier* 0)		; the highest level not left
+
+(define (fo-need exp)
+  (let ((need (lisp:gethash exp (dynamic *fo-needs*))))
+    (cond ((or (not need) (eqv? need 0)) need)
+	  ((and (dynamic *fo-conditional?*) (fo-goes-on? exp)) '#f)
+	  (else (max need (dynamic *fo-barrier*))))))
+
+;;; Does EXP call the loop again?
+(define (fo-goes-on? exp)
+  (lisp:intersection (dynamic *fo-loop*)
+		     (lisp:gethash exp (dynamic *fo-free*))))
+
+(define (fo-move-conditional exp lv)
+  (if (fo-goes-on? exp)
+      (dynamic-let ((*fo-conditional?* '#t))
+	(fo-move exp lv))
+      (dynamic-let ((*fo-barrier* lv))
+	(fo-move exp lv))))
+
+(define (fo-move-conditional-list exps lv)
+  (if (null? exps)
+      '()
+      (let ((first (fo-move (car exps) lv)))
+	(cons first
+	      (map (lambda (e) (fo-move-conditional e lv)) (cdr exps))))))
+
+(define (fo-move exp lv)
+  (let ((need (fo-need exp)))
+    (if (and need
+	     (< (the fixnum need) (the fixnum (fo-standing-level lv)))
+	     (not (fo-cheap? exp)))
+	(let ((var (init-flic-var (create-temp-var 'shared) '#f '#f)))
+	  (incf (dynamic *fo-count*))
+	  (setf (var-value var)
+		(dynamic-let ((*fo-inside* (cons lv need)))
+		  (fo-move-in exp lv)))
+	  (push (cons need var) (dynamic *fo-moved*))
+	  (make-flic-ref var))
+	(fo-move-in exp lv))))
+
+;;; Moves what is in EXP.
+
+(define (fo-move-in exp lv)
+  (typecase exp
+    ((or flic-ref flic-const flic-pack flic-void) exp)
+    (flic-lambda
+     (fo-bind (fo-lambda exp lv 'result) exp))
+    (flic-app
+     ;; what leaves a function that is an argument is bound outside the
+     ;; call: the argument is still a lambda
+     (let ((outside '()))
+       (setf (flic-app-fn exp) (fo-move (flic-app-fn exp) lv))
+       (setf (flic-app-args exp)
+	     (map (lambda (a)
+		    (if (is-type? 'flic-lambda a)
+			(begin
+			  (setf outside (append outside (fo-lambda a lv '())))
+			  a)
+			(fo-move a lv)))
+		  (flic-app-args exp)))
+       (fo-bind outside exp)))
+    (flic-let
+     (let ((vars '()))
+       (dolist (v (flic-let-bindings exp))
+	 (let ((val (var-value v)))
+	   (if (is-type? 'flic-lambda val)
+	       (dolist (new (fo-lambda val lv (if (flic-let-recursive? exp)
+						  (flic-let-bindings exp)
+						  '())))
+		 (push new vars))
+	       (setf (var-value v) (fo-move val lv))))
+	 (push v vars))
+       (setf (flic-let-bindings exp) (nreverse vars))
+       (setf (flic-let-body exp) (fo-move (flic-let-body exp) lv))
+       exp))
+    (flic-if
+     (setf (flic-if-test-exp exp) (fo-move (flic-if-test-exp exp) lv))
+     (setf (flic-if-then-exp exp) (fo-move-conditional (flic-if-then-exp exp) lv))
+     (setf (flic-if-else-exp exp) (fo-move-conditional (flic-if-else-exp exp) lv))
+     exp)
+    (flic-case-block
+     (setf (flic-case-block-exps exp)
+	   (fo-move-conditional-list (flic-case-block-exps exp) lv))
+     exp)
+    (flic-return-from
+     (setf (flic-return-from-exp exp) (fo-move (flic-return-from-exp exp) lv))
+     exp)
+    (flic-and
+     (setf (flic-and-exps exp) (fo-move-conditional-list (flic-and-exps exp) lv))
+     exp)
+    (flic-sel
+     (setf (flic-sel-exp exp) (fo-move (flic-sel-exp exp) lv))
+     exp)
+    (flic-is-constructor
+     (setf (flic-is-constructor-exp exp)
+	   (fo-move (flic-is-constructor-exp exp) lv))
+     exp)
+    (flic-con-number
+     (setf (flic-con-number-exp exp) (fo-move (flic-con-number-exp exp) lv))
+     exp)
+    (else (error "Bad object ~s in float-out." exp))))
+
+(define (fo-bind vars exp)
+  (if (null? vars)
+      exp
+      (make-flic-let vars exp '#f)))
+
+;;; Moves what is in the lambda EXP, which stands at LV, and returns the
+;;; variables to bind just outside it, in order: one's value may refer to
+;;; those before.
+
+;;; LOOP: the variables of the let that binds the loop which EXP is; '() for
+;;; an argument; result.
+(define (fo-lambda exp lv loop)
+  (if (lisp:gethash exp (dynamic *fo-one-shot*))
+      (begin
+	(setf (flic-lambda-body exp) (fo-move (flic-lambda-body exp) lv))
+	'())
+      (let ((here '())
+	    (further '())
+	    (level (fo-standing-level lv)))
+	(dynamic-let ((*fo-loop* (if (eq? loop 'result) '() loop))
+		      (*fo-conditional?* '#f)
+		      (*fo-barrier* (if (eq? loop 'result)
+					(1+ (the fixnum lv))
+					(dynamic *fo-barrier*)))
+		      (*fo-moved* '()))
+	  (setf (flic-lambda-body exp)
+		(fo-move (flic-lambda-body exp) (1+ (the fixnum lv))))
+	  (dolist (m (dynamic *fo-moved*))
+	    (if (>= (the fixnum (car m)) (the fixnum level))
+		(push (cdr m) here)
+		(push m further))))
+	(setf (dynamic *fo-moved*)
+	      (append (nreverse further) (dynamic *fo-moved*)))
+	here)))
+
+
+;;;=====================================================================
+;;; Work
+;;;=====================================================================
+
+(define (fo-cheap? exp)
+  (typecase exp
+    ((or flic-ref flic-const flic-pack flic-lambda flic-void) '#t)
+    (flic-app
+     (let ((fn   (flic-app-fn exp))
+	   (args (flic-app-args exp)))
+       (typecase fn
+	 (flic-pack '#t)
+	 (flic-ref
+	  (let ((var (flic-ref-var fn)))
+	    (or (memq (def-name var) '(|error| |primErrorAt| |primSharedString|))
+		;; fromIntegral to a Double or Float
+		(and (memq (def-name var) '(|primEncodeDouble| |primEncodeFloat|))
+		     (every (function fo-cheap?) args))
+		(and (or (var-complexity var)
+			 (seq-var? var)
+			 (var-selector-fn? var)
+			 (let ((arity (guess-function-arity var)))
+			   (and arity (< (length args) (the fixnum arity)))))
+		     (every (function fo-cheap?) args)))))
+	 (else '#f))))
+    (flic-let
+     (and (every (lambda (v) (fo-cheap? (var-value v))) (flic-let-bindings exp))
+	  (fo-cheap? (flic-let-body exp))))
+    (flic-if
+     (and (fo-cheap? (flic-if-test-exp exp))
+	  (fo-cheap? (flic-if-then-exp exp))
+	  (fo-cheap? (flic-if-else-exp exp))))
+    (flic-case-block (every (function fo-cheap?) (flic-case-block-exps exp)))
+    (flic-return-from (fo-cheap? (flic-return-from-exp exp)))
+    (flic-and (every (function fo-cheap?) (flic-and-exps exp)))
+    (flic-sel (fo-cheap? (flic-sel-exp exp)))
+    (flic-is-constructor (fo-cheap? (flic-is-constructor-exp exp)))
+    (flic-con-number (fo-cheap? (flic-con-number-exp exp)))
+    (else '#t)))

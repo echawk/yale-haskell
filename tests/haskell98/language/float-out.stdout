@@ -1,0 +1,6 @@
+constant: 10550, evaluated 10
+outer: [2,4,6,8,10,12], evaluated 6
+loop: 1190, evaluated 5
+between: [[4,5,6,7],[6,8,10,12],[8,11,14,17],[10,14,18,22]], evaluated 4
+unneeded: 1275, evaluated 0
+nested: 825, evaluated 4

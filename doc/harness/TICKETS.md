@@ -138,6 +138,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-6.2 | One-object thunks | YHS-6.1 | todo | Metamorphic and fuzz evidence required; may split into `6.2a`/`6.2b`. |
 | YHS-6.3 | Demand analysis: absence | YHS-6.1 | todo | Metamorphic and fuzz evidence required. |
 | YHS-6.4 | Demand analysis: strict constructor fields | YHS-6.3 | todo | Metamorphic and fuzz evidence required. |
+| YHS-6.5 | Full laziness | YHS-6.1 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.5.md`, `notes/YHS-6.5.review.md`. |
 | GATE-6 | Milestone 6 gate | YHS-6.1–6.4 | todo | |
 
 ## Milestone 7 — Runtime performance II

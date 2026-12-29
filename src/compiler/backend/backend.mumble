@@ -12,6 +12,8 @@
 	(source-filename "call-arity.mumble"))
   (unit optimize
 	(source-filename "optimize.mumble"))
+  (unit float-out
+	(source-filename "float-out.mumble"))
   (unit strictness
 	(source-filename "strictness.mumble"))
   (unit box

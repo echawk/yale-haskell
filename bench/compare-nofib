@@ -16,6 +16,7 @@ of RUNS (default 2):
   g-comp   CPU seconds of ghc -O0 compiling and linking it
   ratio    run / -O2 (only where one of them takes 0.05 s or more)
   MB       allocated here, and by ghc -O2's program
+  heap     the most in use here after a collection, in MB (0: there was none)
 
 Outputs are compared with nofib's.  The table also goes to TSV (default
 build/bench/nofib.tsv), one line per program.  --yale runs another build's
@@ -40,6 +41,8 @@ cg = load('compare_ghc', 'bench/compare-ghc')
 OUT = os.path.join(ROOT, 'build', 'bench', 'nofib')
 TIME = re.compile(r'compile ([0-9.]+) s cpu ([0-9.]+) s real; run ([0-9.]+) s cpu ([0-9.]+) s real'
                   r'(?: \(([0-9.]+) s GC\))?, ([0-9,]+) bytes')
+
+GC = re.compile(r'^gc: ([0-9.]+) MB in use', re.M)
 
 
 def ghc(d, rel, opt, args, stdin_file, runs, limit):
@@ -74,19 +77,22 @@ def ghc(d, rel, opt, args, stdin_file, runs, limit):
 
 
 def yale(d, runs, limit):
-    """(result, detail, compile, run, gc, megabytes)"""
+    """(result, detail, compile, run, gc, megabytes, heap)"""
     best = None
     for _ in range(runs):
         # =library: compile the program's own modules every time
-        env = dict(os.environ, YALE_HASKELL_TIME='1', YALE_HASKELL_CACHE='library')
+        env = dict(os.environ, YALE_HASKELL_TIME='1', YALE_HASKELL_CACHE='library',
+                   YALE_HASKELL_GC_LOG='1')
         res, detail = nofib.run_program(d, limit, False, env)
         if res != 'pass':
-            return res, detail, 0, 0, 0, 0
+            return res, detail, 0, 0, 0, 0, 0
         m = TIME.search(nofib.LAST_STDERR)
         if not m:
-            return 'NOTIME', nofib.LAST_STDERR[-200:], 0, 0, 0, 0
+            return 'NOTIME', nofib.LAST_STDERR[-200:], 0, 0, 0, 0, 0
+        heap = max([0.0] + [float(x) for x in GC.findall(nofib.LAST_STDERR)])
         c, _, run, _, gc, mb = m.groups()
-        now = (float(c), float(run), float(gc or 0), int(mb.replace(',', '')) / 1e6)
+        now = (float(c), float(run), float(gc or 0), int(mb.replace(',', '')) / 1e6,
+               heap)
         if best is None:
             best = now
         else:
@@ -108,8 +114,8 @@ def main():
         else: dirs.append(os.path.abspath(a))
     dirs = dirs or nofib.default_programs(tuple(suites) or ('imaginary', 'spectral'))
     os.makedirs(OUT, exist_ok=True)
-    head = '%-26s %4s %7s %7s %6s %7s %7s %7s %6s %7s %7s' % (
-        'program', 'size', 'comp', 'run', 'gc', '-O0', '-O2', 'g-comp', 'ratio', 'MB', 'ghc MB')
+    head = '%-26s %4s %7s %7s %6s %7s %7s %7s %6s %7s %7s %5s' % (
+        'program', 'size', 'comp', 'run', 'gc', '-O0', '-O2', 'g-comp', 'ratio', 'MB', 'ghc MB', 'heap')
     print(head, flush=True)
     with open(out, 'w') as tsv:
         for d in dirs:
@@ -120,17 +126,17 @@ def main():
                 continue
             for mode in ('norm', 'fast'):
                 nofib.MODE = mode
-                res, detail, comp, run, gc, mb = yale(d, runs, limit)
+                res, detail, comp, run, gc, mb, heap = yale(d, runs, limit)
                 if res == 'pass':
                     break
             if res != 'pass':
                 print('%-26s %s %s' % (rel, res, detail[:120]), flush=True)
                 continue
             if not use_ghc:
-                print('%-26s %4s %7.2f %7.3f %6.2f %50.0f' % (
-                    rel, mode, comp, run, gc, mb), flush=True)
+                print('%-26s %4s %7.2f %7.3f %6.2f %39.0f %13.0f' % (
+                    rel, mode, comp, run, gc, mb, heap), flush=True)
                 tsv.write('\t'.join(str(x) for x in (rel, mode, comp, run, gc, 0, 0,
-                                                     0, 0, mb, 0)) + '\n')
+                                                     0, 0, mb, 0, heap)) + '\n')
                 tsv.flush()
                 continue
             args, stdin_file = nofib.LAST[3], nofib.LAST[2]
@@ -141,10 +147,10 @@ def main():
                       g2 if isinstance(g2, str) else g0), flush=True)
                 continue
             ratio = '%5.1fx' % (run / max(g2[1], 0.001)) if max(run, g2[1]) >= 0.05 else '-'
-            print('%-26s %4s %7.2f %7.3f %6.2f %7.3f %7.3f %7.2f %6s %7.0f %7.0f' % (
-                rel, mode, comp, run, gc, g0[1], g2[1], g0[0], ratio, mb, g2[2]), flush=True)
+            print('%-26s %4s %7.2f %7.3f %6.2f %7.3f %7.3f %7.2f %6s %7.0f %7.0f %5.0f' % (
+                rel, mode, comp, run, gc, g0[1], g2[1], g0[0], ratio, mb, g2[2], heap), flush=True)
             tsv.write('\t'.join(str(x) for x in (rel, mode, comp, run, gc, g0[1], g2[1],
-                                                 g0[0], g2[0], mb, g2[2])) + '\n')
+                                                 g0[0], g2[0], mb, g2[2], heap)) + '\n')
             tsv.flush()
 
 

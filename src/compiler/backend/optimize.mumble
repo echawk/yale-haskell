@@ -32,7 +32,9 @@
 
 ;;; arity: raising a recursive function's arity (optimize-binding-value and
 ;;; call-arity.mumble)
-(define *all-optimizers* '(foldr inline constant lisp arity))
+;;; float: computing once what a function computes at each call
+;;; (float-out.mumble)
+(define *all-optimizers* '(foldr inline constant lisp arity float))
 (define *optimizers* *all-optimizers*)
 
 
@@ -146,6 +148,8 @@
     totals))
 
 
+(predefine (float-out-top object))	; in backend/float-out.mumble
+
 ;;; This is the main entry point.
 
 (define (optimize-top object)
@@ -196,6 +200,11 @@
 		(append (flic-let-bindings object)
 			(nreverse (dynamic *new-specializations*))))
 	  (setf (dynamic *new-specializations*) '()))
+	;; once foldr and build are gone and their loops made; the passes
+	;; left tidy up
+	(when (and (do-optimization? 'float)
+		   (eqv? i (+ (dynamic *optimize-foldr-iteration*) 2)))
+	  (float-out-top object))
 	(when (lint?)
 	  (lint-flic object (lisp:format lisp:nil "after optimizer pass ~D" i) '#f))
 	(push (flic-size object (optimize-growth-limit start-size)) sizes)
@@ -1148,6 +1157,10 @@
 	 (function optimize-rational-to-float))
 	((eq? var (core-symbol "primRationalToDouble"))
 	 (function optimize-rational-to-double))
+	((eq? var (core-symbol "primEncodeDouble"))
+	 (function optimize-encode-double))
+	((eq? var (core-symbol "primEncodeFloat"))
+	 (function optimize-encode-float))
 	((or (eq? var (core-symbol "primNegInt"))
 	     (eq? var (core-symbol "primNegInteger"))
 	     (eq? var (core-symbol "primNegFloat"))
@@ -1455,6 +1468,29 @@
 	       (error "Bad argument ~s to primRationalToDouble." arg)))
 	  (else
 	   (values fn args)))))
+
+;;; A whole number written where a Double is meant, 0 or 2: primEncodeDouble
+;;; 2 0.  (One too large for a Float is left to the running program.)
+
+(define (optimize-encode-double fn args)
+  (optimize-encode fn args (lambda (m) (lisp:coerce m 'lisp:double-float))))
+
+(define (optimize-encode-float fn args)
+  (optimize-encode fn args (lambda (m) (lisp:coerce m 'lisp:single-float))))
+
+(define (optimize-encode fn args convert)
+  (if (and (is-type? 'flic-const (car args))
+	   (is-type? 'integer (flic-const-value (car args)))
+	   (not (null? (cdr args)))
+	   (is-type? 'flic-const (cadr args))
+	   (eqv? (flic-const-value (cadr args)) 0)
+	   (< (lisp:integer-length (flic-const-value (car args))) 100))
+      (begin
+	(record-hack 'encode-constant-fold)
+	(values (make-flic-const
+		  (funcall convert (flic-const-value (car args))))
+		(cddr args)))
+      (values fn args)))
 
 (define (optimize-neg fn args)
   (let ((arg  (car args)))
