@@ -1053,7 +1053,7 @@
 	;; called directly, and inlined where they say so.
 	(begin
 	  (record-hack 'app-fold-selector-dictionary-fn)
-	  (when (not (eq? exp (car new-args)))
+	  (when (is-type? 'flic-ref (car new-args))
 	    ;; the reference to the local variable is gone
 	    (decf (var-referenced (flic-ref-var (car new-args)))))
 	  (values (do-lambda-to-let-aux
@@ -1079,7 +1079,35 @@
 		 (every-1 (function simple-dictionary-arg?) (flic-app-args val)))
 	    val
 	    exp))
-      exp))
+      (or (constant-dictionary-field exp) exp)))
+
+;;; A field of a dictionary of the module or an imported one, D = pack f1
+;;; ... fm, that is a dictionary function call: the superclass in
+;;;   instance EvalEnvMonad (State Env),  class Monad m => EvalEnvMonad m
+;;; is dict-Monad-StateT dict-Monad-Identity.  Else '#f.
+
+(define (constant-dictionary-field exp)
+  (and (is-type? 'flic-sel exp)
+       (is-type? 'flic-ref (flic-sel-exp exp))
+       (let* ((var (flic-ref-var (flic-sel-exp exp)))
+	      (val (and (var-toplevel? var)
+			(string-starts? "dict-" (symbol->string (def-name var)))
+			(is-bound-to-constructor-app? var))))
+	 (and val
+	      (let ((field (list-ref (flic-app-args val) (flic-sel-i exp))))
+		(and (is-type? 'flic-app field)
+		     (is-type? 'flic-ref (flic-app-fn field))
+		     (dictionary-fn-value (flic-ref-var (flic-app-fn field)))
+		     (every-1 (function constant-dictionary-arg?)
+			      (flic-app-args field))
+		     field))))))
+
+(define (constant-dictionary-arg? exp)
+  (if (is-type? 'flic-ref exp)
+      (var-toplevel? (flic-ref-var exp))
+      (and (is-type? 'flic-app exp)
+	   (is-type? 'flic-ref (flic-app-fn exp))
+	   (every-1 (function constant-dictionary-arg?) (flic-app-args exp)))))
 
 ;;; Arguments copied from such a binding: variable references (and
 ;;; dictionary function calls of them), whose local variables are then
@@ -1112,19 +1140,23 @@
 	 (is-type? 'flic-ref (flic-sel-exp (flic-lambda-body sel)))
 	 (eq? (flic-ref-var (flic-sel-exp (flic-lambda-body sel)))
 	      (car (flic-lambda-vars sel)))
-	 (is-type? 'flic-app exp)
-	 (is-type? 'flic-ref (flic-app-fn exp))
-	 (let ((dval  (dictionary-fn-value (flic-ref-var (flic-app-fn exp))))
-	       (k     (flic-sel-i (flic-lambda-body sel))))
-	   (and dval
-		(eqv? (length (flic-app-args exp))
-		      (length (flic-lambda-vars dval)))
-		(eq? (is-constructor-app-prim? (flic-lambda-body dval))
-		     (flic-sel-con (flic-lambda-body sel)))
-		(let ((copy  (copy-flic-top dval)))
-		  (make-flic-lambda
-		   (flic-lambda-vars copy)
-		   (list-ref (flic-app-args (flic-lambda-body copy)) k))))))))
+	 (dictionary-fn-field-1 (flic-lambda-body sel) exp))))
+
+;;; The same for SEL, a flic-sel, of EXP.
+(define (dictionary-fn-field-1 sel exp)
+  (and (is-type? 'flic-app exp)
+       (is-type? 'flic-ref (flic-app-fn exp))
+       (let ((dval  (dictionary-fn-value (flic-ref-var (flic-app-fn exp))))
+	     (k     (flic-sel-i sel)))
+	 (and dval
+	      (eqv? (length (flic-app-args exp))
+		    (length (flic-lambda-vars dval)))
+	      (eq? (is-constructor-app-prim? (flic-lambda-body dval))
+		   (flic-sel-con sel))
+	      (let ((copy  (copy-flic-top dval)))
+		(make-flic-lambda
+		  (flic-lambda-vars copy)
+		  (list-ref (flic-app-args (flic-lambda-body copy)) k)))))))
 
 ;;; The value of an instance's dictionary function (an instance with a
 ;;; context): \v1 ... vn -> pack f1 ... fm.  Interfaces keep it
@@ -2366,6 +2398,20 @@
 	     (record-hack 'sel-fold-app)
 	     (list-ref (flic-app-args new-exp) (flic-sel-i object)))
 	   object))
+      (flic-sel
+       ;; a superclass's method, the superclass's dictionary a field of a
+       ;; dictionary that is known
+       (let* ((app   (constant-dictionary-field new-exp))
+	      (field (and app (dictionary-fn-field-1 object app))))
+	 (if field
+	     (begin
+	       (record-hack 'sel-fold-superclass)
+	       (optimize
+		 (make-flic-app field
+				(map (function copy-dictionary-arg)
+				     (flic-app-args app))
+				'#t)))
+	     object)))
       (else
        object))))
 
