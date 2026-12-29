@@ -91,7 +91,55 @@ be evaluating thunks too."
              (cl:incf spins)
              (cl:if (cl:< spins 1000)
                     (yale-host:thread-yield)
-                    (cl:sleep 0.0002)))))))))
+                    (await-thunk th)))))))))
+
+;;; Threads that wait for each other's thunks (let a = .. b; b = .. a, a
+;;; evaluated by one thread and b by another) would wait for ever.  A thread
+;;; that has waited for a while says for which thunk, and looks whether the
+;;; owner of that one waits, through others perhaps, for one of its own:
+;;; the <<loop>> that a single thread would have found.  Its thunks are then
+;;; put back (restore-blackholes), so the other thread goes on, and finds
+;;; the loop itself.
+
+(yale-host:defglobal **thunk-waits** '())    ; ((thread . thunk) ...)
+(yale-host:defglobal **thunk-waits-lock** (yale-host:make-mutex :name "thunk waits"))
+
+(cl:defun await-thunk (th)
+  "Sleep until TH, blackholed by another thread, is no longer."
+  (cl:let ((entry (cl:cons yale-host:*current-thread* th)))
+    (cl:unwind-protect
+         (cl:progn
+           (yale-host:with-mutex (**thunk-waits-lock**)
+             (cl:push entry **thunk-waits**))
+           (cl:loop :for sleeps :from 0
+                    :while (cl:eq (cl:car th) '|%thunk-blackhole%|)
+                    :do (cl:when (cl:and (cl:zerop (cl:mod sleeps 64))
+                                         ;; twice: a thunk seen owned could
+                                         ;; have been finished before its
+                                         ;; owner began to wait
+                                         (waits-for-itself? th)
+                                         (waits-for-itself? th))
+                          (haskell-loop-error))
+                        (cl:sleep 0.0002)))
+      (yale-host:with-mutex (**thunk-waits-lock**)
+        (cl:setf **thunk-waits** (cl:delete entry **thunk-waits** :test #'cl:eq))))))
+
+(cl:defun waits-for-itself? (th)
+  "Whether TH's owner waits, directly or not, for a thunk of this thread's."
+  (yale-host:with-mutex (**thunk-waits-lock**)
+    (cl:loop :repeat (cl:length **thunk-waits**)
+             :do (cl:let* ((d     (cl:cdr th))
+                           (owner (cl:and (cl:eq (cl:car th) '|%thunk-blackhole%|)
+                                          (claim? d)
+                                          (claim-owner d))))
+                   (cl:cond ((cl:null owner) (cl:return cl:nil))
+                            ((cl:eq owner yale-host:*current-thread*) (cl:return cl:t))
+                            (cl:t
+                             (cl:let ((next (cl:assoc owner **thunk-waits**
+                                                      :test #'cl:eq)))
+                               (cl:if next
+                                      (cl:setf th (cl:cdr next))
+                                      (cl:return cl:nil)))))))))
 
 (cl:defun evaluate-claimed-thunk (th)
   (cl:let ((code (cl:cdr th)))
