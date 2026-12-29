@@ -638,6 +638,8 @@
 
 ;;; An arithmetic overflow: minBound divided by -1, a shift by a negative
 ;;; count.
+(predefine (prim.make-arith-error code))   ; in base-runtime.lisp
+
 (define (int-overflow)
   (lisp:error (prim.make-arith-error 0)))
 
