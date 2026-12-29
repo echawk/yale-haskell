@@ -33,6 +33,7 @@ where it was built (or rebuild after moving it).
 | `ghci Main.hs` | `yale-haskell repl Main.hs` (doc/REPL.md) |
 | `ghc -e 'expr'` | `yale-haskell -e 'expr'` |
 | `-XLambdaCase`, `{-# LANGUAGE ... #-}` | the same (`-X NAME` or `-XNAME`) |
+| `-fdefer-type-errors`, `-fdefer-typed-holes` | the same |
 | `-i src` | `-i src` |
 | `-cpp -DFOO` | `--cpp -D FOO` (and `{-# LANGUAGE CPP #-}`) |
 | `-ddump-simpl`, `-ddump-asm` | `yale-haskell compile Main.hs --emit flic,lisp,asm` |
