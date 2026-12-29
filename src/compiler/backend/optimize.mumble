@@ -62,6 +62,12 @@
 
 (define *structured-constants* '())
 (define *structured-constants-table* '#f)
+
+;;; The value of the top-level variable being optimized.  When it becomes a
+;;; structured constant (a dictionary, when a method is inlined into it),
+;;; it stays: it has a name already, by which importing modules know a
+;;; dictionary (constant-dictionary-key).
+(define *toplevel-value* '#f)
 (define *lambda-depth* 0)
 (define *local-bindings* '())
 
@@ -467,6 +473,7 @@
 	      (when (top-level-alias-of-inline? var val)
 		(setf (var-force-inline? var) '#t))
 	      ;; Then walk value normally.
+	      (when toplevel? (setf *toplevel-value* val))
 	      (let ((new-val  (optimize-binding-value var val)))
 		(setf (var-value var) new-val)
 		(setf (var-simple? var)
@@ -865,6 +872,7 @@
 	     (temp '#f))
 	 (when (eqv? (length new-args) (con-arity con))
 	   (cond ((and (dynamic *do-constant-optimizations*)
+		       (not (eq? object *toplevel-value*))
 		       (every-1 (function structured-constant?) new-args))
 		  ;; This is a structured constant that
 		  ;; can be replaced with a top-level binding.
@@ -3163,12 +3171,22 @@
     (flic-is-constructor
      (lambda-hoistable-aux (flic-is-constructor-exp object) local-vars))
     (flic-app
-     (and (lambda-hoistable-aux (flic-app-fn object) local-vars)
+     (and (not (specialized-later? object))
+	  (lambda-hoistable-aux (flic-app-fn object) local-vars)
 	  (every-1 (lambda (x) (lambda-hoistable-aux x local-vars))
 		   (flic-app-args object))))
     (else
      '#f)))
 
+
+;;; A call of a function of dictionaries, which this pass or a later one
+;;; may specialize.  A hoisted constant is not optimized again, so it would
+;;; keep the call as it is.
+
+(define (specialized-later? object)
+  (and (is-type? 'flic-ref (flic-app-fn object))
+       (specializing-goes-on?)
+       (> (dictionary-params-count (flic-ref-var (flic-app-fn object))) 0)))
 
 ;;; Having determined that something is a structured constant,
 ;;; enter it (and possibly its subcomponents) in the hash table
@@ -3563,11 +3581,14 @@
 			  :test (function string=?))))))
 
 (define (specialize-now?)
+  (and (>= (dynamic *current-optimize-iteration*)
+	   (dynamic *specialize-first-iteration*))
+       (specializing-goes-on?)))
+
+(define (specializing-goes-on?)
   (and (dynamic *specialize?*)
        (not (no-specialize-module?))
        (dynamic *do-inline-optimizations*)
-       (>= (dynamic *current-optimize-iteration*)
-	   (dynamic *specialize-first-iteration*))
        (<= (dynamic *current-optimize-iteration*)
 	   (min (dynamic *specialize-last-iteration*)
 		(- (dynamic *max-optimize-iterations*) 4)))))
