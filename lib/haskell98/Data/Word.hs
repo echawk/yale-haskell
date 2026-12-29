@@ -264,7 +264,10 @@ instance Enum Word64 where
   toEnum i | toInteger i >= toInteger (minBound :: Word64) && toInteger i <= toInteger (maxBound :: Word64)
                        = fromIntegral i
            | otherwise = error "Enum.toEnum{Word64}: tag is outside of bounds"
-  fromEnum x = fromInteger (toInteger x)
+  -- (GHC's Int is as wide as a Word64: past its bounds, an error; ours may be
+  -- narrower, and a value between the two wraps, as fromIntegral has it)
+  fromEnum x | x > maxBound `quot` 2 = error ("Enum.fromEnum{Word64}: value (" ++ show x ++ ") is outside of Int's bounds")
+             | otherwise = fromInteger (toInteger x)
   enumFrom x = enumFromTo x maxBound
   enumFromThen x y = enumFromThenTo x y (if y >= x then maxBound else minBound)
   enumFromTo x y = map fromInteger [toInteger x .. toInteger y]
@@ -345,7 +348,10 @@ instance Enum Word where
   toEnum i | toInteger i >= toInteger (minBound :: Word) && toInteger i <= toInteger (maxBound :: Word)
                        = fromIntegral i
            | otherwise = error "Enum.toEnum{Word}: tag is outside of bounds"
-  fromEnum x = fromInteger (toInteger x)
+  -- (GHC's Int is as wide as a Word64: past its bounds, an error; ours may be
+  -- narrower, and a value between the two wraps, as fromIntegral has it)
+  fromEnum x | x > maxBound `quot` 2 = error ("Enum.fromEnum{Word}: value (" ++ show x ++ ") is outside of Int's bounds")
+             | otherwise = fromInteger (toInteger x)
   enumFrom x = enumFromTo x maxBound
   enumFromThen x y = enumFromThenTo x y (if y >= x then maxBound else minBound)
   enumFromTo x y = map fromInteger [toInteger x .. toInteger y]

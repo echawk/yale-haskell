@@ -441,9 +441,11 @@
 	((eq? (car p) '%forall)
 	 (substitute-tyvars-simultaneously (cadr p) (caddr p) types))
 	((eq? (car p) '%app)
-	 (**tyapp (instantiate-mp-super-template (cadr p) types)
-		  (map (lambda (a) (instantiate-mp-super-template a types))
-		       (cddr p))))
+	 ;; (T a, not T applied to a, for ctx a at ctx = T: the same type,
+	 ;; whose dictionary is not passed twice)
+	 (apply-ast-type (instantiate-mp-super-template (cadr p) types)
+			 (map (lambda (a) (instantiate-mp-super-template a types))
+			      (cddr p))))
 	(else
 	 (**tycon/def (car p)
 		      (map (lambda (a) (instantiate-mp-super-template a types))
