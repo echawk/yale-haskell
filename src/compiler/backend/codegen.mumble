@@ -275,6 +275,12 @@
 ;;; with p strict) stays after it, in the source's order, which the box
 ;;; analysis has checked.
 
+;;; The strict ones among themselves: strictness analysis can call a value
+;;; strict that needs another one bound further on, itself or through the
+;;; functions and thunks it calls, and the other one may be strict too
+;;; (p = scale r emin (.. n ..); emin = n - 1; n = digits).  So each comes
+;;; after the ones it can reach, unless they can reach it too.
+
 (define (order-letrec-bindings bindings)
   (let ((eager  '())
 	(other  '()))
@@ -287,7 +293,54 @@
 				     eager))))
 	    (push var eager)
 	    (push var other))))
-    (nconc (nreverse other) (nreverse eager))))
+    (setf eager (nreverse eager))
+    (nconc (nreverse other)
+	   (if (or (null? eager) (null? (cdr eager)))
+	       eager
+	       (order-eager-bindings eager bindings)))))
+
+(define (order-eager-bindings eager bindings)
+  (let ((reached  (map (lambda (v) (cons v (bindings-reached v bindings)))
+		       eager))
+	(result   '()))
+    (do () ((null? eager) (nreverse result))
+      (let ((next  (lisp:find-if
+		     (lambda (v)
+		       (every-1 (lambda (w)
+				  (or (not (memq w (cdr (assq v reached))))
+				      (memq v (cdr (assq w reached)))))
+				eager))
+		     eager)))
+	(push next result)
+	(setf eager (lisp:remove next eager))))))
+
+;;; The variables among BINDINGS that computing VAR's value may use.  A
+;;; value that is cheap uses at once only what it names outside lambdas
+;;; and delays.
+
+(define (bindings-reached var bindings)
+  (let ((reached  '())
+	(todo     (list var)))
+    (do () ((null? todo) reached)
+      (let* ((value  (var-value (pop todo)))
+	     (stop?  (if (and (not (flic-lambda? value))
+			      (flic-exp-cheap? value))
+			 (function computed-later?)
+			 '#f)))
+	(flic-find-outside
+	  stop?
+	  (lambda (e)
+	    (when (is-type? 'flic-ref e)
+	      (let ((v  (flic-ref-var e)))
+		(when (and (memq v bindings) (not (memq v reached)))
+		  (push v reached)
+		  (push v todo))))
+	    '#f)
+	  value)))))
+
+(define (computed-later? exp)
+  (or (flic-lambda? exp)
+      (not (immediate-value? exp))))
 
 ;;; Not a delay (do-codegen).
 

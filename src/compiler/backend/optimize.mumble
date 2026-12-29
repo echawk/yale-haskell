@@ -1986,28 +1986,40 @@
 ;;; Is (PRED e) true of some subexpression e of EXP (EXP included)?
 ;;; Bindings' values and lambda bodies are searched.
 (define (flic-find pred exp)
-  (or (funcall pred exp)
-      (typecase exp
-	(flic-app
-	 (or (flic-find pred (flic-app-fn exp))
-	     (lisp:some (lambda (a) (flic-find pred a)) (flic-app-args exp))))
-	(flic-lambda (flic-find pred (flic-lambda-body exp)))
-	(flic-let
-	 (or (lisp:some (lambda (b) (flic-find pred (var-value b)))
-			(flic-let-bindings exp))
-	     (flic-find pred (flic-let-body exp))))
-	(flic-case-block
-	 (lisp:some (lambda (e) (flic-find pred e)) (flic-case-block-exps exp)))
-	(flic-return-from (flic-find pred (flic-return-from-exp exp)))
-	(flic-and (lisp:some (lambda (e) (flic-find pred e)) (flic-and-exps exp)))
-	(flic-if
-	 (or (flic-find pred (flic-if-test-exp exp))
-	     (flic-find pred (flic-if-then-exp exp))
-	     (flic-find pred (flic-if-else-exp exp))))
-	(flic-sel (flic-find pred (flic-sel-exp exp)))
-	(flic-is-constructor (flic-find pred (flic-is-constructor-exp exp)))
-	(flic-con-number (flic-find pred (flic-con-number-exp exp)))
-	(else '#f))))
+  (flic-find-outside '#f pred exp))
+
+;;; The same, leaving out the subexpressions that STOP? holds of, if it is
+;;; not #f.
+(define (flic-find-outside stop? pred exp)
+  (cond ((and stop? (funcall stop? exp))
+	 '#f)
+	((funcall pred exp)
+	 '#t)
+	(else
+	 (flic-find-in-parts stop? pred exp))))
+
+(define (flic-find-in-parts stop? pred exp)
+  (typecase exp
+    (flic-app
+     (or (flic-find-outside stop? pred (flic-app-fn exp))
+	 (lisp:some (lambda (a) (flic-find-outside stop? pred a)) (flic-app-args exp))))
+    (flic-lambda (flic-find-outside stop? pred (flic-lambda-body exp)))
+    (flic-let
+     (or (lisp:some (lambda (b) (flic-find-outside stop? pred (var-value b)))
+		    (flic-let-bindings exp))
+	 (flic-find-outside stop? pred (flic-let-body exp))))
+    (flic-case-block
+     (lisp:some (lambda (e) (flic-find-outside stop? pred e)) (flic-case-block-exps exp)))
+    (flic-return-from (flic-find-outside stop? pred (flic-return-from-exp exp)))
+    (flic-and (lisp:some (lambda (e) (flic-find-outside stop? pred e)) (flic-and-exps exp)))
+    (flic-if
+     (or (flic-find-outside stop? pred (flic-if-test-exp exp))
+	 (flic-find-outside stop? pred (flic-if-then-exp exp))
+	 (flic-find-outside stop? pred (flic-if-else-exp exp))))
+    (flic-sel (flic-find-outside stop? pred (flic-sel-exp exp)))
+    (flic-is-constructor (flic-find-outside stop? pred (flic-is-constructor-exp exp)))
+    (flic-con-number (flic-find-outside stop? pred (flic-con-number-exp exp)))
+    (else '#f)))
 
 ;;; Is V, as one of ARGS, passed where FN's type has SystemState?
 (define (state-arg-of? fn args v)
@@ -2970,13 +2982,19 @@
 ;;; since this `firstifies' the program.
 
 ;;; Here's the criteria:
-;;;  An inline function gets to reference no more that 2 non-parameter
-;;;  values (including constants and repeated parameter references).
-;;; For non-toplevel functions, be slightly more generous since the
-;;; fixed overhead of binding the local function would go away.
+;;;  An inline function gets to reference no more than so many
+;;;  non-parameter values (including constants, selections and repeated
+;;;  parameter references): 8 at the top level, enough for bind in
+;;;    m `bind` f = \s -> let (s', a) = m s in f a s'
+;;;  whose f is then known, and 4 for a local function.  With 2, as it was,
+;;;  nofib's ansi and rewrite took half as long again; from 8 to 20 little
+;;;  more is won.  (bench/RESULTS.md, YHS-6.12.)
+
+(define *inline-allowance* 8)
+(define *inline-allowance-local* 4)
 
 (define (simple-function-body? exp lambda-vars recursive-vars toplevel?)
-  (let ((c  (if toplevel? 2 4)))
+  (let ((c  (if toplevel? *inline-allowance* *inline-allowance-local*)))
     (>= (the fixnum (simple-function-body-1 exp lambda-vars recursive-vars c))
 	0)))
 
@@ -3016,8 +3034,22 @@
 	   (list (flic-if-test-exp exp) (flic-if-then-exp exp)
 		 (flic-if-else-exp exp))
 	   lambda-vars recursive-vars c))
+	(flic-and
+	 (simple-function-body-1/l (flic-and-exps exp) lambda-vars recursive-vars c))
+	(flic-let
+	 ;; Its variables are like parameters: the first reference is free.
+	 (if (flic-let-recursive? exp)
+	     (values -1 '())
+	     (let ((vars  lambda-vars))
+	       (dolist (v (flic-let-bindings exp))
+		 (when (>= c 0)
+		   (multiple-value-bind (c1 vars1)
+		       (simple-function-body-1 (var-value v) vars recursive-vars c)
+		     (setf c c1)
+		     (setf vars (cons v vars1)))))
+	       (simple-function-body-1 (flic-let-body exp) vars recursive-vars c))))
 	(else
-         ;; case & let & lambda not allowed.
+         ;; case & lambda not allowed.
 	 (values -1 '())))))
 
 (define (list-remove-1 item list)
