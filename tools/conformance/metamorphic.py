@@ -18,6 +18,8 @@ and its exit status and stdout are compared with .exit and .stdout.  -c NAME
 (repeatable) runs only the named configurations; --passes adds one more for
 every single pass switched off (--optimizers -inline, -g -fold, ...).  Tests
 with a .xfail, interactive sessions (.repl) and helper modules are left out.
+A test that counts what a pass saves has a comment `-- metamorphic: needs
+PASS' and is not run with that FLIC pass off.
 
 A result is ok, EXIT (another exit status), STDOUT (other output), TIMEOUT,
 or FLAKY: wrong once and right when run again.  A test wrong under some
@@ -274,7 +276,10 @@ def main():
             with lock:
                 skipped.append(test)
             return []
-        rows = check(test, configs, a.t, not a.no_blame)
+        with open(test.path, encoding='utf-8', errors='replace') as f:
+            needs = set(re.findall(r'^-- metamorphic: needs (\S+)', f.read(), re.M))
+        rows = check(test, [c for c in configs if not needs & set(c.flic_off)],
+                     a.t, not a.no_blame)
         with lock:
             bad = [r for r in rows if r[2] != 'ok']
             for r in rows:

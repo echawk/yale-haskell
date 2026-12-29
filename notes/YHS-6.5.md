@@ -22,7 +22,7 @@ Added after YHS-6.1's baseline: the four programs furthest behind GHC were, but 
 |---|---|---|---|
 | 1 | A measured gain, nothing much slower | yes | bench/RESULTS.md, same day: 3.07 to 2.77 times GHC -O2; at most 9% slower |
 | 2 | Computes as often as GHC | yes | `language/float-out`: counts of evaluations, `ghc -O1`'s |
-| 3 | The same results with the pass on and off | see the review | metamorphic and fuzz runs |
+| 3 | The same results with the pass on and off | yes | metamorphic and fuzz runs, in the review |
 
 `language/sharing-kept`'s expected output is `ghc -O0`'s, so it runs with `--optimizers -float`.
 
