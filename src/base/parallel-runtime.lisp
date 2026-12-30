@@ -30,6 +30,10 @@
 
 (cl:defparameter *max-sparks* 8192)
 
+;;; The Haskell thread's record (concurrent-runtime.lisp): bound in each forked thread; the main thread
+;;; (and any other host thread) has the main record.
+(cl:defvar *current-hthread* cl:nil)
+
 (yale-host:defglobal **pending-sparks** (cl:list 0))
 (yale-host:defglobal **spark-lock** (yale-host:make-mutex :name "spark pool"))
 
@@ -78,10 +82,12 @@ be evaluating thunks too."
            (yale-host:barrier (:read))
            (cl:return (cl:cdr th)))
           ((cl:eq c '|%thunk-unevaluated%|)
-           (cl:when (cl:eq (yale-host:compare-and-swap (cl:car th) '|%thunk-unevaluated%|
-                                                    '|%thunk-blackhole%|)
-                           '|%thunk-unevaluated%|)
-             (cl:return (evaluate-claimed-thunk th))))
+           (cl:setf *settling* cl:t)
+           (cl:if (cl:eq (yale-host:compare-and-swap (cl:car th) '|%thunk-unevaluated%|
+                                                  '|%thunk-blackhole%|)
+                         '|%thunk-unevaluated%|)
+                  (cl:return (evaluate-claimed-thunk th))
+                  (settled)))
           (cl:t
            ;; blackholed: by this thread (a loop), or by another one, or
            ;; (before parallel evaluation began) by the main thread
@@ -141,22 +147,26 @@ be evaluating thunks too."
                                       (cl:setf th (cl:cdr next))
                                       (cl:return cl:nil)))))))))
 
+;;; TH is this thread's since a moment ago: *settling* is true, until the
+;;; claim is written down (runtime-utils.mumble), and again from when the
+;;; thunk leaves the trail until its value is there.
 (cl:defun evaluate-claimed-thunk (th)
-  (cl:let ((code (cl:cdr th)))
+  (cl:let ((code (cl:cdr th))
+           (old *blackhole-trail*))
     (cl:setf (cl:cdr th) (make-claim yale-host:*current-thread* code))
-    (cl:let ((result
-               (cl:if *track-blackholes*
-                      (cl:let ((old *blackhole-trail*))
-                        (cl:setf *blackhole-trail* (cl:cons th old))
-                        (cl:prog1 (cl:funcall (cl:the cl:function code))
-                          (cl:setf *blackhole-trail* old)))
-                      (cl:funcall (cl:the cl:function code)))))
+    (cl:when *track-blackholes*
+      (cl:setf *blackhole-trail* (cl:cons th old)))
+    (settled)
+    (cl:let ((result (cl:funcall (cl:the cl:function code))))
+      (cl:setf *settling* cl:t)
+      (cl:setf *blackhole-trail* old)
       ;; publish: the result's own fields, then the result, then the
       ;; marker, each visible before the next (arm64 reorders stores)
       (yale-host:barrier (:write))
       (cl:setf (cl:cdr th) result)
       (yale-host:barrier (:write))
       (cl:setf (cl:car th) '|%thunk-evaluated%|)
+      (settled)
       result)))
 
 ;;; ------------------------------------------------------------------
@@ -168,6 +178,11 @@ be evaluating thunks too."
   (cl:when (cl:eq (cl:car th) '|%thunk-unevaluated%|)
     (cl:let ((*track-blackholes* cl:t)
              (*blackhole-trail* '())
+             (*settling* cl:nil)
+             (*missed-exception* cl:nil)
+             ;; no Haskell thread of its own: its handlers' masking is not
+             ;; the main thread's
+             (*current-hthread* (make-hthread 0 yale-host:*current-thread*))
              ;; a Haskell error signals a condition (caught below)
              ;; instead of aborting the program
              (*catch-runtime-errors* cl:t))

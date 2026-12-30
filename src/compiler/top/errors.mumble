@@ -388,10 +388,19 @@
 	  (cons (lisp:parse-integer text :start i :end end)
 		(place-numbers-1 text end))))))
 
+;;; Signal a Haskell exception.  The thread is masked first, as GHC's catch
+;;; runs its handler: while a handler of the host's is looked for and called,
+;;; an exception from another thread would not find it, but one further out
+;;; (mask-for-handler, src/base/concurrent-runtime.lisp).
+(define (throw-exception c . args)
+  (when (lisp:fboundp 'mask-for-handler)
+    (lisp:funcall 'mask-for-handler))
+  (lisp:apply (function lisp:error) c args))
+
 (define (haskell-runtime-error msg . maybe-location)
   (let ((location (if (null? maybe-location) '#f (car maybe-location))))
     (when (dynamic *catch-runtime-errors*)
-      (lisp:error 'haskell-error-call :message msg :location location))
+      (throw-exception 'haskell-error-call :message msg :location location))
     (let ((text (message-with-location msg location)))
       (when (dynamic *runtime-error-hook*)
 	(funcall (dynamic *runtime-error-hook*) text))

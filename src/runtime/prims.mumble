@@ -796,14 +796,14 @@
 
 #+ecl
 (define (divide-by-zero)
-  (lisp:error 'lisp:division-by-zero ':operation 'lisp:/ ':operands (list 1 0)))
+  (throw-exception 'lisp:division-by-zero ':operation 'lisp:/ ':operands (list 1 0)))
 
 ;;; An arithmetic overflow: minBound divided by -1, a shift by a negative
 ;;; count.
 (predefine (prim.make-arith-error code))   ; in base-runtime.lisp
 
 (define (int-overflow)
-  (lisp:error (prim.make-arith-error 0)))
+  (throw-exception (prim.make-arith-error 0)))
 
 (define-syntax (checked-int-quotient op i1 i2)
   (if (integer? i2)

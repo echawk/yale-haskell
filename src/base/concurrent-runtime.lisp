@@ -140,9 +140,7 @@
   `(without-host-interrupts
      (with-host-lock (**conc-lock**) ,@body)))
 
-;;; The thread's own record: bound in each forked thread; the main thread
-;;; (and any other host thread) has the main record.
-(cl:defvar *current-hthread* cl:nil)
+;;; *current-hthread* (parallel-runtime.lisp) is the thread's own record.
 
 ;;; (made before the first thread is forked, and may be wanted with the
 ;;; lock held: the table is synchronized instead)
@@ -188,9 +186,16 @@
 ;;; no longer runs as H).
 (cl:defun raise-pending (h)
   (cl:cond (*in-runtime-wait* cl:nil)
+           ;; a thunk is being claimed or finished (runtime-utils.mumble)
+           (*settling* (cl:setf *missed-exception* cl:t))
            ((cl:not (cl:eq h (current-hthread))) cl:nil)
            (*in-runtime-section* (cl:setf (hthread-missed h) cl:t))
            (cl:t (raise-pending-1))))
+
+;;; A thunk is settled, and an exception came while it was not.
+(cl:defun raise-missed-exception ()
+  (cl:setf *missed-exception* cl:nil)
+  (raise-pending (current-hthread)))
 
 ;;; At the end of a section that puts interruptions off.
 (cl:defun raise-missed ()
@@ -217,7 +222,7 @@
 (cl:defun prim.throw-to (id c)
   (cl:let ((self (current-hthread)))
     (cl:if (cl:eql id (hthread-id self))
-           (cl:error c)
+           (throw-exception c)
            (cl:let ((target (without-host-interrupts
                               (with-host-lock (**conc-lock**)
                                 (cl:let ((h (cl:gethash id **threads**)))
@@ -250,6 +255,16 @@
     (cl:setf (hthread-mask h) m)
     (cl:when (cl:eql m 0) (raise-pending-1)))
   0)
+
+;;; At the signal of an exception that a handler of this thread takes, before
+;;; the stack is unwound: masked, as GHC's catch runs its handler.  Another
+;;; thread's exception on the way to the handler would else replace the
+;;; first one, and pass over the handler.  Signalled by the runtime, the
+;;; exception masks the thread sooner (throw-exception).
+(cl:defun mask-for-handler ()
+  (cl:when *parallel-active*
+    (cl:let ((h (current-hthread)))
+      (cl:when (cl:eql (hthread-mask h) 0) (cl:setf (hthread-mask h) 1)))))
 
 ;;; ------------------------------------------------------------------
 ;;; Threads
@@ -296,6 +311,8 @@
                          (*current-hthread* h)
                          (*track-blackholes* cl:t)
                          (*blackhole-trail* '())
+                         (*settling* cl:nil)
+                         (*missed-exception* cl:nil)
                          (*catch-runtime-errors* cl:t))
                   (cl:unwind-protect
                        (cl:handler-case (cl:progn
@@ -429,7 +446,7 @@
 (cl:defun raise-wait-stop (stop blocked)
   (cl:cond ((cl:null stop) (raise-pending-if-any))
            ((cl:eq stop :deadlock)
-            (cl:if blocked (cl:error (force blocked)) (mvar-blocked)))
+            (cl:if blocked (throw-exception (force blocked)) (mvar-blocked)))
            (cl:t (cl:error stop))))
 
 ;;; ------------------------------------------------------------------

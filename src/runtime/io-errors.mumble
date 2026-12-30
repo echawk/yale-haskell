@@ -114,12 +114,12 @@
 		       :filename filename :handle handle))
 
 (define (raise-io-error kind location description . maybe-filename)
-  (lisp:error (make-io-error kind location description
+  (throw-exception (make-io-error kind location description
 			     (if (null? maybe-filename) '#f (car maybe-filename))
 			     '#f)))
 
 (define (raise-io-error/handle kind location description handle)
-  (lisp:error (make-io-error kind location description
+  (throw-exception (make-io-error kind location description
 			     (handle-name-for-error handle) handle)))
 
 (predefine (handle-name-for-error h))
@@ -127,6 +127,7 @@
 ;; the masking state (src/base/concurrent-runtime.lisp)
 (predefine (prim.get-mask))
 (predefine (prim.set-mask m))
+(predefine (mask-for-handler))
 
 
 ;;; Host errors.  WITH-HOST-IO-ERRORS turns Lisp file and stream errors
@@ -272,6 +273,33 @@
 
 ;;; Primitives (see lib/haskell98/IOPrims.hi)
 
+;;; handler-case, with the thread masked from the exception's signal on
+;;; (mask-for-handler, concurrent-runtime.lisp).
+(define-syntax (handler-case-masked form . clauses)
+  (let ((done (gensym)) (c (gensym))
+	(tags (map (lambda (clause) (declare (ignore clause)) (gensym)) clauses)))
+    `(lisp:block ,done
+       (lisp:let (,c)
+	 (lisp:tagbody
+	    (lisp:handler-bind
+		,(map (lambda (clause tag)
+			`(,(car clause)
+			  (lisp:lambda (e)
+			    (mask-for-handler)
+			    (lisp:setq ,c e)
+			    (lisp:go ,tag))))
+		      clauses tags)
+	      (lisp:return-from ,done ,form))
+	    ,@(lisp:mapcan
+		(lambda (clause tag)
+		  (list tag
+			`(lisp:return-from ,done
+			   (lisp:let ,(if (cadr clause)
+					  `((,(car (cadr clause)) ,c))
+					  '())
+			     ,@(cddr clause)))))
+		clauses tags))))))
+
 ;;; primCatchIO :: IO a -> (IOErr -> IO a) -> IO a
 ;;; The action and handler arrive as (forced) Haskell functions taking
 ;;; the system state; the result is unboxed and reboxed by the wrapper.
@@ -282,7 +310,7 @@
 	 (let ((mark  (dynamic *blackhole-trail*)))
 	   ;; Thunks left blackholed by an evaluation abandoned inside the
 	   ;; protected action are restored before the handler runs.
-	   (lisp:handler-case
+	   (handler-case-masked
 	       (dynamic-let ((*track-blackholes* '#t))
 		 ;; the action's effects happen here; its result value
 		 ;; stays lazy, as GHC's catch leaves it (catch (return
@@ -301,7 +329,7 @@
 
 ;;; primIOError :: IOErr -> IO a
 (define (prim.throw-io err)
-  (lisp:error err))
+  (throw-exception err))
 
 ;;; primUserError :: String -> IOErr
 (define (prim.user-error string)
