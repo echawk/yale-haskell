@@ -769,13 +769,23 @@
 	   (and (synonym? f) f)))))
 
 
+;;; How many types a class takes; for a class of this module, whose
+;;; declaration may not have been processed yet, by the declaration.
+(define (class-parameter-count class)
+  (if (null? (class-tyvars class))
+      (let ((d (and (eq? (def-module class) *module-name*)
+		    (lisp:find (def-name class) (module-classes *module*)
+			       :key (lambda (d) (class-ref-name (class-decl-class d)))))))
+	(if d (max 1 (length (class-decl-class-vars d))) 1))
+      (length (class-tyvars class))))
+
 (define (resolve-tycon tycon)
   (when (eq? (tycon-name tycon) '|%type-op-chain|)
     (reassociate-type-chain! tycon))
   ;; ConstraintKinds make a class a type's argument (below), not a function's
   (when (eq? (tycon-def tycon) (core-symbol "Arrow"))
     (dolist (arg (tycon-args tycon))
-      (when (and (tycon? arg) (null? (tycon-args arg))
+      (when (and (tycon? arg)
 		 (eq? (tycon-def arg) *undefined-def*)
 		 (class? (resolve-toplevel-name (tycon-name arg))))
 	(remember-context arg
@@ -788,7 +798,10 @@
 		       ((|%IP|) (prelude-modern-def '|IP|))
 		       ((|%equality|) (prelude-modern-def '|TypeEquality|))
 		       (else (fetch-top-def (tycon-name tycon) 'algdata))))))
-	(cond ((and (class? def) (haskell98?) (null? (tycon-args tycon)))
+	(cond ((and (class? def) (haskell98?)
+		    ;; (or some of its arguments: AllF (All c) xss)
+		    (or (null? (tycon-args tycon))
+			(< (length (tycon-args tycon)) (class-parameter-count def))))
 	       ;; ConstraintKinds: a class as a type argument (generic-data's
 	       ;; AssertNoSum Semigroup a): a type-level literal of its name
 	       ;; (parser/type-parser.mumble's type-literal-char), so that a
@@ -799,8 +812,9 @@
 		 (setf (table-entry *class-literals* (string->symbol name)) def)
 		 (setf (tycon-def tycon) (core-symbol "TypeSymbol"))
 		 (setf (tycon-args tycon)
-		       (list (promoted-list (map (function type-literal-char)
-						 (string->list name)))))))
+		       (cons (promoted-list (map (function type-literal-char)
+						 (string->list name)))
+			     (tycon-args tycon)))))
 	      ((class? def)
 	       (signal-tycon-name-required (tycon-name tycon)))
 	      (else

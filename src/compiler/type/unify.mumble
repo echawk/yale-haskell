@@ -829,6 +829,11 @@
 	  ((and (eq? r2 'stuck) (ntycon? (prune type1)) (not (family-app? (prune type1)))
 		(unify-injective-family type2 (prune type1)))
 	   (unify type1 type2))
+	  ;; GHC.TypeLits: x + 3 ~ 5, so x is 2
+	  ((and (eq? r1 'stuck) (improve-literal-family type1 type2))
+	   (unify type1 type2))
+	  ((and (eq? r2 'stuck) (improve-literal-family type2 type1))
+	   (unify type1 type2))
 	  ((and (not (eq? r1 'stuck)) (not (eq? r2 'stuck)))
 	   (unify r1 r2))
 	  ((not (eq? r1 'stuck))
@@ -842,6 +847,116 @@
 	  (else
 	   (defer-family-equality type1 type2)
 	   'OK))))
+
+;;; APP, a stuck application of one of GHC.TypeLits' own families, against
+;;; TYPE: a type variable of APP becomes what the equation says it is, as in
+;;; GHC (its interactTop and interactInert).  #t if one did.
+(define (improve-literal-family app type)
+  (let ((type (reduced-application type)))
+    (and (ntycon? (prune app))
+	 (type-lits-family? (ntycon-tycon (prune app)))
+	 (pair? (ntycon-args (prune app)))
+	 (pair? (cdr (ntycon-args (prune app))))
+	 (null? (cddr (ntycon-args (prune app))))
+	 (let* ((op (def-name (ntycon-tycon (prune app))))
+		(a  (reduced-application (car (ntycon-args (prune app)))))
+		(b  (reduced-application (cadr (ntycon-args (prune app)))))
+		(m  (ntype-nat a)) (n (ntype-nat b))
+		(is (lambda (ty value)
+		      (and value (ntyvar? ty) (not (ntyvar-read-only? ty))
+			   (begin
+			     (unify ty (cond ((string? value)
+					      (expand-ntype-synonym-1 (symbol-literal-type value) '()))
+					     ((integer? value)
+					      (expand-ntype-synonym-1 (nat-literal-type value) '()))
+					     (else value)))
+			     '#t)))))
+	   (cond ((and (ntycon? type) (eq? (ntycon-tycon type) (ntycon-tycon (prune app)))
+		       (type-lits-family? (ntycon-tycon type)))
+		  ;; n + 1 ~ m + 1, so n is m
+		  (let ((a2 (reduced-application (car (ntycon-args type))))
+			(b2 (reduced-application (cadr (ntycon-args type)))))
+		    (cond ((and (literal-family-injective? op b 'first)
+				(ntype-identical? b b2) (not (ntype-identical? a a2)))
+			   (or (funcall is a a2) (funcall is a2 a)))
+			  ((and (literal-family-injective? op a 'second)
+				(ntype-identical? a a2) (not (ntype-identical? b b2)))
+			   (or (funcall is b b2) (funcall is b2 b)))
+			  (else '#f))))
+		 ((ntype-nat type)
+		  (let ((a-is (inverse-nat-operation op 'first (ntype-nat type) n))
+			(b-is (inverse-nat-operation op 'second (ntype-nat type) m)))
+		    (let ((a? (funcall is a a-is)))
+		      (or (funcall is b b-is) a?))))
+		 ((ntype-literal-string type)
+		  (and (eq? op '|AppendSymbol|)
+		       (let* ((r (ntype-literal-string type))
+			      (s (ntype-literal-string a)) (u (ntype-literal-string b))
+			      (k (string-length r)))
+			 (cond ((string=? r "")
+				(let ((a? (funcall is a ""))) (or (funcall is b "") a?)))
+			       ((and s (string-starts? s r))
+				(funcall is b (substring r (string-length s) k)))
+			       ((and u (string-ends? u r))
+				(funcall is a (substring r 0 (- k (string-length u)))))
+			       (else '#f)))))
+		 ;; CmpNat a b ~ 'EQ
+		 ((and (ntycon? type) (eq? (def-name (ntycon-tycon type)) '|'EQ|)
+		       (memq op '(|CmpNat| |CmpSymbol| |CmpChar|)))
+		  (or (funcall is a b) (funcall is b a)))
+		 (else '#f))))))
+
+(define (string-ends? end s)
+  (let ((n (string-length end)) (k (string-length s)))
+    (and (<= n k) (string=? end (substring s (- k n) k)))))
+
+(define (reduced-application type)
+  (let ((type (prune type)))
+    (if (family-app? type)
+	(let ((r (reduce-family-app type)))
+	  (if (eq? r 'stuck) type (prune r)))
+	(expand-ntype-synonym type))))
+
+;;; Whether OP's result and its argument KNOWN decide the other argument, the
+;;; one WHICH says.
+(define (literal-family-injective? op known which)
+  (let ((n (ntype-nat known)))
+    (case op
+      ((|type%+| |type%-| |AppendSymbol|) '#t)
+      ((|type%*|) (and n (> n 0)))
+      ((|type%^|) (and n (if (eq? which 'first) (> n 0) (> n 1))))
+      (else '#f))))
+
+;;; The argument WHICH of OP where its result is R and its other argument
+;;; KNOWN (#f: not known), or #f if they do not decide it.
+(define (inverse-nat-operation op which r known)
+  (case op
+    ((|type%+|) (cond ((eqv? r 0) 0)
+		      ((and known (<= known r)) (- r known))
+		      (else '#f)))
+    ((|type%-|) (cond ((not known) '#f)
+		      ((eq? which 'first) (+ r known))
+		      ((<= r known) (- known r))
+		      (else '#f)))
+    ((|type%*|) (cond ((eqv? r 1) 1)
+		      ((and known (> known 0) (eqv? 0 (remainder r known)))
+		       (quotient r known))
+		      (else '#f)))
+    ((|type%^|) (cond ((not known) '#f)
+		      ((eq? which 'first)
+		       (and (> known 0) (nat-search (lambda (x) (expt x known)) r)))
+		      (else
+		       (and (> known 1) (nat-search (lambda (x) (expt known x)) r)))))
+    (else '#f)))
+
+;;; The number X with F X = R, F growing, or #f.
+(define (nat-search f r)
+  (let ((low 0) (high (1+ (lisp:integer-length r))))
+    (do () ((>= (funcall f high) r)) (setf high (* 2 high)))
+    (do () ((>= low high))
+      (let ((mid (quotient (+ low high) 2)))
+	(if (< (funcall f mid) r) (setf low (1+ mid)) (setf high mid))))
+    (and (= (funcall f low) r) low)))
 
 ;;; Both applications of one family to more arguments than it has, the
 ;;; family's own arguments the same types.
@@ -891,7 +1006,9 @@
 	      (t2 (prune (cdr p))))
 	  (if (or (and (family-app? t1) (not (eq? (reduce-family-app t1) 'stuck)))
 		  (and (family-app? t2) (not (eq? (reduce-family-app t2) 'stuck)))
-		  (same-head-over-applied-family? t1 t2))
+		  (same-head-over-applied-family? t1 t2)
+		  (improve-literal-family t1 t2)
+		  (improve-literal-family t2 t1))
 	      (begin
 		(setf progress? '#t)
 		(unify t1 t2))

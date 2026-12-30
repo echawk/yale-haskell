@@ -81,3 +81,47 @@ fundep-conflict.hs:4:10: error: [FUNDEP-CONFLICT]
   |
 4 | instance Has (Maybe Bool) Char where get _ = 'c'
   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+### constraint-at-a-match-s-own-type --ghc2021
+{-# LANGUAGE DataKinds, UndecidableInstances #-}
+import Data.Kind
+data NP xs where
+  Nil :: NP '[]
+  (:*) :: x -> NP xs -> NP (x ': xs)
+class All (c :: Type -> Constraint) (xs :: [Type])
+f :: All Show xs => NP xs -> [String]
+f Nil = []
+f (x :* xs) = "a" : f xs
+main = print (f (True :* Nil))
+--- 1
+constraint-at-a-match-s-own-type.hs:8:1: error: [UNRESOLVED-MP-CONSTRAINT]
+    No instance for All Show t1
+    (and no constraint in the type signature provides it).
+  |
+8 | f Nil = []
+  | ^
+constraint-at-a-match-s-own-type.hs:10:1: error: [UNRESOLVED-MP-CONSTRAINT]
+    No instance for All Show '[Bool]
+    (and no constraint in the type signature provides it).
+   |
+10 | main = print (f (True :* Nil))
+   | ^^^^
+### class-where-a-type-belongs --ghc2021
+class C a where c :: a -> Int
+f :: C Int -> Int
+f _ = 1
+g :: Maybe (C Int) -> Int
+g _ = 1
+h :: C Int
+h = 1
+main = print 1
+--- 1
+class-where-a-type-belongs.hs:2:6: error: [TYCON-REQUIRED]
+    `C' is a class, and a type is needed here.
+  |
+2 | f :: C Int -> Int
+  |      ^
+class-where-a-type-belongs.hs:6:6: error: [TYCON-REQUIRED]
+    `C' is a class, and a type is needed here.
+  |
+6 | h :: C Int
+  |      ^

@@ -917,6 +917,14 @@
    vars))
 
 (define (signature-instance-for-check var sig)
+  (mlet (((type tyvars givens) (signature-instance-for-check-1 var sig))
+	 (poly (lisp:values (lisp:gethash var *polytype-instance-tyvars*))))
+    (when poly
+      (lisp:remhash var *polytype-instance-tyvars*)
+      (link-instance-tyvars poly tyvars (remove-recursive-type (var-type var))))
+    (values type tyvars givens)))
+
+(define (signature-instance-for-check-1 var sig)
   (let ((pre (lisp:gethash var *signature-instances*)))
     (if (not pre)
 	(instantiate-gtype/mp sig)

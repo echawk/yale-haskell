@@ -33,7 +33,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   ImplicitParams, ApplicativeDo and QuantifiedConstraints work without the
   modern Prelude (YHS-1.14).
 - **Right programs that were refused** (YHS-1.15): of GHC's own programs that
-  are only compiled, 2,531 of 2,737 are accepted (2,349 before).  Polymorphic
+  are only compiled, 2,533 of 2,737 are accepted (2,349 before).  Polymorphic
   fields in GADT syntax, constraints and equalities in constructors' contexts,
   several standalone derivings of one type, `import Prelude hiding (Monad(..))`
   with the module's own `>>=`, superclasses that decide a type, pattern synonyms
@@ -45,6 +45,11 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
 - **Signatures with gaps** (`f :: _ -> Int`): what the signature says is
   checked, and without PartialTypeSignatures the error names the type that
   belongs in each gap and prints the whole signature (YHS-1.18).
+- **Constraints for each type of a list** (sop-core's `All c xs`), functions
+  that take a class as an argument (`f @Show`), and arithmetic on type-level
+  numbers that works backwards (`x + 3 ~ 5`).  A recursive function under
+  `All Show xs` could show a value as another type's; it does not now
+  (YHS-1.19).
 - **Library writers' own type errors** (`TypeError`, GHC.TypeLits) are shown
   as written (YHS-1.17).
 - **Safe mode:** `YALE_HASKELL_SAFETY=1` or `3` compiles programs and
@@ -112,7 +117,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   not defined is now an error.
 - **`-fdefer-type-errors`** and `-fdefer-typed-holes`: a type error is a
   warning, and an error when the program comes to it.
-- **GHC's testsuite:** 875 of the 1,054 programs that
+- **GHC's testsuite:** 890 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**

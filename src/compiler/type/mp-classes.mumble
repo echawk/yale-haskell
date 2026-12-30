@@ -313,12 +313,16 @@
 
 ;;; (a repeated variable counts too: (K1 i a) a is more specific than
 ;;; (K1 i a) b)
+(predefine (expand-data-synonyms type depth))  ; in tdecl/instance.mumble
+
 (define (head-specificity types)
   (let ((n 0)
 	(vars '()))
     (dolist (ty types)
-      (setf n (+ n (head-type-tycons ty)))
-      (setf vars (head-type-tyvars ty vars)))
+      ;; (String is [Char])
+      (let ((ty (expand-data-synonyms ty 16)))
+	(setf n (+ n (head-type-tycons ty)))
+	(setf vars (head-type-tyvars ty vars))))
     (+ n (- (length vars) (length (lisp:remove-duplicates vars))))))
 
 (define (head-type-tyvars ty vars)
@@ -335,7 +339,9 @@
 
 (define (head-type-tycons ty)
   (cond ((tycon? ty)
-	 (+ 1 (lisp:reduce (function +) (map (function head-type-tycons) (tycon-args ty))
+	 (+ 1 (lisp:reduce (function +)
+			   (map (lambda (a) (head-type-tycons (expand-data-synonyms a 16)))
+				(tycon-args ty))
 			   :initial-value 0)))
 	((tyapp? ty)
 	 (+ (head-type-tycons (tyapp-fun ty))
@@ -357,6 +363,23 @@
 ;;; on both sides.
 
 (define (match-head-type head type bindings)
+ (or (match-head-type-1 head type bindings)
+     (match-data-family-head head type bindings)))
+
+;;; HEAD is a data family's application whose variables an argument before
+;;; has decided: EmbedAsChild m (Child m), m IdentityT IO, matches the type of
+;;; Child's instance there.
+(define (match-data-family-head head type bindings)
+  (and (tycon? head)
+       (synonym? (tycon-def head))
+       (eq? (synonym-family? (tycon-def head)) 'data)
+       (ntycon? (prune type))
+       (every (lambda (v) (assq v bindings)) (ast-tyvar-names head))
+       (mlet (((ty _) (ast->ntype/bindings head bindings)))
+	 (and (mp-type-equal? (expand-ntype-synonym ty) type)
+	      bindings))))
+
+(define (match-head-type-1 head type bindings)
  (if (head-kind-apart? head type)
   '#f
   (mlet (((pattern vars) (ast->ntype/bindings head '())))
@@ -1493,6 +1516,71 @@
 (define (cfam-find-component ty class types exp depth)
   (let ((ty (prune (if (ntycon? ty) (expand-ntype-synonym/gadt ty) ty))))
     (mlet (((c args) (constraint-type-class ty)))
+      (if (and c (class? c) (not (null? (constraint-supers c args))))
+	  (cfam-find-in-class c args class types exp depth)
+	  (cfam-find-component-1 ty c args class types exp depth)))))
+
+;;; The same in class C's constraint at ARGS, whose evidence in a constraint
+;;; type is C's dictionary and its superclasses' (constraint-evidence).
+(define (cfam-find-in-class c args class types exp depth)
+  (let* ((supers (constraint-supers c args))
+	 (n (1+ (length supers)))
+	 (i 0))
+    (or (cfam-find-component-1 '#f c args class types (tuple-select-exp exp n 0) depth)
+	(and (> depth 0)
+	     (lisp:some
+	      (lambda (s)
+		(incf i)
+		(let ((c1 (tuple-2-1 s)) (args1 (tuple-2-2 s))
+		      (exp1 (tuple-select-exp exp n i)))
+		  (if (null? (constraint-supers c1 args1))
+		      (cfam-find-component-1 '#f c1 args1 class types exp1 (1- depth))
+		      (cfam-find-in-class c1 args1 class types exp1 (1- depth)))))
+	      supers)))))
+
+;;; The superclass constraints that class C's dictionary does not hold: a
+;;; multi-parameter class's, and those that are multi-parameter themselves
+;;; or a constraint family's (class AllF c xs => All c xs), as (class types).
+;;; A signature has them as constraints of their own
+;;; (util/signature.mumble's with-mp-mp-superclasses).
+(define (constraint-supers c args)
+  (if (not (eqv? (length args) (length (class-tyvars c))))
+      '()
+      (append
+       (lisp:mapcan
+	(lambda (s)
+	  (if (or (forall-super-template? s) (type-equality-class? (tuple-2-1 s)))
+	      '()
+	      (list (tuple (tuple-2-1 s)
+			   (map (lambda (p) (instantiate-mp-super-template/ntype p args))
+				(tuple-2-2 s))))))
+	(class-mp-mp-supers c))
+       (if (mp-class? c)
+	   (map (lambda (s) (tuple (tuple-2-1 s) (list (list-ref args (tuple-2-2 s)))))
+		(class-mp-supers c))
+	   '()))))
+
+;;; The evidence for class C at ARGS in a constraint type (a component of a
+;;; constraint family's tuple, what a constraint variable stands for): its
+;;; dictionary, or with constraint-supers the tuple of it and theirs.
+;;; Part of P's; the placeholders left are added to D's.
+(define (constraint-evidence c args p d decls)
+  (let* ((edecls (placeholder-enclosing-decls p))
+	 (var (placeholder-overloaded-var p))
+	 (supers (constraint-supers c args))
+	 (q (if (and (null? (cdr args)) (null? (cdr (class-tyvars c))))
+		(**dict-placeholder c (car args) edecls var)
+		(**mp-placeholder c args '#f edecls var))))
+    (setf (car d) (process-placeholder q (car d) decls))
+    (if (null? supers)
+	q
+	(**tuple/l
+	 (cons q (map (lambda (s) (constraint-evidence (tuple-2-1 s) (tuple-2-2 s) p d decls))
+		      supers))))))
+
+;;; TY: the constraint type of class C at ARGS, or '#f where only those are at
+;;; hand.
+(define (cfam-find-component-1 ty c args class types exp depth)
       (cond ((and c (eq? c class) (eqv? (length args) (length types))
 		  (every (function mp-type-equal?) args types))
 	     exp)
@@ -1518,7 +1606,7 @@
 			      (cfam-find-component a class types (tuple-select-exp exp n k)
 						   (1- depth))))
 			  (ntycon-args ty))))
-	    (else '#f)))))
+	    (else '#f)))
 
 ;;; Component K of the N-tuple EXP.
 (define (tuple-select-exp exp n k)
@@ -1537,19 +1625,8 @@
 	     (**con/def (core-symbol "UnitConstructor")))
 	    ((and (ntycon? ty) (is-tuple-tycon? (ntycon-tycon ty)))
 	     (**tuple/l (map (lambda (a) (cfam-dict-exp a p d decls)) (ntycon-args ty))))
-	    ((and class (null? (cdr (class-tyvars class))) (not (null? args)) (null? (cdr args)))
-	     ;; a one-parameter class
-	     (let ((q (**dict-placeholder class (car args)
-					  (placeholder-enclosing-decls p)
-					  (placeholder-overloaded-var p))))
-	       (setf (car d) (process-placeholder q (car d) decls))
-	       q))
-	    (class
-	     (let ((q (**mp-placeholder class args '#f
-					(placeholder-enclosing-decls p)
-					(placeholder-overloaded-var p))))
-	       (setf (car d) (process-placeholder q (car d) decls))
-	       q))
+	    ((and class (not (null? args)))
+	     (constraint-evidence class args p d decls))
 	    (else
 	     (phase-error 'unresolved-mp-constraint
 	       "The constraint ~A, from ~A, is not a class's."
@@ -1678,7 +1755,13 @@
 		     (mp-dict-use p (**dsel/dict (mp-param-class sub) class
 						 (**var/def (mp-param-var sub)))))
 	       deferred)
-	      ;; given by a constraint variable's constraint (withDict @(Given
+		      ;; a part of a constraint family's given one (AllF c (x ': xs)
+	      ;; gives All c xs)
+	      ((and (pair? (cdr types)) (cfam-given-component p class types decls))
+	       (setf (placeholder-exp p)
+		     (mp-dict-use p (cfam-given-component p class types decls)))
+	       deferred)
+      ;; given by a constraint variable's constraint (withDict @(Given
 	      ;; T) t (f x), f :: Given T => ..)
 	      ((and (null? (cdr types))
 		    (null? (cdr (class-tyvars class)))
@@ -1829,6 +1912,13 @@
 ;;; parameter of the class agrees at every position where the wanted
 ;;; types are not a bare type variable, it is the one: unified with it.
 
+;;; Whether variable V is in the type of a GADT constructor matched around:
+;;; xs1 where x :* xs matched NP (x1 ': xs1), a type of its own that is not xs.
+;;; (Matched against NP (y ': ys) it is ys: gadt-equal-types?.)
+(define (gadt-index-tyvar? v)
+  (lisp:some (lambda (r) (occurs-in-type v (prune (cdr r))))
+	     (dynamic *gadt-index-refinements*)))
+
 (define (find-only-mp-param params class types)
   (let ((candidates
 	 (lisp:remove-if-not
@@ -1836,7 +1926,9 @@
 	    (and (eq? (mp-param-class param) class)
 		 (every (lambda (pt wt)
 			  (let ((wt (prune wt)))
-			    (or (and (ntyvar? wt) (not (ntyvar-read-only? wt)))
+			    (or (and (ntyvar? wt) (not (ntyvar-read-only? wt))
+				     (or (not (gadt-index-tyvar? wt))
+					 (gadt-equal-types? pt wt)))
 				(mp-type-equal? pt wt))))
 			(mp-param-types param) types)))
 	  params)))
@@ -2047,13 +2139,10 @@
 				    (ntycon-args (reduce-mp-type (car (mp-placeholder-types p))))))))
 	 (car d)))
       ((and class (class? class) (not (null? args)))
-	(let* ((edecls (placeholder-enclosing-decls p))
-	       (var (placeholder-overloaded-var p))
-	       (q (if (and (null? (cdr args)) (null? (cdr (class-tyvars class))))
-		      (**dict-placeholder class (car args) edecls var)
-		      (**mp-placeholder class args '#f edecls var))))
-	  (setf (placeholder-exp p) (mp-dict-use p q))
-	  (process-placeholder q deferred decls)))
+	(let ((d (list deferred)))
+	  (setf (placeholder-exp p)
+		(mp-dict-use p (constraint-evidence class args p d decls)))
+	  (car d)))
       (else
 	;; c x out of a given constraint family's constraint (All c (x ':
 	;; xs)), c a variable
@@ -2317,7 +2406,11 @@
 (define (add-instance-mp-requirements)
   (dolist (p (dynamic *placeholders*))
     (when (and (not (mp-placeholder? p)) (eq? (placeholder-exp p) '#f))
-      (instance-mp-requirements (placeholder-class p) (placeholder-tyvar p) p 3))))
+      ;; (what a polymorphic argument's context gives there, it gives to
+      ;; these too)
+      (dynamic-let ((*local-mp-params* (append (placeholder-given-locals p)
+					       (dynamic *local-mp-params*))))
+	(instance-mp-requirements (placeholder-class p) (placeholder-tyvar p) p 3)))))
 
 (define (instance-mp-requirements class type p depth)
   (let ((type (reduce-mp-type type)))
