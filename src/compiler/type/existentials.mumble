@@ -905,9 +905,14 @@
 (define (could-unify? t1 t2 depth)
   (not (eq? (could-unify-1 t1 t2 depth '()) 'fail)))
 
+(define (without-synonym type)
+  (if (and (ntycon? type) (synonym? (ntycon-tycon type)) (not (family-app? type)))
+      (prune (expand-ntype-synonym type))
+      type))
+
 (define (could-unify-1 t1 t2 depth env)
-  (let ((t1 (could-unify-resolve (prune t1) env))
-	(t2 (could-unify-resolve (prune t2) env)))
+  (let ((t1 (without-synonym (could-unify-resolve (prune t1) env)))
+	(t2 (without-synonym (could-unify-resolve (prune t2) env))))
     (cond ((eq? env 'fail) 'fail)
 	  ((<= depth 0) 'fail)
 	  ((eq? t1 t2) env)
