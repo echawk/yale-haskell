@@ -140,7 +140,9 @@
 	     (map (lambda (d)
 		    (resolve-class (tuple-2-1 d))
 		    (when (not (symbol? (tuple-2-2 d)))
-		      (resolve-type (tuple-2-2 d)))
+		      ;; (partial for a class of type constructors: deriving
+		      ;; Functor via (Flip Either Int))
+		      (resolve-type-1 (tuple-2-2 d) '() '#t))
 		    (tuple (class-ref-class (tuple-2-1 d)) (tuple-2-2 d)))
 		  (data-decl-special-derivings data-decl)))
 	    ))

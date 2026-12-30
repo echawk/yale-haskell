@@ -7,18 +7,15 @@
 	 (simple (signature-type sig))
 	 (deriving '())
 	 (constrs '()))
+    (setf *type-decl-kind-given?* '#f)
     ;; #t = builtins ([] (,,) ->) not allowed
     (check-simple simple '#t "type declaration")
     ;; KindSignatures (GHC): data T (a :: k) :: Type -> Type: the kind's
     ;; arrows are more parameters
     (when (and (haskell98?) (eq-token? '\:\:))
       (advance-token)
-      (let ((n (parse-kind-arrows)))
-	(dotimes (i n)
-	  (setf (tycon-args simple)
-		(append (tycon-args simple)
-			(list (make tyvar (name (string->symbol
-						 (format '#f "k%~A" (1+ i)))))))))))
+      (setf *type-decl-kind-given?* '#t)
+      (add-kind-parameters simple (parse-kind-arrows)))
     (let ((annotations (parse-constr-annotations)))
      (setf *special-derivings* '())
      (setf *mp-derivings* '())
@@ -41,6 +38,18 @@
 		    (constrs constrs) (deriving deriving)
 		    (special-derivings (reverse *special-derivings*))
 		    (annotations annotations))))))
+
+;;; N more parameters for a kind's arrows, k%1, k%2, ..
+(define (add-kind-parameters simple n)
+  (let ((have (lisp:count-if (lambda (v)
+			       (string-starts? "k%" (symbol->string (tyvar-name v))))
+			     (tycon-args simple))))
+    (do ((i 0 (1+ i)))
+	((>= i n))
+      (setf (tycon-args simple)
+	    (append (tycon-args simple)
+		    (list (make tyvar (name (string->symbol
+					     (format '#f "k%~A" (+ have i 1)))))))))))
 
 ;;; deriving clauses, any number (DerivingStrategies, GHC):
 ;;;   deriving (C1, C2)  deriving C  deriving stock (...)
@@ -190,18 +199,93 @@
 		     (tycon-args simple))))))
 
 (define (make-gadt-constr con simple context mcontext fields result)
+  ;; (C :: a -> (b -> T a) is C :: a -> b -> T a)
+  (do () ((not (and (tycon? result) (eq? (tycon-def result) (core-symbol "Arrow"))
+		    (pair? (tycon-args result)) (pair? (cdr (tycon-args result))))))
+    (setf fields (append fields (list (tuple (car (tycon-args result)) '()))))
+    (setf result (cadr (tycon-args result))))
   (when (and (dynamic *gadt-instance-lhs*)
 	     (tycon? result)
 	     (eq? (tycon-name result) (tycon-name (dynamic *gadt-instance-lhs*)))
 	     (eqv? (length (tycon-args result))
 		   (length (tycon-args (dynamic *gadt-instance-lhs*)))))
     (setf result (gadt-instance-result (dynamic *gadt-instance-lhs*) simple result)))
-  (when (not (and (tycon? result)
-		  (eq? (tycon-name result) (tycon-name simple))
-		  (eqv? (length (tycon-args result)) (length (tycon-args simple)))))
-    (parser-error 'gadt-result
-      "A GADT constructor's result must be ~A applied to ~A types."
-      (tycon-name simple) (length (tycon-args simple))))
+  ;; data FreeCat :: Cat k -> Cat k where Nil :: FreeCat f a a: a kind
+  ;; synonym's arrows are more parameters, which the result shows
+  (when (and (tycon? result)
+	     (eq? (tycon-name result) (tycon-name simple))
+	     *type-decl-kind-given?*)
+    (add-kind-parameters simple (- (length (tycon-args result)) (length (tycon-args simple)))))
+  (cond ((and (tycon? result)
+	      (eq? (tycon-name result) (tycon-name simple))
+	      (eqv? (length (tycon-args result)) (length (tycon-args simple))))
+	 (make-gadt-constr-1 con simple context mcontext fields result))
+	((and (tycon? result)
+	      (not (eq? (tycon-name result) (tycon-name simple)))
+	      (haskell98?))
+	 ;; perhaps a synonym's application, type STrue = SBool 'True: known
+	 ;; once the module is read (resolve-deferred-gadt-constrs)
+	 (let ((c (make constr (constructor con) (types fields))))
+	   (push (list c con simple context mcontext fields result)
+		 *deferred-gadt-constrs*)
+	   c))
+	(else (signal-gadt-result simple))))
+
+(define (signal-gadt-result simple)
+  (parser-error 'gadt-result (gadt-result-message)
+    (tycon-name simple) (length (tycon-args simple))))
+
+(define (gadt-result-message)
+  "A GADT constructor's result must be ~A applied to ~A types.")
+
+(define *type-decl-kind-given?* '#f)   ; data T .. :: kind
+
+(define *deferred-gadt-constrs* '())
+
+;;; The constructors whose result was not the data type's own name: the
+;;; module's SYNONYMS (synonym-decls) say what it is.
+(define (resolve-deferred-gadt-constrs synonyms)
+  (let ((deferred (reverse *deferred-gadt-constrs*)))
+    (setf *deferred-gadt-constrs* '())
+    (dolist (d deferred)
+      (let* ((c      (car d))
+	     (simple (caddr d))
+	     (result (expand-synonym-decls (list-ref d 6) synonyms 8)))
+	(if (and (tycon? result)
+		 (eq? (tycon-name result) (tycon-name simple))
+		 (eqv? (length (tycon-args result)) (length (tycon-args simple))))
+	    (let ((new (make-gadt-constr-1 (cadr d) simple (list-ref d 3) (list-ref d 4)
+					   (list-ref d 5) result)))
+	      (setf (constr-types c) (constr-types new))
+	      (setf (constr-exist-tyvars c) (constr-exist-tyvars new))
+	      (setf (constr-exist-context c) (constr-exist-context new))
+	      (setf (constr-exist-mcontext c) (constr-exist-mcontext new))
+	      (setf (constr-gadt-result c) (constr-gadt-result new)))
+	    (remember-context (cadr d)
+	      (phase-error 'gadt-result (gadt-result-message)
+		(tycon-name simple) (length (tycon-args simple)))))))))
+
+(define (expand-synonym-decls type synonyms depth)
+  (let ((s (and (tycon? type) (> depth 0)
+		(lisp:find-if
+		 (lambda (s)
+		   (let ((head (synonym-decl-simple s)))
+		     (and (eq? (tycon-name head) (tycon-name type))
+			  (synonym-decl-body s)
+			  (<= (length (tycon-args head)) (length (tycon-args type))))))
+		 synonyms))))
+    (if s
+	(let* ((params (map (function tyvar-name) (tycon-args (synonym-decl-simple s))))
+	       (n      (length params)))
+	  (expand-synonym-decls
+	   (apply-ast-type
+	    (substitute-tyvars-simultaneously (synonym-decl-body s) params
+					      (list-head (tycon-args type) n))
+	    (list-tail (tycon-args type) n))
+	   synonyms (1- depth)))
+	type)))
+
+(define (make-gadt-constr-1 con simple context mcontext fields result)
   (if (and (null? context) (null? mcontext)
 	   (every (function tyvar?) (tycon-args result))
 	   (null? (find-duplicates (map (function tyvar-name)

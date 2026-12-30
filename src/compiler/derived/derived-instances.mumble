@@ -63,7 +63,12 @@
 			     '()))
 	       (strategy  (and (pair? (tuple-2-2 d)) (eq? (car (tuple-2-2 d)) '%strategy)
 			       (caddr (tuple-2-2 d))))
-	       (target    (if (or via? stand? strategy) (cadr (tuple-2-2 d)) (tuple-2-2 d)))
+	       (target0   (if (or via? stand? strategy) (cadr (tuple-2-2 d)) (tuple-2-2 d)))
+	       ;; a data family's instance: its data type, at the arguments
+	       ;; its own variables have
+	       (family    (and stand? (data-family-instance-head target0 stand-args)))
+	       (target    (if family (car family) target0))
+	       (_         (when family (setf stand-args (cdr family))))
 	       (alg       (synonym-algdata
 			   (if (algdata? target)
 			       target
@@ -258,6 +263,27 @@
 		(all (append body-args (list-tail args (length params)))))
 	   (and (lisp:some (lambda (a) (not (tyvar? a))) all)
 		all)))))
+
+;;; For a data family's application TARGET ARGS, the data type that its
+;;; data instance is and that type's arguments, as (type . arguments), or #f.
+(define (data-family-instance-head target args)
+  (let ((def (if (symbol? target) (lookup-toplevel-name target) target))
+	(res '#f))
+    (when (and (synonym? def) (eq? (synonym-family? def) 'data))
+      (dolist (a args) (resolve-type-1 a '() '#t))
+      (dolist (e (synonym-equations def))
+	(when (and (not res) (>= (length (tuple-2-1 e)) (length args))
+		   (algdata? (tycon-def (tuple-2-2 e))))
+	  (let ((m (ast-family-match (list-head (tuple-2-1 e) (length args)) args '())))
+	    (when m
+	      (let ((given '()) (more? '#t))
+		(dolist (v (algdata-tyvars (tycon-def (tuple-2-2 e))))
+		  (let ((b (assq v (cdr m))))
+		    (if (and more? b)
+			(push (tuple-2-2 b) given)
+			(setf more? '#f))))
+		(setf res (cons (tycon-def (tuple-2-2 e)) (reverse given)))))))))
+    res))
 
 ;;; deriving instance C S, S a synonym for T t1 .. tn (Agda's Show
 ;;; TypedBinding, TypedBinding' Expr): T's instance, its context inferred
@@ -627,7 +653,11 @@
 
 (define (newtype-underlying-type type)
   (cond ((and (tycon? type) (synonym? (tycon-def type)))
-	 (newtype-underlying-type (expand-synonym type)))
+	 ;; (a type family's application may not reduce)
+	 (let ((r (if (eq? (synonym-family? (tycon-def type)) '#t)
+		      (reduce-ast-family-app type)
+		      (expand-synonym type))))
+	   (and r (not (eq? r type)) (newtype-underlying-type r))))
 	((and (tycon? type) (algdata? (tycon-def type))) type)
 	(else '#f)))
 

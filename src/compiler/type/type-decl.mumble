@@ -922,7 +922,12 @@
 	     ;; reaches the body's through the functional dependencies
 	     (improve-mp-placeholders/given (dynamic *placeholders*) givens)
 	     (setf (var-type var) sig)
-	     (setf new-tyvars (prune/l tyvars)))))
+	     ;; (a variable may be Phase a, type Phase n = n)
+	     (setf new-tyvars
+		   (map (lambda (tv)
+			  (let ((ty (prune tv)))
+			    (if (ntycon? ty) (prune (expand-ntype-synonym ty)) ty)))
+			tyvars)))))
     (report-typing var)
     (dictionary-conversion/definition decl new-tyvars)
     new-tyvars))

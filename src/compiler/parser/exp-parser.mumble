@@ -1761,19 +1761,22 @@
 (define (parse-quoted-decls)
   (let ((saved (list *splices* *decl-splices* *standalone-derivings*
 		     *pattern-synonyms* *pattern-builders* *family-decls*
-		     *family-data-decls* *family-equations*))
+		     *family-data-decls* *family-equations*
+		     *deferred-gadt-constrs*))
 	(mod (make module (name '|Quoted|) (type 'standard)
 		   (default *standard-module-default*))))
     (setf *splices* '() *decl-splices* '() *standalone-derivings* '()
 	  *pattern-synonyms* '() *pattern-builders* '() *family-decls* '()
-	  *family-data-decls* '() *family-equations* '())
+	  *family-data-decls* '() *family-equations* '()
+	  *deferred-gadt-constrs* '())
     (start-layout (lambda (in-layout?)
 		    (parse-module-decls mod in-layout? 'topdecl)))
     (setf *splices* (list-ref saved 0) *decl-splices* (list-ref saved 1)
 	  *standalone-derivings* (list-ref saved 2)
 	  *pattern-synonyms* (list-ref saved 3) *pattern-builders* (list-ref saved 4)
 	  *family-decls* (list-ref saved 5) *family-data-decls* (list-ref saved 6)
-	  *family-equations* (list-ref saved 7))
+	  *family-equations* (list-ref saved 7)
+	  *deferred-gadt-constrs* (list-ref saved 8))
     mod))
 
 (define (typed-splice-exp e)

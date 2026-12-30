@@ -115,7 +115,36 @@
   (setf (signature-type signature)
 	(expand-nested-polytype-synonyms (signature-type signature) 8)))
 
-(define (expand-nested-polytype-synonyms type depth)
+;;; TYPE, or what it stands for when it is an application of a synonym
+;;; whose body has a polytype inside (type S = Int -> (forall a. a -> a)
+;;; -> Int).
+(define (expand-polytype-holding-synonym type)
+  (or (and (tycon? type)
+	   (let ((def (resolve-tycon-def type)))
+	     (and (synonym? def)
+		  (not (synonym-family? def))
+		  (synonym-body def)
+		  (eqv? (length (synonym-args def)) (length (tycon-args type)))
+		  (holds-polytype? (synonym-body def) 8)
+		  (instantiate-synonym-body (synonym-body def) (synonym-args def)
+					    (tycon-args type)))))
+      type))
+
+(define (holds-polytype? type depth)
+  (cond ((<= depth 0) '#f)
+	((forall-type? type) '#t)
+	((tycon? type)
+	 (or (lisp:some (lambda (a) (holds-polytype? a depth)) (tycon-args type))
+	     (let ((def (tycon-def type)))
+	       (and (synonym? def) (not (synonym-family? def)) (synonym-body def)
+		    (holds-polytype? (synonym-body def) (1- depth))))))
+	((tyapp? type)
+	 (lisp:some (lambda (a) (holds-polytype? a depth)) (tyapp-args type)))
+	(else '#f)))
+
+(define (expand-nested-polytype-synonyms type0 depth0)
+  (let* ((type (if (<= depth0 0) type0 (expand-polytype-holding-synonym type0)))
+	 (depth (if (eq? type type0) depth0 (1- depth0))))
   (cond ((<= depth 0) type)
 	((tycon? type)
 	 (let ((poly (polytype-synonym-expansion type 8)))
@@ -142,7 +171,7 @@
 	 (setf (forall-type-type type)
 	       (expand-nested-polytype-synonyms (forall-type-type type) depth))
 	 (float-polytype-results type 8))
-	(else type)))
+	(else type))))
 
 ;;; A polytype whose arrow's result is a polytype (SYB's GenericQ
 ;;; (GenericQ r): forall a. Data a => a -> forall b. Data b => b -> r) is
@@ -162,6 +191,15 @@
 ;;; polytypes' variables, contexts and multi-parameter contexts.
 (define (float-arrow-result-polytypes type depth)
   (cond ((<= depth 0) (values type '() '() '()))
+	;; (forall q. Applicative q => Nat (Comp p q) (Comp p q))
+	((forall-type? type)
+	 (let ((poly (rename-forall-apart type)))
+	   (mlet (((body vars cs mcs)
+		   (float-arrow-result-polytypes (forall-type-type poly) (1- depth))))
+	     (values body
+		     (append (forall-type-tyvars poly) vars)
+		     (append (forall-type-context poly) cs)
+		     (append (forall-type-mcontext poly) mcs)))))
 	((and (tycon? type)
 	      (eq? (resolve-tycon-def type) (core-symbol "Arrow"))
 	      (eqv? (length (tycon-args type)) 2))
@@ -189,7 +227,8 @@
 ;;; The type with a polytype synonym at the top, or in the result of an
 ;;; arrow, replaced by the polytype's body; and the contexts lifted.
 (define (float-foralls type depth)
-  (let ((poly (and (> depth 0) (polytype-synonym-expansion type 8))))
+  (let* ((poly (and (> depth 0) (polytype-synonym-expansion type 8)))
+	 (type (if (or poly (<= depth 0)) type (expand-polytype-holding-synonym type))))
     (cond (poly
 	   (mlet (((body cs mcs) (float-foralls (forall-type-type poly) (1- depth))))
 	     (values body (append (forall-type-context poly) cs)
@@ -684,13 +723,15 @@
 	       "No instance of ~A for ~A, in a context." class type))
 	   (let ((result '()))
 	     (dolist (ic (instance-context inst))
-	       (setf result
-		     (append (reduce-context-type
-			      (class-ref-class (context-class ic))
-			      (find-corresponding-tyvar
-			       (context-tyvar ic) (instance-tyvars inst)
-			       (tycon-args type)))
-			     result)))
+	       (let ((arg (find-corresponding-tyvar
+			   (context-tyvar ic) (instance-tyvars inst)
+			   (tycon-args type))))
+		 ;; (none in a partial application: Typeable (V n))
+		 (when arg
+		   (setf result
+			 (append (reduce-context-type
+				  (class-ref-class (context-class ic)) arg)
+				 result)))))
 	     result)))
 	(else
 	 (phase-error 'unsupported-context
@@ -884,11 +925,22 @@
 	 ;; the forall's own variables are not substituted
 	 (if (memq tyvar (forall-type-tyvars type))
 	     type
-	     (make forall-type (tyvars (forall-type-tyvars type))
-		   (context (forall-type-context type))
-		   (mcontext (substitute-tyvar/mcontext (forall-type-mcontext type)
-							tyvar new))
-		   (type (substitute-tyvar (forall-type-type type) tyvar new)))))
+	     ;; (its context may be on an outer variable: type Foo a = () ->
+	     ;; (Bar a => a))
+	     (let ((context '())
+		   (moved '()))
+	       (dolist (c (forall-type-context type))
+		 (cond ((not (eq? (context-tyvar c) tyvar)) (push c context))
+		       ((tyvar? new)
+			(push (**context (context-class c) (tyvar-name new)) context))
+		       (else
+			(push (**mp-context (context-class c) (list new)) moved))))
+	       (make forall-type (tyvars (forall-type-tyvars type))
+		     (context (reverse context))
+		     (mcontext (append (reverse moved)
+				       (substitute-tyvar/mcontext (forall-type-mcontext type)
+								  tyvar new)))
+		     (type (substitute-tyvar (forall-type-type type) tyvar new))))))
 	(else
 	 (**signature (signature-context type)
 		      (substitute-tyvar (signature-type type) tyvar new)))))

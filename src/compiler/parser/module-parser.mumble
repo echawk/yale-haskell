@@ -517,6 +517,7 @@
   (setf *standalone-derivings* '()))
 
 (define (wrapup-module mod-ast)
+  (resolve-deferred-gadt-constrs (module-synonyms mod-ast))
   (attach-standalone-derivings mod-ast)
   ;; TypeFamilies (typedecl-parser.mumble)
   (setf (module-synonyms mod-ast)
