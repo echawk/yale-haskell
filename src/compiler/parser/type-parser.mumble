@@ -226,6 +226,8 @@
 	     (**tyapp (tyapp-fun type) (append (tyapp-args type) args)))
 	    (else type))))))
 
+(define *partial-signature?* '#f)   ; in parse-partial-signature
+
 (define (at-type-wildcard?)
   (and (haskell98?) (eq-token? '\_)))
 
@@ -270,7 +272,11 @@
     ((no-advance satisfies at-type-wildcard?)
      (advance-token)
      (setf *signature-wildcard?* '#t)
-     (make tyvar (name '|_wildcard|)))
+     (if (dynamic *partial-signature?*)
+	 ;; each a variable of its own
+	 (begin (incf *wildcard-count*)
+		(make tyvar (name (string->symbol (format '#f "_%~A" *wildcard-count*)))))
+	 (make tyvar (name '|_wildcard|))))
     (tycon (tycon->ast))
     ;; UnboxedSums: (# t1 | t2 #) is Either t1 t2 (exp-parser.mumble)
     (open-usum
@@ -592,7 +598,24 @@
 ;;; signature leaves out.
 (define (parse-context-wildcard)
   (advance-token)
+  (setf *constraints-wildcard?* '#t)
   (setf *signature-wildcard?* '#t))
+
+;;; A signature that may have gaps: it, and what gaps it has
+;;; (signdecl-partial): constraints, types, or only names (_a under
+;;; NamedWildCards, which in a class's or an instance's method are ordinary
+;;; type variables).
+(define (parse-partial-signature)
+  (setf *signature-wildcard?* '#f)
+  (setf *constraints-wildcard?* '#f)
+  (let* ((before *wildcard-count*)
+	 (signature (dynamic-let ((*partial-signature?* '#t)) (parse-signature)))
+	 (partial (and *signature-wildcard?*
+		       (cond (*constraints-wildcard?* 'constraints)
+			     ((> *wildcard-count* before) 'types)
+			     (else 'names)))))
+    (setf *signature-wildcard?* '#f)
+    (values signature partial)))
 
 ;;; The assertions of a context after its `(', through its `)'.
 (define (parse-contexts)

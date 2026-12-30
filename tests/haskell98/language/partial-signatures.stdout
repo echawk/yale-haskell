@@ -1,0 +1,8 @@
+('c',"1!",("'x'",True))
+((True,False),"12",55,True)
+fromList [("a",[1]),("b",[2,3])]
+([False,True],"ba")
+[1,2]
+4.0
+(('a','a'),(True,True))
+False

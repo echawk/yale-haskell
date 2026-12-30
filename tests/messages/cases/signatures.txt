@@ -1,0 +1,176 @@
+### partial-signature-gaps --ghc2021
+f :: _ -> Int -> a -> a
+f x y z = if x then z else z
+g :: _ -> String
+g x = show x
+h :: _ => a -> String
+h x = show x ++ "!"
+k :: (Show a, _) => a -> _
+k x = (show x, x == x)
+main = print (f True 1 'c', h 1, k 'x')
+--- 1
+partial-signature-gaps.hs:1:1: error: [SIGNATURE-GAP]
+    The signature of `f' has a gap (PartialTypeSignatures would allow that).
+      _ is Bool
+    In full:
+      f :: Bool -> Int -> a -> a
+  |
+1 | f :: _ -> Int -> a -> a
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+partial-signature-gaps.hs:3:1: error: [SIGNATURE-GAP]
+    The signature of `g' has a gap (PartialTypeSignatures would allow that).
+      _ is w
+    In full:
+      g :: Show w => w -> String
+  |
+3 | g :: _ -> String
+  | ^^^^^^^^^^^^^^^^
+partial-signature-gaps.hs:5:1: error: [SIGNATURE-GAP]
+    The signature of `h' has a gap for constraints (PartialTypeSignatures would allow that).
+      the constraints are Show a
+    In full:
+      h :: Show a => a -> String
+  |
+5 | h :: _ => a -> String
+  | ^^^^^^^^^^^^^^^^^^^^^
+partial-signature-gaps.hs:7:1: error: [SIGNATURE-GAP]
+    The signature of `k' has a gap (PartialTypeSignatures would allow that).
+      _ is (String, Bool)
+      the constraints are (Eq a, Show a)
+    In full:
+      k :: (Eq a, Show a) => a -> (String, Bool)
+  |
+7 | k :: (Show a, _) => a -> _
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+### partial-signature-too-general --ghc2021
+{-# LANGUAGE PartialTypeSignatures #-}
+f :: a -> _ -> b
+f x y = if y then x else x
+main = print (f 'a' True)
+--- 1
+partial-signature-too-general.hs:3:1: error: [TYPE-ERROR]
+    The definition of `f' is less general than its signature:
+    a and b would have to be the same type.
+  |
+3 | f x y = if y then x else x
+  | ^
+### partial-signature-missing-class --ghc2021
+{-# LANGUAGE PartialTypeSignatures #-}
+f :: a -> _ -> String
+f x y = show x ++ show (y :: Int)
+main = putStrLn (f 'a' 1)
+--- 1
+partial-signature-missing-class.hs:3:1: error: [TYPE-ERROR]
+    The definition of `f' needs Show a, which its signature does not give.
+    (`_ =>' in the signature stands for the constraints it leaves out.)
+  |
+3 | f x y = show x ++ show (y :: Int)
+  | ^
+### partial-signature-of-expression --ghc2021
+main = print ((read "3" :: _) + 4 :: Int) >> print (map toEnum [97] :: [_a])
+--- 1
+partial-signature-of-expression.hs:1:15: error: [SIGNATURE-GAP]
+    This expression's signature has a gap (PartialTypeSignatures would allow that).
+      _ is w
+    In full:
+      :: Read w => w
+  |
+1 | main = print ((read "3" :: _) + 4 :: Int) >> print (map toEnum [97] :: [_a])
+  |               ^^^^^^^^^^^^^^^
+partial-signature-of-expression.hs:1:52: error: [SIGNATURE-GAP]
+    This expression's signature has a gap (PartialTypeSignatures would allow that).
+      _a is w
+    In full:
+      :: Enum w => [w]
+  |
+1 | main = print ((read "3" :: _) + 4 :: Int) >> print (map toEnum [97] :: [_a])
+  |                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+partial-signature-of-expression.hs:1:46: error: [AMBIGUOUS-TYPE]
+    The type used here is ambiguous: it must be in Enum and Show,
+    but nothing says which type it is.
+    A type signature decides it, as in (read s :: Int).
+  |
+1 | main = print ((read "3" :: _) + 4 :: Int) >> print (map toEnum [97] :: [_a])
+  |                                              ^^^^^
+### partial-signature-named --ghc2021
+{-# LANGUAGE NamedWildCards #-}
+f :: _a -> _a -> b -> (_a, b)
+f x y z = (x && y, z)
+main = print (f True False 'c')
+--- 1
+partial-signature-named.hs:2:1: error: [SIGNATURE-GAP]
+    The signature of `f' has a gap (PartialTypeSignatures would allow that).
+      _a is Bool
+    In full:
+      f :: Bool -> Bool -> b -> (Bool, b)
+  |
+2 | f :: _a -> _a -> b -> (_a, b)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+### partial-signature-in-class --ghc2021
+class C a where
+  op :: a -> _
+main = print 1
+--- 1
+partial-signature-in-class.hs:2:3: error: [SIGNATURE-GAP]
+    A class's method needs its whole type: `_' can not stand for a part.
+  |
+2 |   op :: a -> _
+  |   ^^^^^^^^^^^^
+### instance-signatures-too-special --ghc2021
+{-# LANGUAGE InstanceSigs #-}
+data DayKind = Work | Rest
+newtype P a b = P (a, b)
+class C a where
+  op :: a -> b -> c -> (b, c)
+instance Num DayKind where
+  fromInteger :: Int -> DayKind
+  fromInteger = undefined
+instance C Int where
+  op :: Int -> b -> b -> (b, b)
+  op _ x y = (x, y)
+instance C Bool where
+  op :: Bool -> b -> Char -> (b, Char)
+  op _ x y = (x, y)
+main = print 1
+--- 1
+instance-signatures-too-special.hs:13:3: error: [INSTANCE-SIGNATURE]
+    The instance's signature of op does not fit the class's.
+    Class at this instance: Bool -> b -> c -> (b, c)
+    Instance's signature:   Bool -> b -> Char -> (b, Char)
+   |
+13 |   op :: Bool -> b -> Char -> (b, Char)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+instance-signatures-too-special.hs:10:3: error: [INSTANCE-SIGNATURE]
+    The instance's signature of op does not fit the class's.
+    Class at this instance: Int -> b -> c -> (b, c)
+    Instance's signature:   Int -> b -> b -> (b, b)
+   |
+10 |   op :: Int -> b -> b -> (b, b)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+instance-signatures-too-special.hs:6:10: warning: [MISSING-METHOD]
+    No definition of + in the instance Num DayKind, and the class has no default: calling it is a run-time error.
+  |
+6 | instance Num DayKind where
+  |          ^^^^^^^^^^^
+instance-signatures-too-special.hs:6:10: warning: [MISSING-METHOD]
+    No definition of * in the instance Num DayKind, and the class has no default: calling it is a run-time error.
+  |
+6 | instance Num DayKind where
+  |          ^^^^^^^^^^^
+instance-signatures-too-special.hs:6:10: warning: [MISSING-METHOD]
+    No definition of abs in the instance Num DayKind, and the class has no default: calling it is a run-time error.
+  |
+6 | instance Num DayKind where
+  |          ^^^^^^^^^^^
+instance-signatures-too-special.hs:6:10: warning: [MISSING-METHOD]
+    No definition of signum in the instance Num DayKind, and the class has no default: calling it is a run-time error.
+  |
+6 | instance Num DayKind where
+  |          ^^^^^^^^^^^
+instance-signatures-too-special.hs:7:3: error: [INSTANCE-SIGNATURE]
+    The instance's signature of fromInteger does not fit the class's.
+    Class at this instance: Integer -> DayKind
+    Instance's signature:   Int -> DayKind
+  |
+7 |   fromInteger :: Int -> DayKind
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

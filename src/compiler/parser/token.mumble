@@ -449,9 +449,11 @@
       (setf *signature-wildcard?* '#t))
     (make tyvar (name name)))))
 
-;;; PartialTypeSignatures (GHC): a signature with a wildcard (_) is
-;;; dropped, and the type inferred (decl-parser.mumble).
+;;; PartialTypeSignatures (GHC): the signature being parsed has a wildcard
+;;; (_), and one for constraints (_ =>).  See type/partial-signatures.mumble.
 (define *signature-wildcard?* '#f)
+(define *constraints-wildcard?* '#f)
+(define *wildcard-count* 0)
 
 (define (token->integer) ; for integer
  (return+advance

@@ -72,18 +72,13 @@
     (let ((vars (parse-signdecl-vars)))
       (require-token \:\:
 		     (signal-missing-token "`::'" "signature declaration"))
-      (setf *signature-wildcard?* '#f)
       (setf *sig-visible-count* 0)
-      (let ((signature (parse-signature)))
+      (mlet (((signature partial) (parse-partial-signature)))
 	(when (> *sig-visible-count* 0)
 	  (dolist (v vars)
 	    (push (cons (var-ref-name v) *sig-visible-count*)
 		  *visible-forall-counts*)))
-	(if *signature-wildcard?*
-	    ;; a partial signature: dropped (PartialTypeSignatures)
-	    (begin (setf *signature-wildcard?* '#f)
-		   (make annotation-decls (annotations '())))
-	    (make signdecl (vars vars) (signature signature))))))))
+	(make signdecl (vars vars) (signature signature) (partial partial)))))))
  
 (define (parse-signdecl-vars)
   (token-case

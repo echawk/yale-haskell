@@ -100,7 +100,7 @@
 	(remember-context (tuple-2-2 s)
 	  (resolve-type-1 sig-type '() '#t)
 	  (when (instance-signature-conflict? type sig-type (instance-tyvars inst))
-	    (recoverable-error 'instance-signature
+	    (phase-error 'instance-signature
 	      "The instance's signature of ~A does not fit the class's.~%~
 	       Class at this instance: ~A~%~
 	       Instance's signature:   ~A"
@@ -199,7 +199,7 @@
 				       (funcall at (tuple-2-2 fd) others)
 				       env)
 			  'fail))
-	    (recoverable-error 'fundep-conflict
+	    (phase-error 'fundep-conflict
 	      "This instance disagrees with another one on what the class's~%~
 	       functional dependency decides:~%~A~%~A"
 	      (**mp-context (**class/def class) types)
@@ -1080,7 +1080,7 @@
   (when (and (haskell98?) (not (var-pat? (valdef-lhs decl)))
 	     (not (is-type? 'bang-pat (valdef-lhs decl))))
     (remember-context decl
-      (recoverable-error 'pattern-binding-in-instance
+      (phase-error 'pattern-binding-in-instance
 	"An instance defines each method by itself; this binds a pattern.")))
   (let ((decl-vars (collect-pattern-vars (valdef-lhs decl))))
     (dolist (var decl-vars)

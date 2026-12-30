@@ -1038,7 +1038,7 @@
 	   ;; scope over its body (*instance-method-sigs*)
 	   (when (haskell98?)
 	     (dolist (d decls)
-	       (when (is-type? 'signdecl d)
+	       (when (and (is-type? 'signdecl d) (not (memq (signdecl-partial d) '(types constraints))))
 		 (when (null? (ast-node-line-number (signdecl-signature d)))
 		   (setf (ast-node-line-number (signdecl-signature d))
 			 (ast-node-line-number d)))

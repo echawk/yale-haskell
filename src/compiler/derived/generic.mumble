@@ -14,6 +14,13 @@
 ;;; A constructor with existentials or a GADT's, and a data instance, get
 ;;; an instance without Rep (as DeriveAnyClass's).
 
+;;; ALG's constructors in the order of its declaration: for lists, [] and then
+;;; (:), as in the Report's, where PreludeLocal has them the other way.
+(define (source-constrs alg)
+  (if (eq? alg (core-symbol "List"))
+      (reverse (algdata-constrs alg))
+      (algdata-constrs alg)))
+
 (define (generic-class? class)
   (and (memq (def-name class) '(|Generic| |Generic1|))
        (eq? (def-module class) '|GHC.Generics|)))
@@ -56,7 +63,7 @@
        (lisp:every (lambda (con)
 		(and (null? (con-existential con))
 		     (not (con-gadt? con))))
-	      (algdata-constrs alg))))
+	      (source-constrs alg))))
 
 ;;; The instance, its Rep equation added (find-derivable-instances).
 
@@ -117,7 +124,7 @@
 		    (generic-symbol-type "main")
 		    (generic-bool-type (algdata-newtype? alg))))
 	    (generic-balance
-	     (map (lambda (con) (generic-con-rep con m1 a)) (algdata-constrs alg))
+	     (map (lambda (con) (generic-con-rep con m1 a)) (source-constrs alg))
 	     (**tycon/def (generic-def '|V1|) '())
 	     (lambda (l r) (**tycon/def (generic-def '|:+:|) (list l r))))))))
 
@@ -220,7 +227,7 @@
 
 (define (generic1-functor-tyvars alg a)
   (let ((vars '()))
-    (dolist (con (algdata-constrs alg))
+    (dolist (con (source-constrs alg))
       (dolist (ty (con-types con))
 	(setf vars (generic1-functor-tyvars-1 ty a vars))))
     (reverse vars)))
@@ -245,7 +252,7 @@
 (define (generic-fns alg one?)
   (let* ((a     (and one? (car (lisp:last (algdata-tyvars alg)))))
 	 (m1    (generic-con '|M1|))
-	 (cons  (algdata-constrs alg))
+	 (cons  (source-constrs alg))
 	 (n     (length cons))
 	 (paths (generic-sum-paths n)))
     (list

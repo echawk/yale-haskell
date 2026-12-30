@@ -26,7 +26,10 @@
    (vars (type (list var-ref)))
    (signature (type signature))
    ;; DefaultSignatures (GHC): `default m :: sig' in a class
-   (default? (type bool) (default '#f))))
+   (default? (type bool) (default '#f))
+   ;; a signature with gaps (type/partial-signatures.mumble): types, or
+   ;; constraints for one with an extra-constraints wildcard; else #f
+   (partial (type t) (default '#f))))
 
 ;;; ImplicitParams: ?x = e among a let's declarations (an ip-let).
 (define-struct ip-binding

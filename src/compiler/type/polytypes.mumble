@@ -121,6 +121,10 @@
 	'()
 	(mlet (((inst _) (instantiate-gtype/newvars sig)))
 	  (type-unify lhs-type inst '#f)
+	  (polytype-arguments-at decl inst)))))
+
+;;; The same for DECL's variable at type INST.
+(define (polytype-arguments-at decl inst)
 	  (let ((arg-types (arrow-argument-types inst))
 		(result '()))
 	    (dolist (def (valdef-definitions decl))
@@ -143,7 +147,7 @@
 		(when (and (not (var-pat? (car args))) (polytype-in? (prune (car types))))
 		  (setf result (append (pattern-polytype-vars (car args) (car types))
 				       result))))))
-	    result)))))
+	    result))
 
 ;;; The variable of (x :: forall a. t), or #f.
 (define (signature-pattern-var pat)
