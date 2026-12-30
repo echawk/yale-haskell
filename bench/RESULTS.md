@@ -1216,3 +1216,16 @@ they took, run in turn. Compiling happy takes 11.4 s for 11.0.
 back by each: 1.81 s to 0.29 s, 2,916 MB allocated to 520 (GHC -O2: 0.32 s).
 The Bluespec compiler, compiled by Yale Haskell, compiles its 4,900-line
 Prelude in 2.7 s of processor time for 3.1.
+
+## compare looks at each part once (YHS-6.14, 2026-12-30)
+
+nofib's programs do not change: the memory allocated is the same to 0.01%, and
+the time within what two runs differ by.  Two inputs of the Bluespec compiler,
+compiled by Yale Haskell, whose keys are deep trees with a `compare` made by
+hand:
+
+| input | before | after |
+|---|---|---|
+| bsc.bsc_examples/Misc.bs | 8 min | 1.2 s |
+| bsc.bsc_examples/trafficlight/TL8.bs | more than 90 s | 0.8 s |
+| bsc.bsv_examples/MacTestBench, mkTbEnv | more than 90 s | 11 s |
