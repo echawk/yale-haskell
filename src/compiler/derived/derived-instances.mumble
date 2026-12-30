@@ -109,13 +109,13 @@
 		(strategy
 		 (dynamic-let ((*standalone-context* (list '#t)))   ; none is declared
 		   (add-special-derived-instance alg (class-ref-class class-ref) strategy)))
-		((synonym-head-args target stand-args)
+		((deriving-head-args target stand-args d)
 		 ;; deriving instance C S, S = T Term: the instance at T Term,
 		 ;; as GHC's (Agda's Ord Level, Level = Level' Term, whose
 		 ;; PlusLevel's Ord is for PlusLevel' Term only)
 		 (let ((before insts)
 		       (modules-before (module-instance-defs *module*)))
-		   (dynamic-let ((*standalone-head-args* (synonym-head-args target stand-args)))
+		   (dynamic-let ((*standalone-head-args* (deriving-head-args target stand-args d)))
 		     (setf insts (derive-instance alg (class-ref-class class-ref) insts)))
 		   ;; (a derived class not among the standard ones goes
 		   ;; straight to the module: pandoc-types' deriving instance
@@ -124,22 +124,27 @@
 		   (when (and (eq? insts before)
 			      (not (eq? (module-instance-defs *module*) modules-before)))
 		     (let ((inst (car (module-instance-defs *module*)))
-			   (args (synonym-head-args target stand-args)))
+			   (args (deriving-head-args target stand-args d)))
 		       (dolist (c stand-ctx)
 			 (resolve-class (context-class c)))
 		       (setf (instance-head-args inst) args)
 		       (setf (instance-tyvars inst)
 			     (lisp:remove-duplicates (lisp:mapcan (function ast-tyvar-names) args)))
-		       (setf (instance-context inst) stand-ctx)))
+		       (setf (instance-context inst) stand-ctx)
+		       (when (pair? stand-mp)
+			 (setf (instance-mcontext inst) (resolve-mp-contexts stand-mp)))))
 		   (when (and (not (eq? insts before)) (pair? insts))
 		     (let ((inst (car insts))
-			   (args (synonym-head-args target stand-args)))
+			   (args (deriving-head-args target stand-args d)))
 		       (dolist (c stand-ctx)
 			 (resolve-class (context-class c)))
 		       (setf (instance-head-args inst) args)
 		       (setf (instance-tyvars inst)
 			     (lisp:remove-duplicates (lisp:mapcan (function ast-tyvar-names) args)))
-		       (setf (instance-context inst) stand-ctx)))))
+		       (setf (instance-context inst) stand-ctx)
+		       (setf (instance-declared-context? inst) '#t)
+		       (when (pair? stand-mp)
+			 (setf (instance-mcontext inst) (resolve-mp-contexts stand-mp)))))))
 		((and stand? (or (pair? stand-ctx) (pair? stand-mp))
 		      (standalone-newtype-deriving? alg (class-ref-class class-ref) stand-args))
 		 ;; GeneralizedNewtypeDeriving with the declared context and
@@ -244,6 +249,35 @@
 	      (via-method-decls (class-ref-class class-ref) via (**tycon/def alg args)))
 	(setf (instance-scoped-tyvars? inst) '#t)
 	(push inst (module-instance-defs *module*))))))
+
+;;; The head's arguments of the standalone deriving D, when its instance is
+;;; for them alone: a synonym's (synonym-head-args), or those of a type
+;;; with another standalone deriving of the same class (deriving instance
+;;; Show (Foo []); deriving instance Show (Foo Maybe)); else #f.
+(define (deriving-head-args target args d)
+  (or (synonym-head-args target args)
+      (and (pair? args)
+	   (lisp:some (lambda (a) (not (tyvar? a))) args)
+	   (or
+	    ;; (Data's methods need the fields' instances)
+	    (data-class? (class-ref-class (tuple-2-1 d)))
+	    (lisp:some
+	     (lambda (e)
+	      (and (not (eq? e d))
+		   (pair? (tuple-2-2 e)) (eq? (car (tuple-2-2 e)) '%stand)
+		   (eq? (class-ref-name (tuple-2-1 e)) (class-ref-name (tuple-2-1 d)))
+		   (eq? (cadr (tuple-2-2 e)) (cadr (tuple-2-2 d)))))
+	     (module-standalone-derivings *module*)))
+	   (begin
+	     (dolist (a args) (resolve-type-1 a '() '#t))
+	     args))))
+
+(define (resolve-mp-contexts mctx)
+  (dolist (c mctx)
+    (resolve-class (mp-context-class c))
+    (dolist (ty (mp-context-types c))
+      (resolve-type-1 ty '() '#t)))
+  mctx)
 
 ;;; For a synonym S a1 .. ak = T t1 .. tn applied to ARGS (S u1 .. um, m
 ;;; >= k), with a ti not a type variable: T's arguments, t1 .. tn with the

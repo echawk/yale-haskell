@@ -37,13 +37,24 @@
   (lisp:every (lambda (con)
 		(and (null? (con-existential con))
 		     (not (con-gadt? con))
-		     (lisp:every (lambda (ty) (data-field-ok? ty alg class 8))
+		     (lisp:every (lambda (ty) (data-field-ok? (standalone-field-type ty alg)
+							      alg class 8))
 				 (con-types con))))
 	      (algdata-constrs alg)))
+
+;;; A field's type at a standalone deriving's own head: deriving instance
+;;; Data (Foo Maybe), data Foo f = Foo (f Int).
+(define (standalone-field-type ty alg)
+  (let ((args (dynamic *standalone-head-args*)))
+    (if (and (pair? args) (eqv? (length args) (length (algdata-tyvars alg))))
+	(substitute-tyvars-simultaneously ty (algdata-tyvars alg) args)
+	ty)))
 
 (define (data-field-ok? ty alg class depth)
   (cond ((<= depth 0) '#f)
 	((tyvar? ty) '#t)
+	;; f (Fix f): a standalone deriving's context has it
+	((and (tyapp? ty) (dynamic *standalone-context*)) '#t)
 	((tycon? ty)
 	 (let ((def  (tycon-def ty)))
 	   (cond ((and (synonym? def) (synonym-family? def))

@@ -560,16 +560,31 @@
 		      (not (memq name (cdr i)))))
 		imports))))
 
+(define (prelude-spec-names entity)
+  (let* ((name (entity-name entity))
+	 (prelude (table-entry *modules* '|Prelude|))
+	 (group (and prelude (is-type? 'entity-abbreviated entity)
+		     (module-export-table prelude)
+		     (table-entry (module-export-table prelude) name)))
+	 (listed (cond ((is-type? 'entity-datatype entity)
+			(entity-datatype-constructors entity))
+		       ((is-type? 'entity-class entity)
+			(entity-class-methods entity))
+		       (else '()))))
+    (cons name (append (lisp:remove '|..| listed)
+		       (if group (map (function car) (cdr group)) '())))))
+
 ;;; Recorded by init-standard-module, before the import phase consumes
 ;;; the import declarations.  A module that imports the Prelude only
 ;;; qualified, or not at all with NoImplicitPrelude, imports no name of it.
+;;; Monad(..) names the class's methods too, Monad((>>=)) those listed.
 (define (record-prelude-import-specs mod)
   (let* ((imports (lisp:remove-if-not
 		   (lambda (i) (eq? (import-decl-module-name i) '|Prelude|))
 		   (module-imports mod)))
 	 (specs (map (lambda (i)
 		       (cons (import-decl-mode i)
-			     (map (function entity-name) (import-decl-specs i))))
+			     (lisp:mapcan (function prelude-spec-names) (import-decl-specs i))))
 		     (lisp:remove-if (function import-decl-qualified?) imports))))
     (setf (module-prelude-import-specs mod)
 	  (if (and (null? specs)

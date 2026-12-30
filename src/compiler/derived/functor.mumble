@@ -39,7 +39,8 @@
 	     "Instance ~A(~A) cannot be derived: ~A has no type parameter."
 	     class alg alg)
 	   insts)
-	  ((lookup-instance alg class)
+	  ((and (lookup-instance alg class)
+		(null? (dynamic *standalone-head-args*)))
 	   (signal-instance-exists alg class)
 	   insts)
 	  (else
