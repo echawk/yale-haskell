@@ -885,10 +885,13 @@
 
 ;;; The let ?x = e around placeholder P for ?x (one of P's local parameters),
 ;;; or #f: uses of ?x under different ones are not of one type.
+(define (implicit-parameter-class? class)
+  (and (eq? (def-name class) '|IP|)
+       (eq? class (prelude-modern-def '|IP|))))
+
 (define (implicit-parameter-binding p)
   (let ((class (mp-placeholder-class p)))
-    (and (eq? (def-name class) '|IP|)
-	 (eq? class (prelude-modern-def '|IP|))
+    (and (implicit-parameter-class? class)
 	 (lisp:find-if
 	  (lambda (param)
 	    (and (eq? (mp-param-class param) class)
@@ -1002,7 +1005,12 @@
 		 (eq? (mp-placeholder-exp p) '#f))
 	(let ((class (mp-placeholder-class p))
 	      (types (mp-placeholder-types p)))
-	  (when (and (some (function mp-type-generic?) types)
+	  (when (and (or (some (function mp-type-generic?) types)
+			 ;; ?x :: Int of a top-level function without a
+			 ;; signature: its callers give ?x
+			 (and (null? (dynamic *enclosing-decls*))
+			      (implicit-parameter-class? class)
+			      (not (implicit-parameter-binding p))))
 		     ;; (a quantified constraint is made where it is wanted)
 		     (not (qc-class? class))
 		     ;; a polymorphic argument's context gives it
