@@ -51,6 +51,9 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   program's name, and shows the line of the source when the file can be
   read.  **Changed text:** `head{PreludeList}: head []` is now
   `Prelude.head: empty list`, and the like.
+- **Comparisons:** `compare` of lists, tuples and derived types looks at each
+  part once.  It looked two or three times, and that at every level of
+  nesting when a type's `==` is made of its `compare`.
 - **Text encodings:** `hSetEncoding`, `hSetNewlineMode`, `mkTextEncoding` and
   `setLocaleEncoding` work (UTF-8, Latin-1, UTF-16, UTF-32 and others).
   **Changed:** a byte that is not text in a handle's encoding is an error
@@ -68,6 +71,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**
+  - `>=` and `>` were each other for tuples of eight parts or more.
   - A record pattern's fields are matched in the order they are written
     (`f T {y = True, x = True}` looks at `y` first), not the constructor's.
   - `Strict` makes the patterns of `do`, comprehensions, `case` and guards

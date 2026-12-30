@@ -267,12 +267,15 @@
     (lisp:funcall (lisp:intern "START-PROFILING" sprof)
 		  :mode (if (equal? (getenv "YALE_HASKELL_PROFILE") "alloc") :alloc :cpu)
 		  :sample-interval 0.001 :max-samples 200000)
-    (let ((report
+    (let* ((done?  '#f)
+	   (report
 	    (lambda ()
+	     (unless done?
+	      (setf done? '#t)
 	      (lisp:funcall (lisp:intern "STOP-PROFILING" sprof))
 	      (lisp:force-output)
 	      (lisp:funcall (lisp:intern "REPORT" sprof) :type :flat :max 40
-			    :stream lisp:*error-output*))))
+			    :stream lisp:*error-output*)))))
       (push report *exit-reports*)
       (lisp:unwind-protect (funcall thunk)
 	(funcall report))))

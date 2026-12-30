@@ -161,6 +161,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-6.11 | Numbers and tuples shown by ordinary code; Word to Double; small safe expressions computed at once | YHS-6.10 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.11.md`, `notes/YHS-1.8.review.md`. |
 | YHS-6.12 | Small functions inlined more; a recursive let's strict values in the order they need each other | YHS-6.11, YHS-3.25 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.12.md`, `notes/YHS-1.8.review.md`. |
 | YHS-6.13 | Values bound where they are used (float-in), and tests whose answer is known | YHS-6.12 | done | Added after the baseline (2026-12-30). See `notes/YHS-6.13.md`, `notes/YHS-1.9.review.md`. |
+| YHS-6.14 | compare looks at each part once; `>=` of large tuples | YHS-6.13, YHS-3.28 | done | Found by the Bluespec compiler (2026-12-30). See `notes/YHS-6.14.md`, `notes/YHS-1.9.review.md`. |
 | GATE-6 | Milestone 6 gate | YHS-6.1–6.4 | todo | |
 
 ## Milestone 7 — Runtime performance II
