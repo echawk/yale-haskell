@@ -33,7 +33,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   ImplicitParams, ApplicativeDo and QuantifiedConstraints work without the
   modern Prelude (YHS-1.14).
 - **Right programs that were refused** (YHS-1.15): of GHC's own programs that
-  are only compiled, 2,531 of 2,737 are accepted (2,349 before).  Polymorphic
+  are only compiled, 2,533 of 2,737 are accepted (2,349 before).  Polymorphic
   fields in GADT syntax, constraints and equalities in constructors' contexts,
   several standalone derivings of one type, `import Prelude hiding (Monad(..))`
   with the module's own `>>=`, superclasses that decide a type, pattern synonyms
@@ -117,7 +117,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   not defined is now an error.
 - **`-fdefer-type-errors`** and `-fdefer-typed-holes`: a type error is a
   warning, and an error when the program comes to it.
-- **GHC's testsuite:** 875 of the 1,054 programs that
+- **GHC's testsuite:** 890 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**
