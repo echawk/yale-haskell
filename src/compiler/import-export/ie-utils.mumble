@@ -188,4 +188,6 @@
   (let ((tdef (resolve-toplevel-name name)))
     (when (or (algdata? tdef) (synonym? tdef))
       (setf (tycon-def-fixity tdef) fixity))
+    (when (class? tdef)
+      (setf (class-fixity tdef) fixity))
     (setf (table-entry *fixity-table* name) fixity)))

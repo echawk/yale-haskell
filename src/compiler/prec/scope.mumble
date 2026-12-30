@@ -698,6 +698,7 @@
 	   (setf (caddr entry) (lift-view-pat (view-pat-pattern p) box))
 	   (make var-pat (var (generated-var-ref name)))))
 	((is-type? 'pcon p)
+	 (view-constrained-fields p)
 	 (setf (pcon-pats p) (map (lambda (q) (lift-view-pat q box)) (pcon-pats p)))
 	 p)
 	((is-type? 'list-pat p)
@@ -712,6 +713,33 @@
 	((is-type? 'sig-pat p)
 	 (setf (sig-pat-pattern p) (lift-view-pat (sig-pat-pattern p) box)) p)
 	(else p)))
+
+;;; A field whose type has a constraint of its own (newtype a :- b = Sub (a =>
+;;; Dict b)) is a function of dictionaries: a constructor's pattern on it,
+;;; Sub Dict, matches what a use of the field gives, as Sub ((\\x -> x) ->
+;;; Dict) does.
+(predefine (constrained-polytype? type))  ; in type/polytypes.mumble
+(define (view-constrained-fields p)
+  (let ((sig (and (con? (pcon-con p)) (not (eq? (pcon-con p) *undefined-def*))
+		  (con-signature (pcon-con p)))))
+    (when (and (gtype? sig) (lisp:some (function constructor-pattern?) (pcon-pats p)))
+      (let ((types (arrow-argument-types (gtype-type sig))))
+	(when (eqv? (length types) (length (pcon-pats p)))
+	  (setf (pcon-pats p)
+		(map (lambda (q ty)
+		       (if (and (constructor-pattern? q) (constrained-polytype? (prune ty)))
+			   (let ((x (string->symbol (format '#f "field%~A" (incf *view-pattern-count*)))))
+			     (make view-pat
+				   (fn (make lambda
+					     (pats (list (make var-pat (var (generated-var-ref x)))))
+					     (body (generated-var-ref x))))
+				   (pattern q)))
+			   q))
+		     (pcon-pats p) types)))))))
+
+(define (constructor-pattern? q)
+  (or (is-type? 'pcon q)
+      (and (is-type? 'bang-pat q) (constructor-pattern? (bang-pat-pattern q)))))
 
 ;;; A generator whose pattern (once massaged) has views becomes a
 ;;; generator of a variable followed by one for each view: pat <- f v in

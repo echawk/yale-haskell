@@ -1,0 +1,8 @@
+C [True,False,True,False,True,True,True,True,True,False,True,True,True,True,False,True,True]
+D (True,False)
+M [True,True,False,True,False,True,True]
+Any True
+Show (True,False,True)
+Monad (True,True,True,True)
+own (True,False)
+counts [5,3,1,0,0,1,0]

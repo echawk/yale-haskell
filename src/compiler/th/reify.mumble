@@ -74,7 +74,10 @@
 		  (ns (substring arg 0 i))
 		  (modname (substring arg (1+ i) j))
 		  (occ (substring arg (1+ j) (string-length arg)))
-		  (f (or (and parent
+		  (f (or ;; (GHC's own, from its built-in names)
+			 (and (string=? occ "->")
+			      (make fixity (associativity 'r) (precedence -1)))
+			 (and parent
 			      (or (string=? modname "")
 				  (string=? modname (symbol->string (module-name parent))))
 			      (own-fixity occ parent))
@@ -82,12 +85,30 @@
 			   (cond ((var? def) (var-fixity def))
 				 ((con? def) (con-fixity def))
 				 ((or (algdata? def) (synonym? def)) (tycon-def-fixity def))
+				 ((class? def) (class-fixity def))
 				 (else '#f))))))
 	     (if f
 		 (format '#f "~A ~A" (fixity-precedence f)
 			 (case (fixity-associativity f)
 			   ((l) "l") ((r) "r") (else "n")))
 		 "")))
+	  ((string=? what "synonym")
+	   ;; whether NAMESPACE, MODULE and NAME, a line each, is a type synonym
+	   (let* ((i (lisp:position #\newline arg))
+		  (j (lisp:position #\newline arg :start (1+ i)))
+		  (modname (substring arg (1+ i) j))
+		  (occ (substring arg (1+ j) (string-length arg)))
+		  (own (and parent
+			    (or (string=? modname "")
+				(string=? modname (symbol->string (module-name parent))))
+			    (lisp:find occ (module-synonyms parent)
+				       :key (lambda (sd) (simple-occ (synonym-decl-simple sd)))
+				       :test (function string=?)))))
+	     (if (if own
+		     (not (synonym-decl-family? own))
+		     (let ((def (reify-lookup (substring arg 0 i) modname occ)))
+		       (and (synonym? def) (not (synonym-family? def)))))
+		 "yes" "")))
 	  (else ""))))
 
 ;;; The fixity the module whose splice runs declares for OCC, or #f.
@@ -187,6 +208,7 @@
 
 (define (reify-def def)
   (cond ((algdata? def) (lisp:format lisp:nil "(tycon ~A)" (reify-algdata def)))
+	((and (synonym? def) (synonym-family? def)) (reify-family def))
 	((synonym? def)
 	 (if (synonym-body def)
 	     (lisp:format lisp:nil "(tycon (syn ~A (~{~S~^ ~}) ~A))"
@@ -215,8 +237,102 @@
   (mlet (((modu occ) (th-global-name def)))
     (lisp:format lisp:nil "(g ~A ~S ~S)" ns modu occ)))
 
-;;; A class: (class NAME (TV ..) (SUPER ..) ((METHOD TYPE) ..) (INSTTYPE ..)),
-;;; an instance's type its type constructor applied to its variables.
+;;; A type family, or a data family: (family WHAT NAME (TV ..) (INST ..)),
+;;; WHAT open, closed or data; an instance is (eq LHS RHS), or (data LHS DEC)
+;;; with DEC the data type that stands for it.
+(define (reify-family def)
+  (let ((name (reify-name def "tc")))
+    (lisp:format lisp:nil "(family ~A ~A (~{~S~^ ~}) (~{~A~^ ~}))"
+	    (cond ((eq? (synonym-family? def) 'data) "data")
+		  ((reify-closed-family? def) "closed")
+		  (else "open"))
+	    name
+	    (map (function symbol->string) (synonym-args def))
+	    (append
+	     (map (lambda (e)
+		    (reify-family-instance name (tuple-2-1 e) (tuple-2-2 e) '#f))
+		  (synonym-equations def))
+	     (reify-own-equations (def-name def) name)))))
+
+(define (reify-family-instance name args rhs mod)
+  (let ((lhs (reify-apply (lisp:format lisp:nil "(con ~A)" name)
+			  (map (function reify-ast-type) args)))
+	(decl (and mod (tycon? rhs)
+		   (lisp:find-if (lambda (dd)
+				   (eq? (tycon-name (data-decl-simple dd)) (tycon-name rhs)))
+				 (module-algdatas mod)))))
+    (cond (decl (lisp:format lisp:nil "(data ~A ~A)" lhs (reify-data-decl decl mod)))
+	  ((and (tycon? rhs) (algdata? (tycon-def rhs)) (algdata-data-family (tycon-def rhs)))
+	   (lisp:format lisp:nil "(data ~A ~A)" lhs (reify-algdata (tycon-def rhs))))
+	  (else (lisp:format lisp:nil "(eq ~A ~A)" lhs (reify-ast-type rhs))))))
+
+;;; The instances of the family named FAM that the module whose splice runs
+;;; declares.
+(define (reify-own-equations fam name)
+  (let ((mod (dynamic *splice-parent*)))
+    (if (not mod)
+	'()
+	(lisp:mapcan (lambda (e)
+		       (let ((lhs (tuple-2-1 e)) (rhs (tuple-2-2 e)))
+			 (if (and (tycon? lhs) (eq? (tycon-name lhs) fam)
+				  (not (pair? rhs)))	; (an associated type's default)
+			     (list (reify-family-instance name (tycon-args lhs) rhs mod))
+			     '())))
+		     (module-type-equations mod)))))
+
+(define (reify-closed-family? def)
+  (let ((m (table-entry *modules* (def-module def))))
+    (and m
+	 (lisp:some (lambda (d)
+		      (and (synonym-decl-closed? d)
+			   (eq? (tycon-name (synonym-decl-simple d)) (def-name def))))
+		    (module-synonyms m)))))
+
+;;; An instance: (inst (PRED ..) HEAD), its head the class applied.
+(define (reify-instance class types context mcontext)
+  (lisp:format lisp:nil "(inst (~{~A~^ ~}) ~A)"
+	  (append (map (function reify-ast-context) context)
+		  (map (function reify-mp-context) mcontext))
+	  (reify-apply (lisp:format lisp:nil "(con ~A)" class) types)))
+
+(define (reify-mp-context c)
+  (if (eq? (class-ref-name (mp-context-class c)) '|%TypeEq|)
+      (reify-apply "(equality)" (map (function reify-ast-type) (mp-context-types c)))
+      (reify-apply (lisp:format lisp:nil "(con ~A)"
+				(reify-class-name (class-ref-name (mp-context-class c))))
+		   (map (function reify-ast-type) (mp-context-types c)))))
+
+;;; The instances of the class named NAME (CLASS is its description) that
+;;; the module whose splice runs declares or derives.
+(define (reify-own-instances name class)
+  (let ((mod (dynamic *splice-parent*))
+	(named? (lambda (ref) (eq? (class-ref-name ref) name))))
+    (if (not mod)
+	'()
+	(append
+	 (lisp:mapcan (lambda (i)
+			(if (funcall named? (instance-decl-class i))
+			    (list (reify-instance
+				   class
+				   (map (function reify-ast-type)
+					(if (null? (instance-decl-types i))
+					    (list (instance-decl-simple i))
+					    (instance-decl-types i)))
+				   (instance-decl-context i) (instance-decl-mcontext i)))
+			    '()))
+		      (module-instances mod))
+	 (lisp:mapcan (lambda (dd)
+			(if (or (lisp:some named? (data-decl-deriving dd))
+				(lisp:some (lambda (d) (and (class-ref? (tuple-2-1 d))
+							    (funcall named? (tuple-2-1 d))))
+					   (data-decl-special-derivings dd)))
+			    (list (reify-instance
+				   class (list (reify-ast-type (data-decl-simple dd)))
+				   '() '()))
+			    '()))
+		      (module-algdatas mod))))))
+
+;;; A class: (class NAME (TV ..) (SUPER ..) ((METHOD TYPE) ..) (INST ..)).
 (define (reify-class def)
   (lisp:format lisp:nil "(class ~A (~{~S~^ ~}) (~{~A~^ ~}) (~{~A~^ ~}) (~{~A~^ ~}))"
 	  (reify-name def "tc")
@@ -231,20 +347,37 @@
 						  (reify-gtype ty '())))
 			       '())))
 		       (class-method-vars def))
-	  (lisp:mapcan (lambda (inst)
-			 (let ((alg (instance-algdata inst)))
-			   (if (and alg (not (mp-class? def)))
-			       (list (reify-apply
-				      (reify-tycon alg)
-				      (map (lambda (v)
-					     (lisp:format lisp:nil "(var ~S)" (symbol->string v)))
-					   (instance-tyvars inst))))
-			       '())))
-		       ;; (an instance may be listed twice: once per interface
-		       ;; that brought it)
-		       (lisp:remove-duplicates (class-instances def)
-					       :key (function instance-algdata)
-					       :from-end '#t))))
+	  ;; (an instance may be listed twice: once per interface that brought
+	  ;; it)
+	  (lisp:remove-duplicates
+	   (append
+	   (lisp:mapcan (lambda (inst)
+			  (let ((types (reify-instance-types inst)))
+			    (if (null? types)
+				'()
+				(list (reify-instance (reify-name def "tc") types
+						      (instance-context inst)
+						      (instance-mcontext inst))))))
+			(class-instances def))
+	   (reify-own-instances (def-name def) (reify-name def "tc")))
+	   :test (function lisp:equal) :from-end '#t)))
+
+(define (reify-instance-types inst)
+  (let ((alg (instance-algdata inst)))
+    (cond ((not (null? (instance-mp-types inst)))
+	   (map (function reify-ast-type) (instance-mp-types inst)))
+	  (alg
+	   (list (reify-apply
+		  (reify-tycon alg)
+		  (if (null? (instance-head-args inst))
+		      (map (lambda (v)
+			     (lisp:format lisp:nil "(var ~S)" (symbol->string v)))
+			   (instance-tyvars inst))
+		      (map (function reify-ast-type) (instance-head-args inst))))))
+	  ((null? (instance-tyvars inst)) '())
+	  ;; (an instance for every type)
+	  (else (list (lisp:format lisp:nil "(var ~S)"
+				   (symbol->string (car (instance-tyvars inst)))))))))
 
 ;;; An algdata's description: its type variables are its own names; each
 ;;; constructor's signature numbers them as they appear in it, so the
@@ -367,13 +500,7 @@
       (lisp:format lisp:nil "(forall (~{~S~^ ~}) (~{~A~^ ~}~{ ~A~}) ~A)"
 	      (map (function symbol->string) tyvars)
 	      (map (function reify-ast-context) context)
-	      (map (lambda (c)
-		     (if (eq? (class-ref-name (mp-context-class c)) '|%TypeEq|)
-			 (reify-apply "(equality)" (map (function reify-ast-type) (mp-context-types c)))
-			 (reify-apply (lisp:format lisp:nil "(con ~A)"
-					      (reify-class-name (class-ref-name (mp-context-class c))))
-				      (map (function reify-ast-type) (mp-context-types c)))))
-		   mcontext)
+	      (map (function reify-mp-context) mcontext)
 	      type)))
 
 (define (reify-ast-context c)
@@ -454,6 +581,11 @@
 			      (and (memq (tycon-name (data-decl-simple dd)) (list sym csym))
 				   (lisp:format lisp:nil "(tycon ~A)" (reify-data-decl dd mod))))
 			    (module-algdatas mod))
+		 (lisp:some (lambda (sd)
+			      (and (memq (tycon-name (synonym-decl-simple sd)) (list sym csym))
+				   (synonym-decl-family? sd)
+				   (reify-own-family sd (same-module-name mod "tc" occ))))
+			    (module-synonyms mod))
 		 (lisp:some (lambda (sd)
 			      (and (memq (tycon-name (synonym-decl-simple sd)) (list sym csym))
 				   (lisp:format lisp:nil "(tycon (syn ~A (~{~S~^ ~}) ~A))"
@@ -564,12 +696,17 @@
 				    (signdecl-vars d))
 			       '()))
 			 (class-decl-decls cd))
-	    (lisp:mapcan (lambda (i)
-			   (if (and (eq? (class-ref-name (instance-decl-class i)) name)
-				    (null? (instance-decl-types i)))
-			       (list (reify-ast-type (instance-decl-simple i)))
-			       '()))
-			 (module-instances mod)))))
+	    (reify-own-instances name (same-module-name mod "tc" occ)))))
+
+;;; A family of the module, from its declaration.
+(define (reify-own-family sd name)
+  (lisp:format lisp:nil "(family ~A ~A (~{~S~^ ~}) (~{~A~^ ~}))"
+	  (cond ((eq? (synonym-decl-family? sd) 'data) "data")
+		((synonym-decl-closed? sd) "closed")
+		(else "open"))
+	  name
+	  (map (function symbol->string) (simple-tyvar-list (synonym-decl-simple sd)))
+	  (reify-own-equations (tycon-name (synonym-decl-simple sd)) name)))
 
 (define (remove-con-prefix/maybe s)
   (if (has-con-prefix? s) (remove-con-prefix s) s))

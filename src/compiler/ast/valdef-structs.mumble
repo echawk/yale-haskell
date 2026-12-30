@@ -216,9 +216,9 @@
 
 (define-struct view-pat  ;; (f -> pat) inside a pattern synonym's pattern
   (include apat)         ;; (ViewPatterns); F is a var-ref to a function the
-  (predicate view-pat?)  ;; parser made top-level.  The scope phase turns a
+  (predicate view-pat?)  ;; parser made top-level (or scope.mumble's identity).  The scope phase turns a
   (slots                 ;; use into a variable and a pattern guard.
-   (fn (type var-ref))
+   (fn (type exp))
    (pattern (type pattern))))
 
 (define-struct splice-pat  ;; $(e), $x or [q|text|] in a pattern (TemplateHaskell,

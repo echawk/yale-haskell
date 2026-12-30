@@ -881,6 +881,7 @@
 	 (tdef (resolve-toplevel-name name))
 	 (local (or (get-local-fixity name)
 		    (and (or (algdata? tdef) (synonym? tdef)) (tycon-def-fixity tdef))
+		    (and (class? tdef) (class-fixity tdef))
 		    (get-local-fixity con-name)))
 	 (con (and (not local) (resolve-toplevel-name con-name))))
     (or local

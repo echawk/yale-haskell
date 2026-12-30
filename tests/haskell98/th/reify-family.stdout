@@ -1,0 +1,7 @@
+open F1; F(Int) = Bool; F([](a)) = Maybe(a)
+data DF1; DF(Int) = DI0 DJ1; new DF([](a)) = DL1
+closed Cl1; Cl(Int) = Bool; Cl(a) = Char
+Just (Fixity 1 InfixL)
+Just (Fixity 6 InfixR)
+Just (Fixity (-1) InfixR)
+Nothing
