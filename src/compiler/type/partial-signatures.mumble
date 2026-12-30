@@ -74,14 +74,13 @@
 
 ;;; The names of SIG's own type variables, gaps apart, in LINK's bindings.
 (define (partial-signature-names link)
-  (let ((outer (map (function tuple-2-1) (dynamic *scoped-tyvars*))))
-    (lisp:remove-if (lambda (b)
-		      (or (gap-name? (tuple-2-1 b) (car link))
-			  (lisp:some (lambda (s)
-				       (and (eq? (tuple-2-1 s) (tuple-2-1 b))
-					    (eq? (tuple-2-2 s) (tuple-2-2 b))))
-				     (dynamic *scoped-tyvars*))))
-		    (reverse (cadr link)))))
+  (lisp:remove-if (lambda (b)
+		    (or (gap-name? (tuple-2-1 b) (car link))
+			(lisp:some (lambda (s)
+				     (and (eq? (tuple-2-1 s) (tuple-2-1 b))
+					  (eq? (tuple-2-2 s) (tuple-2-2 b))))
+				   (dynamic *scoped-tyvars*))))
+		  (reverse (cadr link))))
 
 ;;; Before the definition is generalized: its signature's variables are
 ;;; variables, and different ones; the classes they need are written, or a

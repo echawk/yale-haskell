@@ -143,6 +143,8 @@
 			       (tycon-args t1) (tycon-args t2)))))
 	  (else '#f))))
 
+(predefine (expand-synonym type))  ; in derived/derived-instances.mumble
+
 ;;; TYPE with the synonyms at its head expanded, but for one of a polytype.
 (define (expand-data-synonyms type depth)
   (if (and (> depth 0) (tycon? type) (synonym? (tycon-def type))

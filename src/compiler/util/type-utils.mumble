@@ -642,6 +642,8 @@
        (mlet (((pats _) (equation-instance e)))
 	 (eq? (ntypes-unify pats args '()) 'apart))))
 
+(predefine (ast-tyvar-names type))      ; in parser/typedecl-parser.mumble
+
 ;;; An equation's patterns and result with new type variables.
 (define (equation-instance e)
   (let ((env (map (lambda (v) (tuple v (**ntyvar)))

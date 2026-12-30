@@ -17,7 +17,8 @@
 ;;; e :: _ -> Int is let it :: _ -> Int; it = e in it
 ;;; (type/partial-signatures.mumble).
 (define (partially-signed-exp exp signature partial)
-  (let ((ref (lambda () (make var-ref (name '|this expression|) (var *undefined-def*)))))
+  (let ((ref (lambda () (make var-ref (name '|this expression|) (infix? '#f)
+			      (var *undefined-def*)))))
     (make let
 	  (decls (list (make signdecl (vars (list (funcall ref)))
 			     (signature signature) (partial partial))

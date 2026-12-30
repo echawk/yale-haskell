@@ -133,7 +133,6 @@
 ;;; of polytype-arguments' instance that are still free are made TYVARS2's,
 ;;; those of the instance that the definition is checked against, if they are
 ;;; not in the definition's TYPE.
-(define *polytype-instance-tyvars* (lisp:make-hash-table :test (function lisp:eq)))
 
 (define (link-instance-tyvars tyvars tyvars2 type)
   (when (eqv? (length tyvars) (length tyvars2))
