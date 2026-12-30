@@ -957,10 +957,13 @@
 
 (define (propagate-instance-contexts inst contexts tyvars args)
   (or (null? contexts)
-      (and (propagate-type-context inst
+      (and (or (not (memq (context-tyvar (car contexts)) tyvars))
+	       ;; (a variable of a parameter's kind, newtype W (x :: Proxy a) =
+	       ;; W (Maybe a): it has no argument here)
+	       (propagate-type-context inst
 	      (class-ref-class (context-class (car contexts)))
 	      (find-corresponding-tyvar
-	       (context-tyvar (car contexts)) tyvars args))
+	       (context-tyvar (car contexts)) tyvars args)))
 	   (propagate-instance-contexts inst (cdr contexts) tyvars args))))
 
 ;;; Given the t(i) and the v(i), return the t corresponding to a v.

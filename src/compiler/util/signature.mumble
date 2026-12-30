@@ -447,12 +447,17 @@
 	  (push v vars)))))
   vars)
 
+;;; A class that is its own superclass's superclass at another type (class
+;;; Boolean (Logic a) => Eq a, class Eq a => .. => Boolean a: GHC's
+;;; UndecidableSuperClasses) gives constraints without end: those of one
+;;; turn are taken, and one more's.
 (define (with-mp-mp-superclasses mcontext)
-  (let ((work mcontext)
+  (let ((work (map (lambda (c) (list c)) mcontext))	; (constraint . classes it came by)
 	(n 0))
     (do () ((or (null? work) (> n 64)))
-      (let* ((c (car work))
-	     (class (class-ref-class (mp-context-class c))))
+      (let* ((c (car (car work)))
+	     (class (class-ref-class (mp-context-class c)))
+	     (path (cons class (cdr (car work)))))
 	(setf work (cdr work))
 	(incf n)
 	(when (class? class)
@@ -472,15 +477,16 @@
 	    (let ((types (map (lambda (p)
 				(instantiate-mp-super-template p (mp-context-types c)))
 			      (tuple-2-2 s))))
-	      (when (not (lisp:some
-			  (lambda (c2)
-			    (and (eq? (class-ref-class (mp-context-class c2)) (tuple-2-1 s))
-				 (every (function ast-types-equal?)
-					(mp-context-types c2) types)))
-			  mcontext))
+	      (when (and (< (lisp:count (tuple-2-1 s) path) 2)
+			 (not (lisp:some
+			       (lambda (c2)
+				 (and (eq? (class-ref-class (mp-context-class c2)) (tuple-2-1 s))
+				      (every (function ast-types-equal?)
+					     (mp-context-types c2) types)))
+			       mcontext)))
 		(let ((new (**mp-context (**class/def (tuple-2-1 s)) types)))
 		  (setf mcontext (append mcontext (list new)))
-		  (setf work (append work (list new))))))))))
+		  (setf work (append work (list (cons new path)))))))))))
     mcontext))
 
 ;;; tdecl/class.mumble's mp-super-template at the context's types.

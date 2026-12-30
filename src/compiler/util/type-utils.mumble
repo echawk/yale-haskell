@@ -344,6 +344,11 @@
 		;; back (mp-classes.mumble's given-family-reduction)
 		((lisp:some (lambda (s) (ntype-identical? s r)) (cons type seen))
 		 type)
+		;; or by a synonym (Code a ~ '[ '[W a]], type W a = Head (Head
+		;; (Code a))), or do not close: GHC gives up after 200 steps
+		((or (lisp:some (lambda (s) (ntype-identical? s type)) seen)
+		     (> (length seen) 200))
+		 type)
 		(else (expand-ntype-synonym/seen r (cons type seen)))))
 	;; over-applied (type R = Either String; R a): the expansion
 	;; applied to the arguments beyond the synonym's own
@@ -596,7 +601,11 @@
 		      (let ((a (prune a)))
 			(if (and (family-app? a)
 				 (not (eq? (reduce-family-app a) 'stuck)))
-			    (begin (setf changed '#t) (prune (expand-ntype-synonym a)))
+			    (let ((e (prune (expand-ntype-synonym a))))
+			      ;; (as it was where equations go round)
+			      (when (not (ntype-identical? e a))
+				(setf changed '#t))
+			      e)
 			    a)))
 		    (ntycon-args type))))
     (if changed
@@ -708,7 +717,43 @@
 		    (match-family-patterns (tycon-args pat) (ntycon-args type) env))
 		   ((ntycon? type) 'fail)
 		   (else 'stuck))))
+	  ((and (tyapp? pat) (tyvar? (tyapp-fun pat)))
+	   (match-application-pattern pat (if (ntycon? type) (expand-ntype-synonym type) type) env))
 	  (else 'stuck))))
+
+;;; F (f a) = ..: any application matches, of a type constructor or not, but
+;;; for a family's that is not reduced yet; a literal type is none.
+(define (match-application-pattern pat type env)
+  (let* ((n (length (tyapp-args pat)))
+	 (match (lambda (args head)
+		  (let ((k (- (length args) n)))
+		    (if (< k 0)
+			'fail
+			(match-family-patterns (cons (tyapp-fun pat) (tyapp-args pat))
+					       (cons (funcall head (list-head args k))
+						     (list-tail args k))
+					       env))))))
+    (cond ((and (ntycon? type)
+		(or (not (family-app? type)) (data-family-def? (ntycon-tycon type)))
+		(not (algdata-instance-type? type)))
+	   (if (memq (ntycon-tycon type)
+		     (list (core-symbol "TypeNat") (core-symbol "TypeSymbol")
+			   (core-symbol "TypeChar")))
+	       'fail
+	       (funcall match (ntycon-args type)
+			(lambda (args) (**ntycon (ntycon-tycon type) args)))))
+	  ((and (ntyapp? type) (>= (length (ntyapp-args type)) n))
+	   (funcall match (ntyapp-args type)
+		    (lambda (args)
+		      (if (null? args)
+			  (ntyapp-fun type)
+			  (apply-ntype (ntyapp-fun type) args)))))
+	  (else 'stuck))))
+
+;;; A data family instance's own type (GMap:6 TyTy).
+(define (algdata-instance-type? type)
+  (and (algdata? (ntycon-tycon type))
+       (algdata-data-family (ntycon-tycon type))))
 
 ;;; Two types a repeated pattern variable matched: same, apart (different
 ;;; type constructors somewhere), or unknown.

@@ -217,9 +217,14 @@
    (else
     (let* ((type (parse-atype))
 	   (args (parse-atype-list)))
-      (if (and (not (null? args)) (tycon? type))
-	  (apply-ast-type type args)   ; `(->) r', `[] a', `(,) a b'
-	  type)))))
+      (cond ((null? args) type)
+	    ((tycon? type)
+	     (apply-ast-type type args))   ; `(->) r', `[] a', `(,) a b'
+	    ((tyvar? type)
+	     (**tyapp type args))	   ; (f :: k -> Type) a, (f) a
+	    ((tyapp? type)
+	     (**tyapp (tyapp-fun type) (append (tyapp-args type) args)))
+	    (else type))))))
 
 (define (at-type-wildcard?)
   (and (haskell98?) (eq-token? '\_)))

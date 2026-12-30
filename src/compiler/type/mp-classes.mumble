@@ -230,8 +230,10 @@
 (define (reduce-mp-type type)
   (let ((type (prune type)))
     (cond ((ntycon? type)
-	   (let ((e (prune (expand-ntype-synonym type))))
-	     (if (eq? e type) type (reduce-mp-type e))))
+	   ;; (a constructor's application is as far as it goes, also where
+	   ;; given equalities go round)
+	   (let ((e (expand-ntype-synonym type)))
+	     (if (ntycon? e) e (reduce-mp-type e))))
 	  ;; an application of a variable bound to a type constructor (t n,
 	  ;; t ReaderT r) is that constructor's application
 	  ((and (ntyapp? type) (ntycon? (prune (ntyapp-fun type))))
