@@ -580,8 +580,10 @@
 	 (instance-context inst) (instance-mcontext inst) tyvars))
   (setf (instance-context inst)
 	(append (instance-context inst)
+		;; (class Show a => D c a; class D Int a => X a: X a gives
+		;; Show a too, by way of D Int a)
 		(instance-head-mp-super-contexts
-		 (instance-context inst) mcontext tyvars))))
+		 (instance-context inst) (instance-mcontext inst) tyvars))))
 
 (define (instance->def-2 inst-decl)
  (recover-errors '#f

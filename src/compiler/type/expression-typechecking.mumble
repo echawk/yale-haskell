@@ -894,6 +894,8 @@
 ;;; leaves out (f in class G f r where g :: Functor h => r -> h r, used as
 ;;; g @f) is tied here by the constraints, or the instance's own constraint
 ;;; G f r would look like one of the method's.
+(predefine (equal-once-tied? pt wt pts wts))   ; in mp-classes.mumble
+
 (define (tie-ambiguous-tyvars ntype ocontexts omps vcontexts vmps)
   (let* ((free (ntype-free-tyvars ntype))
 	 (ambiguous? (lambda (ty)
@@ -909,7 +911,8 @@
 				   (or (mp-type-equal? t1 t2) (funcall ambiguous? t2)
 				       ;; (P (T f l) f l, T a family: equal
 				       ;; once the f's are)
-				       (family-app? (prune t2))))
+				       (and (family-app? (prune t2))
+					    (equal-once-tied? t1 t2 (tuple-2-2 om) (tuple-2-2 m)))))
 				 (tuple-2-2 om) (tuple-2-2 m))))
 		   omps)))
 	  (when om

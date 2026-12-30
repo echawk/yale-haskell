@@ -1958,6 +1958,22 @@
   (lisp:some (lambda (r) (occurs-in-type v (prune (cdr r))))
 	     (dynamic *gadt-index-refinements*)))
 
+;;; Whether PT and WT are equal once the variables that WTS has bare are
+;;; the types of PTS there.
+(define (equal-once-tied? pt wt pts wts)
+  (let ((pt (prune pt)) (wt (prune wt)))
+    (cond ((ntyvar? wt)
+	   (let ((tied '#f))
+	     (dolist2 (p pts) (w wts)
+	       (when (eq? (prune w) wt) (setf tied p)))
+	     (mp-type-equal? pt (or tied wt))))
+	  ((and (ntycon? wt) (ntycon? pt))
+	   (and (eq? (ntycon-tycon wt) (ntycon-tycon pt))
+		(eqv? (length (ntycon-args wt)) (length (ntycon-args pt)))
+		(every (lambda (p w) (equal-once-tied? p w pts wts))
+		       (ntycon-args pt) (ntycon-args wt))))
+	  (else (mp-type-equal? pt wt)))))
+
 (define (find-only-mp-param params class types)
   (let ((candidates
 	 (lisp:remove-if-not
@@ -1970,9 +1986,8 @@
 					 (gadt-equal-types? pt wt)))
 				;; (P (T f l) f l, T a family: equal once
 				;; f and l are)
-				(and (family-app? wt) (family-app? (prune pt))
-				     (eq? (ntycon-tycon wt) (ntycon-tycon (prune pt)))
-				     (not (null? (collect-tyvars wt))))
+				(and (family-app? wt)
+				     (equal-once-tied? pt wt (mp-param-types param) types))
 				(mp-type-equal? pt wt))))
 			(mp-param-types param) types)))
 	  params)))
