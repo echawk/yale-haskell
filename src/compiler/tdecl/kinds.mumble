@@ -165,12 +165,12 @@
 (define (tuple-of-any-kind? type def)
   (and (algdata-real-tuple? def)
        (or (module-extension? "DataKinds")
-       (some (lambda (a)
-	       (and (tycon? a)
-		    (let ((d (tycon-def a)))
-		      (or (not (tycon-def? d))
-			  (and (synonym? d) (pair? (synonym-constraints d)))))))
-	     (tycon-args type)))))
+	   (some (lambda (a)
+		   (and (tycon? a)
+			(let ((d (tycon-def a)))
+			  (or (not (tycon-def? d))
+			      (and (synonym? d) (pair? (synonym-constraints d)))))))
+		 (tycon-args type)))))
 
 (define (apply-kind type kind args)
   (let ((given 0))
@@ -349,9 +349,15 @@
 ;;; A signature of the program, resolved.
 
 (define (check-signature-kinds signature)
-  (dynamic-let ((*kind-env* '()))
-    (check-context-kinds (signature-context signature) (signature-mcontext signature))
-    (check-kind (signature-type signature) '*)))
+  (when (not (kind-checks-off?))
+    (dynamic-let ((*kind-env* '()))
+      (check-context-kinds (signature-context signature) (signature-mcontext signature))
+      (check-kind (signature-type signature) '*))))
+
+;;; YALE_HASKELL_KINDS=0 lets every program through: should a right one be
+;;; refused.
+(define (kind-checks-off?)
+  (equal? (getenv "YALE_HASKELL_KINDS") "0"))
 
 (define (check-instance-kinds decl)
   (remember-context decl
@@ -470,7 +476,7 @@
 	  (module-classes module)))
 
 (define (check-module-kinds modules)
-  (when (not (env-flag? "YALE_HASKELL_NO_KINDS"))
+  (when (not (kind-checks-off?))
     (let ((home (make-table)) (decls '()))
       (dolist (m modules)
 	(dolist (d (kinded-declarations m))

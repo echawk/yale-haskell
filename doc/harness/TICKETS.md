@@ -68,6 +68,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-1.8 | Why an instance cannot be derived | — | done | The message names the field, the missing instance and a remedy. See `notes/YHS-1.8.md`, `notes/YHS-1.8.review.md`. |
 | YHS-1.9 | The parts of the compiler that no test reaches: a coverage tool, and tests of the messages | YHS-3.27 | done | Added after the baseline (2026-12-30). See `notes/YHS-1.9.md`, `notes/YHS-1.9.review.md`. |
 | YHS-1.10 | Checks that a polymorphic argument, a hidden type and a local signature are what they say | YHS-1.9, YHS-6.14 | done | Programs that could take one type for another (2026-12-30). See `notes/YHS-1.10.md`, `notes/YHS-1.9.review.md`. |
+| YHS-1.11 | The kinds of types: inferred for declarations, checked everywhere | YHS-1.10 | done | `doc/STRATEGY-CODE.md` 4's gap (2026-12-30). See `notes/YHS-1.11.md`, `notes/YHS-1.11.review.md`. |
 | YHS-3.28 | The Bluespec compiler; text encodings and newline modes on handles; Unicode character tests as GHC's | YHS-3.27 | done | See `notes/YHS-3.28.md`, `notes/YHS-1.9.review.md`. |
 | GATE-1 | Milestone 1 gate | YHS-1.1–1.6 | todo | |
 
