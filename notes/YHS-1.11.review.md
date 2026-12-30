@@ -1,17 +1,17 @@
 # YHS-1.11 and YHS-1.12 — review
 
-- **Verdict:** @VERDICT@
+- **Verdict:** approved
 - **Reviewer:** Claude (the session that also wrote the tickets, so not an independent reader)
 - **Date:** 2026-12-30
 - **Commit reviewed:** the tip of ticket/YHS-1.11-kinds before this file's last change
 
 ## Ran
 
-- Gate from a clean clone, as an ordinary user: @GATE@
-- GHC's testsuite: @GHC@
-- `ghc_should_fail.py typecheck`: @SHOULD@
-- Real programs: @REAL@
-- The Bluespec compiler: @BSC@
+- Gate from a clean clone, as an ordinary user: shellcheck, build, haskell98 1,156 of 1,156, messages 177, cache 1, haskell-1.2 28 and embed 4 pass; ratchet 0 raised, after two unused variables it showed were taken out. liquid fails on `pos/bool03.fq` alone, which wants a newer Z3 than Ubuntu's 4.8.12.
+- GHC's testsuite: 875 of 1,054, none newly failing.
+- `ghc_should_fail.py typecheck`: 263 of the 679 programs that GHC refuses are let through (270 of 678 before the two tickets). The 8 that GHC accepts and this does not are not from these checks, but for one (T15648a) that timed out while its library was compiled and compiles in 2 s.
+- Real programs: 45 runs give what they gave (langc's compute_size alone differs from GHC's, as before).
+- The Bluespec compiler: compiles; the 383 commands of its suite's `bsc.bugs` that ran in 100 s end as with the compiler before.
 
 ## Read
 
