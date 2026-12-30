@@ -385,14 +385,14 @@ class Foldable t where
   foldl f z t = L.foldl f z (toList t)
   foldr' f z t = L.foldr f z (toList t)
   foldl' f z t = strictFoldl f z (toList t)
-  foldr1 f t = L.foldr1 f (toList t)
-  foldl1 f t = L.foldl1 f (toList t)
+  foldr1 f t = L.foldr1 f (nonEmpty "foldr1" t)
+  foldl1 f t = L.foldl1 f (nonEmpty "foldl1" t)
   toList t = foldr (:) [] t
   null t = L.null (toList t)
   length t = strictFoldl (\n _ -> n + 1) 0 (toList t)
   elem x t = L.elem x (toList t)
-  maximum t = L.maximum (toList t)
-  minimum t = L.minimum (toList t)
+  maximum t = L.maximum (nonEmpty "maximum" t)
+  minimum t = L.minimum (nonEmpty "minimum" t)
   sum t = strictFoldl (+) 0 (toList t)
   product t = strictFoldl (*) 1 (toList t)
 
@@ -631,11 +631,17 @@ find p t = case L.filter p (toList t) of
              (x:_) -> Just x
              []    -> Nothing
 
+-- a structure's elements, of which the function named needs one
+nonEmpty :: Foldable t => String -> t a -> [a]
+nonEmpty f t = case toList t of
+                 [] -> error (f ++ ": empty structure")
+                 xs -> xs
+
 maximumBy :: Foldable t => (a -> a -> Ordering) -> t a -> a
-maximumBy cmp t = L.foldl1 (\x y -> case cmp x y of { GT -> x; _ -> y }) (toList t)
+maximumBy cmp t = L.foldl1 (\x y -> case cmp x y of { GT -> x; _ -> y }) (nonEmpty "maximumBy" t)
 
 minimumBy :: Foldable t => (a -> a -> Ordering) -> t a -> a
-minimumBy cmp t = L.foldl1 (\x y -> case cmp x y of { GT -> y; _ -> x }) (toList t)
+minimumBy cmp t = L.foldl1 (\x y -> case cmp x y of { GT -> y; _ -> x }) (nonEmpty "minimumBy" t)
 
 -- base's instances for Complex (Data.Complex)
 instance Functor Complex where

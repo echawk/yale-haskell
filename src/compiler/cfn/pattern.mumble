@@ -787,11 +787,14 @@
      (if (not c)
 	 "Non-exhaustive patterns"
 	 (placed-message
-	  (ast-node-line-number c)
+	  (if (is-type? 'valdef c)
+	      (equations-place c)
+	      (failure-place (ast-node-line-number c)))
 	  (cond ((is-type? 'valdef c)
-		 (format '#f "Non-exhaustive patterns in ~A~A"
-			 (if (is-type? 'var-pat (valdef-lhs c)) "function " "")
-			 (valdef-lhs c)))
+		 (if (is-type? 'var-pat (valdef-lhs c))
+		     (format '#f "Non-exhaustive patterns in function ~A"
+			     (written-name (var-ref-name (var-pat-var (valdef-lhs c)))))
+		     (format '#f "Non-exhaustive patterns in ~A" (valdef-lhs c))))
 		((not (is-type? 'case c))
 		 (if (lambda-case? c)
 		     "Non-exhaustive patterns in \\case"
@@ -801,6 +804,21 @@
 		 "Non-exhaustive guards in multi-way if")
 		(else
 		 "Non-exhaustive patterns in case")))))))
+
+;;; Where the equations of VALDEF are, from the first to the last.
+
+(define (equations-place valdef)
+  (let* ((defs  (valdef-definitions valdef))
+	 (start (and (pair? defs) (ast-node-line-number (car defs))))
+	 (end   (and (pair? defs) (ast-node-line-number (car (reverse defs))))))
+    (if (and start end (source-pointer-col start) (source-pointer-end-col end)
+	     (equal? (source-pointer-file start) (source-pointer-file end)))
+	(make source-pointer
+	      (file (source-pointer-file start))
+	      (line (source-pointer-line start)) (col (source-pointer-col start))
+	      (end-line (source-pointer-end-line end))
+	      (end-col (source-pointer-end-col end)))
+	(ast-node-line-number valdef))))
 
 ;;; A lambda made of \case (parse-lambda-case); the case has no place.
 

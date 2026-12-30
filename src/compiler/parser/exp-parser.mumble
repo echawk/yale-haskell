@@ -427,6 +427,8 @@
 ;;; (report 3.15): f r {x = 1} is f (r {x = 1}).
 
 ;;; Its place includes its parentheses, but for a name's: (undefined).
+;;; One whose patterns may fail there keeps its own as the INNER place:
+;;; (case x of ..), (\ p -> ..) and (r {f = 1}).
 
 (define (parse-aexp)
   (let* ((start (capture-current-line))
@@ -434,7 +436,14 @@
     (if (and (or (var-ref? exp) (con-ref? exp))
 	     (ast-node-line-number exp))
 	exp
-	(save-context-from start exp))))
+	(let ((own  (and (or (is-type? 'case exp) (is-type? 'lambda exp)
+			     (is-type? 'record-update exp))
+			 (ast-node-line-number exp))))
+	  (save-context-from start exp)
+	  (when (and own (not (eq? own (ast-node-line-number exp))))
+	    (setf (source-pointer-inner (ast-node-line-number exp))
+		  (failure-place own)))
+	  exp))))
 
 (define (parse-record-suffixes exp)
   (if (and (eq? *token* '\{) (feature? 'records))

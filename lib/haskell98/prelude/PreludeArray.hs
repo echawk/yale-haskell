@@ -80,7 +80,7 @@ updateArrayIvs b v ivs =
 {-# updateArrayIvs :: Inline #-}
 
 uninitializedArrayError = 
-  MkBox (error "Prelude.!: uninitialized array element.")
+  MkBox (error "(Array.!): undefined array element")
 
 
 -- when mapping a list onto an array, be smart and don't do full index 

@@ -58,8 +58,7 @@ mkIOError (IOErrorType k) loc mh mpath =
   IOError (primMkIOError k loc (isJustH mh) (handleOf mh)
                          (isJustP mpath) (pathOf mpath))
 
--- Adds a location (prefixed to the error's own) and, where the error has
--- none, a handle and file name.
+-- Another location for the error, and a handle and file name where given.
 annotateIOError :: IOError -> String -> Maybe Handle -> Maybe FilePath -> IOError
 annotateIOError (IOError e) loc mh mpath =
   IOError (primAnnotateIOError e loc (isJustH mh) (handleOf mh)
@@ -106,10 +105,10 @@ ioeDescription :: IOError -> String
 ioeDescription (IOError e) = primIOErrorDescription e
 
 ioeSetHandle :: IOError -> Handle -> IOError
-ioeSetHandle ioe h = annotateIOError ioe "" (Just h) Nothing
+ioeSetHandle ioe h = annotateIOError ioe (ioeGetLocation ioe) (Just h) Nothing
 
 ioeSetFileName :: IOError -> FilePath -> IOError
-ioeSetFileName ioe f = annotateIOError ioe "" Nothing (Just f)
+ioeSetFileName ioe f = annotateIOError ioe (ioeGetLocation ioe) Nothing (Just f)
 
 modifyIOError :: (IOError -> IOError) -> IO a -> IO a
 modifyIOError f io = catchIOError io (\e -> ioError (f e))

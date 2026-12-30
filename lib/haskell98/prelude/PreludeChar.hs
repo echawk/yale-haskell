@@ -30,7 +30,13 @@ ord			:: Char -> Int
 ord 			=  primCharToInt
 
 chr 			:: Int -> Char
-chr 			=  primIntToChar
+chr i | i >= 0 && i <= 1114111  =  primIntToChar i
+      | otherwise		=  error (chrText i)
+{-# chr :: Inline #-}
+
+chrText 		:: Int -> String
+chrText i		=  "Prelude.chr: bad argument: "
+			   ++ showParen (i < 0) (shows i) ""
 
 isAscii, isLatin1, isControl, isPrint, isSpace, isUpper, isLower,
   isAlpha, isDigit, isOctDigit, isHexDigit, isAlphaNum :: Char -> Bool
@@ -71,13 +77,13 @@ digitToInt c
   | isDigit c		 =  ord c - ord '0'
   | c >= 'a' && c <= 'f' =  ord c - ord 'a' + 10
   | c >= 'A' && c <= 'F' =  ord c - ord 'A' + 10
-  | otherwise		 =  error "Char.digitToInt: not a digit"
+  | otherwise		 =  error ("Char.digitToInt: not a digit " ++ show c)
 
 intToDigit :: Int -> Char
 intToDigit i
   | i >= 0  && i <=  9	 =  chr (ord '0' + i)
   | i >= 10 && i <= 15	 =  chr (ord 'a' + i - 10)
-  | otherwise		 =  error "Char.intToDigit: not a digit"
+  | otherwise		 =  error ("Char.intToDigit: not a digit " ++ show i)
 
 -- Unicode simple case mapping.
 toUpper, toLower	:: Char -> Char

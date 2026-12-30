@@ -3,7 +3,7 @@ module PreludeTuple where
 {-#Prelude#-}  -- Indicates definitions of compiler prelude symbols
 
 import PreludeTuplePrims
-import PreludeCore (ReadPrec(MkReadPrec))
+import PreludeCore (ReadPrec(MkReadPrec), hopelessIndexError)
 
 -- This module contains support routines which handle tuple instances.
 -- These are based on a implementation level data type which represents
@@ -85,27 +85,33 @@ range' x = range x
 
 tupleIndex :: TupleDicts -> (Tuple,Tuple) -> Tuple -> Int
 {-#  tupleIndex :: Strictness("S,S,S") #-}
+tupleIndex dicts b i
+  | tupleInRange dicts b i = tupleUnsafeIndex dicts b i
+  | otherwise              = hopelessIndexError
 
-tupleIndex dicts (low,high) n = tupleIndex' (size-1) where
+tupleUnsafeIndex :: TupleDicts -> (Tuple,Tuple) -> Tuple -> Int
+{-#  tupleUnsafeIndex :: Strictness("S,S,S") #-}
+
+tupleUnsafeIndex dicts (low,high) n = tupleUnsafeIndex' (size-1) where
   size = tupleSize dicts
-  tupleIndex' i | i == 0 = i'
-                | otherwise = i' + r' * (tupleIndex' (i-1))
+  tupleUnsafeIndex' i | i == 0 = i'
+                | otherwise = i' + r' * (tupleUnsafeIndex' (i-1))
    where
     low' = tupleSel low i size
     high' = tupleSel high i size
     n' = tupleSel n i size
-    i' = (dictSel (index' dicts i)) (low',high') n'
+    i' = (dictSel (unsafeIndex' dicts i)) (low',high') n'
     r' = (dictSel (rangeSize' dicts i)) (low',high')
 
-index' x = index x
+unsafeIndex' x = unsafeIndex x
 
 rangeSize' x = rangeSize x
 
 tupleRangeSize :: TupleDicts -> (Tuple,Tuple) -> Int
 {-#  tupleRangeSize :: Strictness("S,S") #-}
 tupleRangeSize dicts b@(l,h)
-  | null (tupleRange dicts b) = 0
-  | otherwise                 = tupleIndex dicts b h + 1
+  | tupleInRange dicts b h = tupleUnsafeIndex dicts b h + 1
+  | otherwise              = 0
 
 tupleInRange :: TupleDicts -> (Tuple,Tuple) -> Tuple -> Bool
 {-#  tupleInRange :: Strictness("S,S,S") #-}

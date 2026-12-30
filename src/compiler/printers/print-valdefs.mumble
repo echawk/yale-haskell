@@ -88,13 +88,11 @@
 ;;; Pattern printers
 
 
-;;; As per jcp suggestion, don't put whitespace after @; line break comes
-;;; before, not after (as is the case for other infix-style punctuation).
+;;; No whitespace about the @: x @p is a type application in GHC.
     
 (define-ast-printer as-pat (object xp)
   (with-ast-block (xp)
     (write (as-pat-var object) xp)
-    (write-whitespace xp)
     (write-string "@" xp)
     (write-apat (as-pat-pattern object) xp)))
 

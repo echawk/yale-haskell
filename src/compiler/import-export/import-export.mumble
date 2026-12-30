@@ -270,7 +270,16 @@
 	(when (eq? (resolve-toplevel-name (tuple-2-1 n-d)) (tuple-2-2 n-d))
 	  (export-group (list n-d)))))
     (dolist (n-d group)
-      (when (not qualified-only?)
+      (when (not (or qualified-only?
+		     ;; import Prelude hiding (..) gives none of Ix's either,
+		     ;; nor what is there for the library
+		     (and import
+			  (eq? (import-decl-module-name import) '|Prelude|)
+			  (or (memq (tuple-2-1 n-d) *ix-core-names*)
+			      (and (memq (tuple-2-1 n-d) *hidden-prelude-names*)
+				   (not (module-library? *module*))))
+			  (haskell98?)
+			  (not (module-prelude? *module*)))))
 	(insert-top-definition (tuple-2-1 n-d) (tuple-2-2 n-d)))
       (when qualifier
 	(insert-qualified-definition

@@ -22,13 +22,28 @@
 		       (map (function **con/def)
 			    (algdata-constrs algdata))))))))
    (**define '|index| '((tuple |l| |u|) |x|)
-      (**- (**con-number (**var '|x|) algdata)
-	   (**con-number (**var '|l|) algdata)))
+      (checked-index (ix-enum-in-range algdata)
+		     (**- (**con-number (**var '|x|) algdata)
+			  (**con-number (**var '|l|) algdata))))
    (**define '|inRange| '((tuple |l| |u|) |x|)
-      (**and (**<= (**con-number (**var '|l|) algdata)
-		   (**con-number (**var '|x|) algdata))
-	     (**<= (**con-number (**var '|x|) algdata)
-		   (**con-number (**var '|u|) algdata))))))
+      (ix-enum-in-range algdata))))
+
+(define (ix-enum-in-range algdata)
+  (**and (**<= (**con-number (**var '|l|) algdata)
+	       (**con-number (**var '|x|) algdata))
+	 (**<= (**con-number (**var '|x|) algdata)
+	       (**con-number (**var '|u|) algdata))))
+
+;;; INDEX where IN-RANGE? holds, else base's error.  (Haskell 1.2's Prelude
+;;; has no hopelessIndexError.)
+
+(define (checked-index in-range? index)
+  (**if in-range?
+	index
+	(if (haskell98?)
+	    (**var/def (core-symbol "hopelessIndexError"))
+	    (**app (**var/def (core-symbol "error"))
+		   (**string "Error in array index")))))
 
 (define (ix-fns/tuple algdata)
   (let* ((con (tuple-con algdata))
@@ -47,7 +62,8 @@
 			ilist llist ulist)))
     (**define '|index| `((tuple (,con ,@llist) (,con ,@ulist))
 			 (,con ,@ilist))
-	  (index-body (reverse ilist) (reverse llist) (reverse ulist)))
+	  (checked-index (inrange-body ilist llist ulist)
+			 (index-body (reverse ilist) (reverse llist) (reverse ulist))))
     (**define '|inRange| `((tuple (,con ,@llist) (,con ,@ulist))
 			   (,con ,@ilist))
 		(inrange-body ilist llist ulist)))))
@@ -94,13 +110,21 @@
 (define (enum-fns/98 algdata)
   (let ((last-number (**con-number (**con/def (last-con algdata)) algdata)))
     (list
+     (**define '|succ| '(|x|)
+       (**if (**== (**con-number (**var '|x|) algdata) last-number)
+	     (derived-enum-error (core-symbol "derivedSuccText") algdata)
+	     (**cast (**1+ (**con-number (**var '|x|) algdata)))))
+     (**define '|pred| '(|x|)
+       (**if (**== (**con-number (**var '|x|) algdata) (**int 0))
+	     (derived-enum-error (core-symbol "derivedPredText") algdata)
+	     (**cast (**- (**con-number (**var '|x|) algdata) (**int 1)))))
      (**define '|fromEnum| '(|x|)
        (**con-number (**var '|x|) algdata))
      (**define '|toEnum| '(|n|)
        (**if (**or (**< (**var '|n|) (**int 0))
 		   (**> (**var '|n|) last-number))
-	     (**app (**var/def (core-symbol "error"))
-		    (**string "toEnum{Derived}: tag out of range"))
+	     (derived-enum-error (core-symbol "derivedToEnumText") algdata
+				 (**var '|n|) last-number)
 	     (**cast (**var '|n|))))
      (**define '|enumFromTo| '(|x| |y|)
        (**let
@@ -129,6 +153,28 @@
 				(**+ (**var '|x'|) (**var '|step|)))))))
 	(**cast (**app (**var '|from'|)
 		       (**con-number (**var '|x|) algdata))))))))
+
+;;; An error of a derived Enum instance: the message that TEXT-VAR (PreludeCore)
+;;; makes of the type's name and ARGS, at the place of Enum in the deriving
+;;; clause, as GHC has it.
+
+(define (derived-enum-error text-var algdata . args)
+  (let ((error-var (**var/def (core-symbol "error")))
+	(place     (deriving-place algdata (core-symbol "Enum"))))
+    (when place
+      (setf (ast-node-line-number error-var) place))
+    (**app error-var
+	   (**app/l (**var/def text-var)
+		    (cons (**string (written-name (def-name algdata))) args)))))
+
+;;; Where the declaration of ALGDATA derives CLASS, or #f.
+
+(define (deriving-place algdata class)
+  (let* ((decl (definition-decl algdata))
+	 (ref  (and (is-type? 'data-decl decl)
+		    (lisp:find-if (lambda (r) (eq? (class-ref-class r) class))
+			     (data-decl-deriving decl)))))
+    (and ref (ast-node-line-number ref))))
 
 (define (enum-fns/from algdata)
   (list

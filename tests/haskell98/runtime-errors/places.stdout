@@ -1,0 +1,40 @@
+f1: tests/haskell98/runtime-errors/places.hs:(10,1)-(14,22): Non-exhaustive patterns in function f1
+
+f1b: tests/haskell98/runtime-errors/places.hs:(10,1)-(14,22): Non-exhaustive patterns in function f1
+
+op: tests/haskell98/runtime-errors/places.hs:15:1-16: Non-exhaustive patterns in function op
+
+op1: tests/haskell98/runtime-errors/places.hs:16:1-15: Non-exhaustive patterns in function +++
+
+op2: tests/haskell98/runtime-errors/places.hs:17:1-16: Non-exhaustive patterns in function op2
+
+f3: tests/haskell98/runtime-errors/places.hs:(18,1)-(22,16): Non-exhaustive patterns in function f3
+
+f3b: tests/haskell98/runtime-errors/places.hs:(20,12)-(22,16): Non-exhaustive patterns in case
+
+fa: No match in record selector fa
+upd: tests/haskell98/runtime-errors/places.hs:25:37-52: Non-exhaustive patterns in record update
+
+lc: tests/haskell98/runtime-errors/places.hs:26:13-28: Non-exhaustive patterns in \case
+
+mw: tests/haskell98/runtime-errors/places.hs:26:73-100: Non-exhaustive guards in multi-way if
+
+k2: tests/haskell98/runtime-errors/places.hs:8:10-15: No instance nor default method for class operation k2
+
+missing: tests/haskell98/runtime-errors/places.hs:28:20-23: Missing field in record construction fa
+
+a: tests/haskell98/runtime-errors/places.hs:29:7-24: Non-exhaustive patterns in [a, b]
+
+d: tests/haskell98/runtime-errors/places.hs:30:7-32: Non-exhaustive patterns in (c, Just d)
+
+g: tests/haskell98/runtime-errors/places.hs:31:7-13: Non-exhaustive patterns in function g
+
+e: tests/haskell98/runtime-errors/places.hs:32:7-16: Non-exhaustive patterns in e : _
+
+h: tests/haskell98/runtime-errors/places.hs:33:7-25: Non-exhaustive patterns in _ : h@(_ : _)
+
+do: 0
+lam2: tests/haskell98/runtime-errors/places.hs:36:15-25: Non-exhaustive patterns in lambda
+
+where: tests/haskell98/runtime-errors/places.hs:38:13-40: Non-exhaustive patterns in case
+

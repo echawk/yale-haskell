@@ -243,7 +243,9 @@ partition p (BS t) = let (a, b) = T.partition p t in (BS a, BS b)
 
 index :: ByteString -> Int -> Char
 index b n
-  | n < 0 || n >= length b = error ("Data.ByteString.index: index too large: " ++ show n)
+  | n < 0 = error ("Data.ByteString.index: negative index: " ++ show n)
+  | n >= length b = error ("Data.ByteString.index: index too large: " ++ show n
+                           ++ ", length = " ++ show (length b))
   | otherwise = T.index (unT b) n
 
 indexMaybe, (!?) :: ByteString -> Int -> Maybe Char

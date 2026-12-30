@@ -14,7 +14,8 @@
 module PreludeNumeric (fromRat,
                showSigned, showIntAtBase,
                showInt, showOct, showHex,
-               readSigned, readSignedDec, readInt,
+               readSigned, readSignedDec, readFloating, readInt,
+               scanBased, spanExponent,
                readDec, readOct, readHex,
                floatToDigits,
                showEFloat, showFFloat, showGFloat, showFloat,
@@ -118,7 +119,10 @@ showIntAtBase :: Integral a
 	      -> a              -- number to show
 	      -> ShowS
 showIntAtBase base intToDig n rest
-  | n < 0     = error "Numeric.showIntAtBase: can't show negative numbers"
+  | base <= 1 = error ("Numeric.showIntAtBase: applied to unsupported base "
+                       ++ show (toInteger base))
+  | n < 0     = error ("Numeric.showIntAtBase: applied to negative number "
+                       ++ show (toInteger n))
   | n' == 0   = rest'
   | otherwise = showIntAtBase base intToDig n' rest'
   where
@@ -137,10 +141,10 @@ readSigned readPos = readParen False read'
 
 -- readSignedDec is readSigned readDec (the Read Int and Integer
 -- instances) with a fast path for the common case: optional spaces, an
--- optional '-' and decimal digits, followed by something that cannot
--- continue a number token.  Anything else (parentheses, "- 5", a
--- fraction or exponent, a following 'e') takes readSigned readDec, so
--- the results are the same.  (Yale Haskell addition.)
+-- optional '-' and a number.  Anything else (parentheses, "- 5") takes
+-- readSigned readDec.  (Yale Haskell addition.)  As in base's reader, an
+-- 'e' that begins no exponent is not the number's ("15e" is 15, then "e"),
+-- and a number with a fraction or an exponent is none.
 
 readSignedDec :: (Integral a) => ReadS a
 readSignedDec r =
@@ -151,28 +155,102 @@ readSignedDec r =
   where
     -- GHC reads 0x1f, 0o17 and 0b101 too (users guide, "Haskell
     -- standards vs. Glasgow Haskell"); the Report reads only decimal
-    radix sign ('0':x:s@(d:_))
-      | (x == 'x' || x == 'X') && isHexDigit d = based sign 16 isHexDigit s
-      | (x == 'o' || x == 'O') && isOctDigit d = based sign 8 isOctDigit s
-      | (x == 'b' || x == 'B') && isBin d = based sign 2 isBin s
+    radix sign s@('0':x:_) | not (isDigit x) =
+      case scanBased s of
+        Just (n, t) -> [(sign (fromInteger n), t)]
+        Nothing     -> fast sign s
     radix sign s = fast sign s
-    isBin d = d == '0' || d == '1'
-    based sign b isDig s = case span isDig s of
-                             (ds,t) | numberEnds t ->
-                                        [(sign (foldl (\n d -> n * b + fromIntegral (digitToInt d)) 0 ds), t)]
-                             _ -> []
     -- the digits' value accumulated as they are read (no span: its
     -- pair and the copied digits were most of ioloop's reading)
     fast sign s = decValue sign 0 s
-    numberEnds ('.':c:_) = not (isDigit c)
-    numberEnds (e:_)     = e /= 'e' && e /= 'E'
-    numberEnds []        = True
     decValue sign n (d:ds)
       | isDigit d = let n' = n * 10 + fromIntegral (ord d - ord '0')
                     in n' `seq` decValue sign n' ds
     decValue sign n t
       | numberEnds t = [(sign n, t)]
-      | otherwise    = readSigned readDec r
+      | otherwise    = []
+    numberEnds ('.':c:_) = not (isDigit c)
+    numberEnds s         = null (fst (spanExponent s))
+
+-- A number after 0x, 0o or 0b, and the rest.
+
+scanBased :: String -> Maybe (Integer, String)
+scanBased ('0':x:s@(d:_))
+  | (x == 'x' || x == 'X') && isHexDigit d = based 16 isHexDigit
+  | (x == 'o' || x == 'O') && isOctDigit d = based 8 isOctDigit
+  | (x == 'b' || x == 'B') && isBin d      = based 2 isBin
+  where based b isDig = case span isDig s of (ds, t) -> Just (digitsValue b ds, t)
+        isBin c       = c == '0' || c == '1'
+scanBased _ = Nothing
+
+digitsValue :: Integer -> String -> Integer
+digitsValue b = go 0
+  where go n []     = n
+        go n (d:ds) = let n' = n * b + fromIntegral (digitToInt d) in n' `seq` go n' ds
+
+-- The exponent that a string begins with (e, a sign, digits), or "", and
+-- the rest.
+
+spanExponent :: String -> (String, String)
+spanExponent (e:s@(c:t))
+  | (e == 'e' || e == 'E') && isDigit c
+      = case span isDigit s of (ds, u) -> (e:ds, u)
+  | (e == 'e' || e == 'E') && (c == '-' || c == '+')
+      = case span isDigit t of
+          ([], _) -> ("", e:s)
+          (ds, u) -> (e:c:ds, u)
+spanExponent s = ("", s)
+
+-- The number that a string beginning with a digit begins with, N times ten
+-- to the K, and the rest: (digits of N, N, K, rest).
+
+scanNumber :: String -> (Int, Integer, Integer, String)
+scanNumber s = case scanBased s of
+  Just (n, t) -> (0, n, 0, t)
+  Nothing     -> case span isDigit s of
+    (ds, '.':t@(c:_)) | isDigit c ->
+      case span isDigit t of (fs, u) -> scaled (ds ++ fs) (toInteger (length fs)) u
+    (ds, t) -> scaled ds 0 t
+  where
+    scaled ds d t = let ds' = dropWhile (== '0') ds
+                    in case spanExponent t of
+                         (e, u) -> (length ds', digitsValue 10 ds', expValue e - d, u)
+    expValue (_:'-':ds) = negate (digitsValue 10 ds)
+    expValue (_:'+':ds) = digitsValue 10 ds
+    expValue (_:ds)     = digitsValue 10 ds
+    expValue []         = 0
+
+scaledRatio :: Integer -> Integer -> Rational
+scaledRatio n k | k >= 0    = (n * 10 ^ k) % 1
+                | otherwise = n % (10 ^ negate k)
+
+-- The Read Float and Double instances: readSigned over the numbers, NaN and
+-- Infinity, with a fast path as readSignedDec's.  A number far out of the
+-- type's range is not computed (1e1000000000).
+
+readFloating :: (RealFloat a) => ReadS a
+readFloating r =
+    case dropWhile isSpace r of
+      ('-':s@(c:_)) | isDigit c -> number negate s
+      s@(c:_)       | isDigit c -> number id s
+      ""                        -> []
+      "NaN"                     -> [(0/0, "")]
+      "Infinity"                -> [(1/0, "")]
+      _                         -> readSigned token r
+  where
+    number sign s = case scanNumber s of
+                      (d, n, k, t) -> [(sign (inRange d n k), t)]
+    token "NaN"         = [(0/0, "")]
+    token "Infinity"    = [(1/0, "")]
+    token s@(c:_) | isDigit c = number id s
+    token _             = []
+    inRange d n k = x
+      where x | n == 0        = 0
+              | magnitude > toInteger hi `quot` 3 + 1 = 1/0
+              | magnitude < toInteger (lo - floatDigits x) `quot` 3 - 1 = 0
+              | otherwise     = fromRational (scaledRatio n k)
+            magnitude = k + toInteger d
+            (lo, hi)  = floatRange x
 
 -- readInt reads a string of digits using an arbitrary base.  
 -- Leading minus signs must be handled elsewhere.
@@ -382,27 +460,15 @@ floatToDigits base x =
 
 
 -- This floating point reader uses a less restrictive syntax for floating
--- point than the Haskell lexer.  The `.' is optional.
+-- point than the Haskell lexer.  The `.' is optional.  (As base's, it skips
+-- white space and reads 0x1f, but not NaN and Infinity.)
 
 readFloat     :: (RealFrac a) => ReadS a
-readFloat r    = [(fromRational ((n%1)*10^^(k-d)),t) | (n,d,s) <- readFix r,
-                                                       (k,t)   <- readExp s] ++
-               [ (0/0, t) | ("NaN",t)      <- lex r] ++
-               [ (1/0, t) | ("Infinity",t) <- lex r]
-               where 
-                 readFix r = [(read (ds++ds'), length ds', t)
-                             | (ds,d) <- lexDigits r,
-                               (ds',t) <- lexFrac d ]
-               
-                 lexFrac ('.':ds) = lexDigits ds
-                 lexFrac s        = [("",s)]        
-                 
-                 readExp (e:s) | e `elem` "eE" = readExp' s
-                 readExp s                     = [(0,s)]
-                 
-                 readExp' ('-':s) = [(-k,t) | (k,t) <- readDec s]
-                 readExp' ('+':s) = readDec s
-                 readExp' s       = readDec s
+readFloat r    = case dropWhile isSpace r of
+                   s@(c:_) | isDigit c ->
+                     case scanNumber s of
+                       (_, n, k, t) -> [(fromRational (scaledRatio n k), t)]
+                   _ -> []
 
 lexDigits        :: ReadS String 
 lexDigits        =  nonnull isDigit

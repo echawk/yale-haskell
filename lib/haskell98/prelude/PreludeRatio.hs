@@ -3,6 +3,8 @@
 module	PreludeRatio (
     Ratio, Rational(..), (%), numerator, denominator, approxRational ) where
 
+import PreludePrims(primArithError)
+
 {-#Prelude#-}  -- Indicates definitions of compiler prelude symbols
 
 infixl 7  %, :%
@@ -20,7 +22,7 @@ numerator, denominator	:: (Integral a) => Ratio a -> a
 approxRational		:: (RealFrac a) => a -> a -> Rational
 
 
-reduce _ 0		=  error "Prelude.%: zero denominator"
+reduce _ 0		=  primArithError 5	-- RatioZeroDenominator
 reduce x y		=  (x `quot` d) :% (y `quot` d)
 			   where d = gcd x y
 

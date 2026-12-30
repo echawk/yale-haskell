@@ -1,7 +1,7 @@
 -- GHC.Enum (base): Enum and Bounded.
 module GHC.Enum (
     Bounded(..), Enum(..), boundedEnumFrom, boundedEnumFromThen, succError,
-    predError, toEnumError
+    predError, toEnumError, fromEnumError
   ) where
 
 
@@ -17,8 +17,13 @@ boundedEnumFromThen n1 n2
         i2 = fromEnum n2
 
 succError, predError :: String -> a
-succError t = error (t ++ ".succ: bad argument")
-predError t = error (t ++ ".pred: bad argument")
+succError t = error ("Enum.succ{" ++ t ++ "}: tried to take `succ' of maxBound")
+predError t = error ("Enum.pred{" ++ t ++ "}: tried to take `pred' of minBound")
+
+fromEnumError :: Show a => String -> a -> b
+fromEnumError t x = error
+  ("Enum.fromEnum{" ++ t ++ "}: value (" ++ show x ++ ") is outside of Int's bounds "
+   ++ show (minBound :: Int, maxBound :: Int))
 
 toEnumError :: Show a => String -> Int -> (a, a) -> b
 toEnumError t i bnds = error

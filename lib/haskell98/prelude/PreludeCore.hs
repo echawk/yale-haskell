@@ -18,7 +18,8 @@ module PreludeCore (
 	      encodeFloat, decodeFloat, exponent, significand, scaleFloat,
 	      isNaN, isInfinite, isDenormalized, isNegativeZero, isIEEE,
 	      atan2),
-    Ix(range, index, inRange, rangeSize),
+    Ix(range, index, inRange, rangeSize, unsafeIndex), hopelessIndexError,
+    derivedSuccText, derivedPredText, derivedToEnumText,
     Enum(succ, pred, toEnum, fromEnum,
 	 enumFrom, enumFromThen, enumFromTo, enumFromThenTo),
     Show(showsPrec, show, showList),
@@ -42,12 +43,12 @@ module PreludeCore (
 import PreludePrims
 import PreludeText
 import PreludeNumeric(readSigned, readSignedDec, showSigned, readDec, showInt,
-		      readFloat, showFloat)
-import PreludeChar(ord, chr, minChar, maxChar)
+		      readFloating, showFloat)
+import PreludeChar(ord, chr, isSpace, minChar, maxChar)
 import PreludeRatio(Ratio, Rational(..), (%))
 import PreludeComplex(Complex((:+)))
 import PreludeArray(Assoc((:=)), Array, listArray, bounds, elems)
-import PreludeList(map, concatMap)
+import PreludeList(map, concatMap, dropWhile)
 
 infixr 8  **
 infixl 7  *, /, `quot`, `rem`, `div`, `mod`
@@ -259,11 +260,34 @@ class  (Ord a) => Ix a  where
     index		:: (a,a) -> a -> Int
     inRange		:: (a,a) -> a -> Bool
     rangeSize		:: (a,a) -> Int
+    -- base's, GHC.Ix exports it: the index of one known to be in range
+    unsafeIndex		:: (a,a) -> a -> Int
 
-    -- the Report's default (Haskell 98 revised); comparing the bounds
-    -- would be wrong for tuples
-    rangeSize b@(l,h) | null (range b) = 0
-                      | otherwise      = index b h + 1
+    -- base's defaults; comparing the bounds would be wrong for tuples
+    index b i | inRange b i = unsafeIndex b i
+              | otherwise   = hopelessIndexError
+    rangeSize b@(l,h) | inRange b h = unsafeIndex b h + 1
+                      | otherwise   = 0
+    unsafeIndex b i   = index b i
+
+hopelessIndexError	:: Int
+hopelessIndexError	=  error "Error in array index"
+{-# hopelessIndexError :: Inline #-}
+
+-- The messages of index errors and of derived Enum instances, base's words
+
+indexText		:: (Show a) => String -> (a,a) -> a -> String
+indexText t b i		=  "Ix{" ++ t ++ "}.index: Index "
+			   ++ showParen True (showsPrec 0 i)
+			      (" out of range " ++ showParen True (showsPrec 0 b) "")
+
+derivedSuccText, derivedPredText :: String -> String
+derivedSuccText t	=  "succ{" ++ t ++ "}: tried to take `succ' of last tag in enumeration"
+derivedPredText t	=  "pred{" ++ t ++ "}: tried to take `pred' of first tag in enumeration"
+
+derivedToEnumText	:: String -> Int -> Int -> String
+derivedToEnumText t n m	=  "toEnum{" ++ t ++ "}: tag (" ++ showsPrec 0 n
+			   (") is outside of enumeration's range (0," ++ showsPrec 0 m ")")
 
 -- H98: Enum has no Ord superclass.  The defaults for enumFromTo and
 -- enumFromThenTo go through Int, as in the Report; instances for types
@@ -278,9 +302,7 @@ class  Enum a	where
     enumFromTo		:: a -> a -> [a]	-- [n..m]
     enumFromThenTo	:: a -> a -> a -> [a]	-- [n,n'..m]
 
-    succ x		= case enumFrom x of
-			    (_:y:_) -> y
-			    _       -> error "Prelude.succ: bad argument"
+    succ		= toEnum . (+ 1) . fromEnum
     pred		= toEnum . (subtract 1) . fromEnum
     toEnum _		= error "Prelude.toEnum: not defined for this type"
     fromEnum _		= error "Prelude.fromEnum: not defined for this type"
@@ -456,10 +478,10 @@ instance  Read ()  where
 					     (")",t) <- lex s ] )
 
 instance  Enum ()  where
-    succ _		=  error "Prelude.succ: bad argument"
-    pred _		=  error "Prelude.pred: bad argument"
+    succ _		=  error "Prelude.Enum.().succ: bad argument"
+    pred _		=  error "Prelude.Enum.().pred: bad argument"
     toEnum 0		=  ()
-    toEnum _		=  error "Prelude.toEnum: bad argument"
+    toEnum _		=  error "Prelude.Enum.().toEnum: bad argument"
     fromEnum ()		=  0
     enumFrom ()		=  [()]
     enumFromThen () ()	=  repeat ()
@@ -481,12 +503,12 @@ data  Bool  =  False | True	deriving (Eq, Ord, Ix, Show, Read)
 
 instance  Enum Bool  where
     succ False		=  True
-    succ True		=  error "Prelude.succ: bad argument"
+    succ True		=  error "Prelude.Enum.Bool.succ: bad argument"
     pred True		=  False
-    pred False		=  error "Prelude.pred: bad argument"
+    pred False		=  error "Prelude.Enum.Bool.pred: bad argument"
     toEnum 0		=  False
     toEnum 1		=  True
-    toEnum _		=  error "Prelude.toEnum: bad argument"
+    toEnum _		=  error "Prelude.Enum.Bool.toEnum: bad argument"
     fromEnum False	=  0
     fromEnum True	=  1
     enumFrom x		=  enumFromTo x True
@@ -504,14 +526,14 @@ instance  Bounded Bool  where
 instance  Enum Ordering  where
     succ LT		=  EQ
     succ EQ		=  GT
-    succ GT		=  error "Prelude.succ: bad argument"
+    succ GT		=  error "Prelude.Enum.Ordering.succ: bad argument"
     pred GT		=  EQ
     pred EQ		=  LT
-    pred LT		=  error "Prelude.pred: bad argument"
+    pred LT		=  error "Prelude.Enum.Ordering.pred: bad argument"
     toEnum 0		=  LT
     toEnum 1		=  EQ
     toEnum 2		=  GT
-    toEnum _		=  error "Prelude.toEnum: bad argument"
+    toEnum _		=  error "Prelude.Enum.Ordering.toEnum: bad argument"
     fromEnum LT		=  0
     fromEnum EQ		=  1
     fromEnum GT		=  2
@@ -555,9 +577,11 @@ instance  Ord Char  where
 
 instance  Ix Char  where
     range (c,c')	=  [c..c']
+    {-# unsafeIndex :: Inline #-}
     index b@(c,c') ci
 	| inRange b ci	=  ord ci - ord c
-	| otherwise	=  error "Prelude.index: Index out of range."
+	| otherwise	=  error (indexText "Char" b ci)
+    unsafeIndex (c,_) ci =  ord ci - ord c
     inRange (c,c') ci	=  ord c <= i && i <= ord c'
 			   where i = ord ci
     rangeSize (c,c')	=  if c <= c' then ord c' - ord c + 1 else 0
@@ -568,10 +592,10 @@ instance  Ix Char  where
 
 instance  Enum Char  where
     succ c		= if c == maxChar
-			    then error "Prelude.succ: bad argument"
+			    then error "Prelude.Enum.Char.succ: bad argument"
 			    else chr (ord c + 1)
     pred c		= if c == minChar
-			    then error "Prelude.pred: bad argument"
+			    then error "Prelude.Enum.Char.pred: bad argument"
 			    else chr (ord c - 1)
     toEnum		= chr
     fromEnum		= ord
@@ -612,6 +636,10 @@ instance  Read Char  where
 					       (l,_)      <- readl s ])
 	       where readl ('"':s)	= [("",s)]
 		     readl ('\\':'&':s)	= readl s
+		     readl ('\\':c:s) | isSpace c	-- a gap
+					= case dropWhile isSpace s of
+					    ('\\':t) -> readl t
+					    _	     -> []
 		     readl s		= [(c:cs,u) | (c ,t) <- readLitChar s,
 						      (cs,u) <- readl t	      ]
 
@@ -709,9 +737,11 @@ instance  Integral Integer  where
 
 instance  Ix Int  where
     range (m,n)		=  [m..n]
+    {-# unsafeIndex :: Inline #-}
     index b@(m,n) i
 	| inRange b i	=  i - m
-	| otherwise	=  error "Prelude.index: Index out of range."
+	| otherwise	=  error (indexText "Int" b i)
+    unsafeIndex (m,_) i	=  i - m
     inRange (m,n) i	=  m <= i && i <= n
     rangeSize (m,n)	=  if m <= n then n - m + 1 else 0
     {-# range :: Inline #-}
@@ -721,9 +751,11 @@ instance  Ix Int  where
 
 instance  Ix Integer  where
     range (m,n)		=  [m..n]
+    {-# unsafeIndex :: Inline #-}
     index b@(m,n) i
 	| inRange b i	=  fromInteger (i - m)
-	| otherwise	=  error "Prelude.index: Index out of range."
+	| otherwise	=  error (indexText "Integer" b i)
+    unsafeIndex (m,_) i	=  fromInteger (i - m)
     inRange (m,n) i	=  m <= i && i <= n
     rangeSize (m,n)	=  if m <= n then fromInteger (n - m) + 1 else 0
     {-# range :: Inline #-}
@@ -733,10 +765,10 @@ instance  Ix Integer  where
 
 instance  Enum Int  where
     succ x		=  if x == maxInt
-			     then error "Prelude.succ: bad argument"
+			     then error "Prelude.Enum.succ{Int}: tried to take `succ' of maxBound"
 			     else x + 1
     pred x		=  if x == minInt
-			     then error "Prelude.pred: bad argument"
+			     then error "Prelude.Enum.pred{Int}: tried to take `pred' of minBound"
 			     else x - 1
     toEnum x		=  x
     fromEnum x		=  x
@@ -1032,13 +1064,13 @@ instance  Show Float  where
     showsPrec		= showSignedFloat
 
 instance  Read Float  where
-    readsPrec p		= readSigned readFloat
+    readsPrec p		= readFloating
 
 instance  Show Double  where
     showsPrec		= showSignedFloat
 
 instance  Read Double  where
-    readsPrec p		= readSigned readFloat
+    readsPrec p		= readFloating
 
 
 showSignedFloat		:: (RealFloat a) => Int -> a -> ShowS
@@ -1090,39 +1122,55 @@ instance (Ord a, Ord b) => Ord (a, b) where
 
 -- Ix of tuples up to five components, those of the Report, is ordinary code
 -- too: an array indexed by (Int, Int) then finds its elements without
--- building a dictionary and calling through it for each component.
+-- building a dictionary and calling through it for each component.  (index
+-- repeats unsafeIndex's body: matched twice, the bounds would be taken apart
+-- twice at each use.)
 
 instance (Ix a, Ix b) => Ix (a, b) where
   range ((l1, l2), (u1, u2)) =
     [(i1, i2) | i1 <- range (l1, u1), i2 <- range (l2, u2)]
-  index ((l1, l2), (u1, u2)) (i1, i2) =
-    index (l1, u1) i1 * rangeSize (l2, u2) + index (l2, u2) i2
+  index ((l1, l2), (u1, u2)) (i1, i2)
+    | inRange (l1, u1) i1 && inRange (l2, u2) i2 =
+        unsafeIndex (l1, u1) i1 * (unsafeIndex (l2, u2) u2 + 1) + unsafeIndex (l2, u2) i2
+    | otherwise = hopelessIndexError
+  unsafeIndex ((l1, l2), (u1, u2)) (i1, i2) =
+    unsafeIndex (l1, u1) i1 * (unsafeIndex (l2, u2) u2 + 1) + unsafeIndex (l2, u2) i2
   inRange ((l1, l2), (u1, u2)) (i1, i2) =
     inRange (l1, u1) i1 && inRange (l2, u2) i2
   rangeSize ((l1, l2), (u1, u2)) =
     rangeSize (l1, u1) * rangeSize (l2, u2)
   {-# index :: Inline #-}
+  {-# unsafeIndex :: Inline #-}
   {-# inRange :: Inline #-}
   {-# rangeSize :: Inline #-}
 
 instance (Ix a, Ix b, Ix c) => Ix (a, b, c) where
   range ((l1, l2, l3), (u1, u2, u3)) =
     [(i1, i2, i3) | i1 <- range (l1, u1), i2 <- range (l2, u2), i3 <- range (l3, u3)]
-  index ((l1, l2, l3), (u1, u2, u3)) (i1, i2, i3) =
-    (index (l1, u1) i1 * rangeSize (l2, u2) + index (l2, u2) i2) * rangeSize (l3, u3) + index (l3, u3) i3
+  index ((l1, l2, l3), (u1, u2, u3)) (i1, i2, i3)
+    | inRange (l1, u1) i1 && inRange (l2, u2) i2 && inRange (l3, u3) i3 =
+        (unsafeIndex (l1, u1) i1 * (unsafeIndex (l2, u2) u2 + 1) + unsafeIndex (l2, u2) i2) * (unsafeIndex (l3, u3) u3 + 1) + unsafeIndex (l3, u3) i3
+    | otherwise = hopelessIndexError
+  unsafeIndex ((l1, l2, l3), (u1, u2, u3)) (i1, i2, i3) =
+    (unsafeIndex (l1, u1) i1 * (unsafeIndex (l2, u2) u2 + 1) + unsafeIndex (l2, u2) i2) * (unsafeIndex (l3, u3) u3 + 1) + unsafeIndex (l3, u3) i3
   inRange ((l1, l2, l3), (u1, u2, u3)) (i1, i2, i3) =
     inRange (l1, u1) i1 && inRange (l2, u2) i2 && inRange (l3, u3) i3
   rangeSize ((l1, l2, l3), (u1, u2, u3)) =
     rangeSize (l1, u1) * rangeSize (l2, u2) * rangeSize (l3, u3)
   {-# index :: Inline #-}
+  {-# unsafeIndex :: Inline #-}
   {-# inRange :: Inline #-}
   {-# rangeSize :: Inline #-}
 
 instance (Ix a, Ix b, Ix c, Ix d) => Ix (a, b, c, d) where
   range ((l1, l2, l3, l4), (u1, u2, u3, u4)) =
     [(i1, i2, i3, i4) | i1 <- range (l1, u1), i2 <- range (l2, u2), i3 <- range (l3, u3), i4 <- range (l4, u4)]
-  index ((l1, l2, l3, l4), (u1, u2, u3, u4)) (i1, i2, i3, i4) =
-    ((index (l1, u1) i1 * rangeSize (l2, u2) + index (l2, u2) i2) * rangeSize (l3, u3) + index (l3, u3) i3) * rangeSize (l4, u4) + index (l4, u4) i4
+  index ((l1, l2, l3, l4), (u1, u2, u3, u4)) (i1, i2, i3, i4)
+    | inRange (l1, u1) i1 && inRange (l2, u2) i2 && inRange (l3, u3) i3 && inRange (l4, u4) i4 =
+        ((unsafeIndex (l1, u1) i1 * (unsafeIndex (l2, u2) u2 + 1) + unsafeIndex (l2, u2) i2) * (unsafeIndex (l3, u3) u3 + 1) + unsafeIndex (l3, u3) i3) * (unsafeIndex (l4, u4) u4 + 1) + unsafeIndex (l4, u4) i4
+    | otherwise = hopelessIndexError
+  unsafeIndex ((l1, l2, l3, l4), (u1, u2, u3, u4)) (i1, i2, i3, i4) =
+    ((unsafeIndex (l1, u1) i1 * (unsafeIndex (l2, u2) u2 + 1) + unsafeIndex (l2, u2) i2) * (unsafeIndex (l3, u3) u3 + 1) + unsafeIndex (l3, u3) i3) * (unsafeIndex (l4, u4) u4 + 1) + unsafeIndex (l4, u4) i4
   inRange ((l1, l2, l3, l4), (u1, u2, u3, u4)) (i1, i2, i3, i4) =
     inRange (l1, u1) i1 && inRange (l2, u2) i2 && inRange (l3, u3) i3 && inRange (l4, u4) i4
   rangeSize ((l1, l2, l3, l4), (u1, u2, u3, u4)) =
@@ -1131,8 +1179,12 @@ instance (Ix a, Ix b, Ix c, Ix d) => Ix (a, b, c, d) where
 instance (Ix a, Ix b, Ix c, Ix d, Ix e) => Ix (a, b, c, d, e) where
   range ((l1, l2, l3, l4, l5), (u1, u2, u3, u4, u5)) =
     [(i1, i2, i3, i4, i5) | i1 <- range (l1, u1), i2 <- range (l2, u2), i3 <- range (l3, u3), i4 <- range (l4, u4), i5 <- range (l5, u5)]
-  index ((l1, l2, l3, l4, l5), (u1, u2, u3, u4, u5)) (i1, i2, i3, i4, i5) =
-    (((index (l1, u1) i1 * rangeSize (l2, u2) + index (l2, u2) i2) * rangeSize (l3, u3) + index (l3, u3) i3) * rangeSize (l4, u4) + index (l4, u4) i4) * rangeSize (l5, u5) + index (l5, u5) i5
+  index ((l1, l2, l3, l4, l5), (u1, u2, u3, u4, u5)) (i1, i2, i3, i4, i5)
+    | inRange (l1, u1) i1 && inRange (l2, u2) i2 && inRange (l3, u3) i3 && inRange (l4, u4) i4 && inRange (l5, u5) i5 =
+        (((unsafeIndex (l1, u1) i1 * (unsafeIndex (l2, u2) u2 + 1) + unsafeIndex (l2, u2) i2) * (unsafeIndex (l3, u3) u3 + 1) + unsafeIndex (l3, u3) i3) * (unsafeIndex (l4, u4) u4 + 1) + unsafeIndex (l4, u4) i4) * (unsafeIndex (l5, u5) u5 + 1) + unsafeIndex (l5, u5) i5
+    | otherwise = hopelessIndexError
+  unsafeIndex ((l1, l2, l3, l4, l5), (u1, u2, u3, u4, u5)) (i1, i2, i3, i4, i5) =
+    (((unsafeIndex (l1, u1) i1 * (unsafeIndex (l2, u2) u2 + 1) + unsafeIndex (l2, u2) i2) * (unsafeIndex (l3, u3) u3 + 1) + unsafeIndex (l3, u3) i3) * (unsafeIndex (l4, u4) u4 + 1) + unsafeIndex (l4, u4) i4) * (unsafeIndex (l5, u5) u5 + 1) + unsafeIndex (l5, u5) i5
   inRange ((l1, l2, l3, l4, l5), (u1, u2, u3, u4, u5)) (i1, i2, i3, i4, i5) =
     inRange (l1, u1) i1 && inRange (l2, u2) i2 && inRange (l3, u3) i3 && inRange (l4, u4) i4 && inRange (l5, u5) i5
   rangeSize ((l1, l2, l3, l4, l5), (u1, u2, u3, u4, u5)) =

@@ -21,7 +21,7 @@ instance Ord Natural where
 instance Show Natural where
   showsPrec p (Natural n) = showsPrec p n
 instance Read Natural where
-  readsPrec p s = [(natural n, r) | (n, r) <- readsPrec p s]
+  readsPrec p s = [(natural n, r) | (n, r) <- readsPrec p s, n >= 0]
 instance Num Natural where
   Natural a + Natural b = Natural (a + b)
   Natural a - Natural b = natural (a - b)
@@ -34,7 +34,8 @@ instance Num Natural where
 instance Real Natural where
   toRational (Natural n) = toRational n
 instance Enum Natural where
-  toEnum = natural . toInteger
+  toEnum n | n < 0     = error "toEnum: unexpected negative Int"
+           | otherwise = Natural (toInteger n)
   -- (the bound of GHC's Int, as in Data.Word)
   fromEnum (Natural n) | n >= 2 ^ (63 :: Int) = error "fromEnum: out of Int range"
                        | otherwise = fromInteger n
@@ -48,8 +49,8 @@ instance Enum Natural where
   enumFromThenTo (Natural a) (Natural b) (Natural c) = map Natural (enumFromThenTo a b c)
 instance Integral Natural where
   toInteger (Natural n) = n
-  quotRem (Natural a) (Natural b) = let (q, r) = quotRem a b in (Natural q, Natural r)
-  divMod (Natural a) (Natural b) = let (q, r) = divMod a b in (Natural q, Natural r)
+  quotRem (Natural a) (Natural b) = case quotRem a b of { (q, r) -> (Natural q, Natural r) }
+  divMod (Natural a) (Natural b) = case divMod a b of { (q, r) -> (Natural q, Natural r) }
 instance Ix Natural where
   range (Natural a, Natural b) = map Natural (range (a, b))
   index (Natural a, Natural b) (Natural i) = index (a, b) i

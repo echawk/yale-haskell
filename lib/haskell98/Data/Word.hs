@@ -6,7 +6,8 @@
 module Data.Word (Word, Word8, Word16, Word32, Word64, byteSwap16, byteSwap32, byteSwap64,
                   bitReverse8, bitReverse16, bitReverse32, bitReverse64) where
 
-import Ix
+import GHC.Enum (succError, predError, toEnumError, fromEnumError)
+import PreludeCore (Ix(range, index, inRange, rangeSize, unsafeIndex), hopelessIndexError)
 import Data.Bits
 import BitsPrims
 
@@ -36,33 +37,32 @@ instance Real Word8 where
   toRational x = toRational (toInteger x)
 
 instance Enum Word8 where
-  succ x | x == maxBound = error "Enum.succ{Word8}: tried to take `succ' of maxBound"
+  succ x | x == maxBound = succError "Word8"
          | otherwise     = x + 1
-  pred x | x == minBound = error "Enum.pred{Word8}: tried to take `pred' of minBound"
+  pred x | x == minBound = predError "Word8"
          | otherwise     = x - 1
-  toEnum i | toInteger i >= toInteger (minBound :: Word8) && toInteger i <= toInteger (maxBound :: Word8)
-                       = fromIntegral i
-           | otherwise = error "Enum.toEnum{Word8}: tag is outside of bounds"
-  fromEnum x = fromInteger (toInteger x)
+  toEnum i | i >= 0 && i <= 255 = Word8 i
+           | otherwise = toEnumError "Word8" i (minBound :: Word8, maxBound)
+  fromEnum (Word8 x) = x
   enumFrom x = enumFromTo x maxBound
   enumFromThen x y = enumFromThenTo x y (if y >= x then maxBound else minBound)
-  enumFromTo x y = map fromInteger [toInteger x .. toInteger y]
-  enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
+  enumFromTo (Word8 x) (Word8 y) = map Word8 [x .. y]
+  enumFromThenTo (Word8 x) (Word8 y) (Word8 z) = map Word8 [x, y .. z]
 
 instance Integral Word8 where
   quot (Word8 x) (Word8 y) = Word8 (quot x y)
   rem (Word8 x) (Word8 y)  = Word8 (rem x y)
   div (Word8 x) (Word8 y)  = Word8 (quot x y)
   mod (Word8 x) (Word8 y)  = Word8 (rem x y)
-  quotRem x y = (quot x y, rem x y)
-  divMod x y  = (div x y, mod x y)
+  quotRem x y = let r = rem x y in r `seq` (quot x y, r)
+  divMod x y  = let r = mod x y in r `seq` (div x y, r)
   toInteger (Word8 x) = toInteger x
 
 instance Ix Word8 where
   range (a, b)     = [a .. b]
-  index (a, b) i
-    | a <= i && i <= b = fromInteger (toInteger i - toInteger a)
-    | otherwise        = error "Ix.index{Word8}: index out of range"
+  index b i | inRange b i = unsafeIndex b i
+            | otherwise   = hopelessIndexError
+  unsafeIndex (Word8 a, _) (Word8 i) = i - a
   inRange (a, b) i = a <= i && i <= b
 
 instance Bits Word8 where
@@ -106,33 +106,32 @@ instance Real Word16 where
   toRational x = toRational (toInteger x)
 
 instance Enum Word16 where
-  succ x | x == maxBound = error "Enum.succ{Word16}: tried to take `succ' of maxBound"
+  succ x | x == maxBound = succError "Word16"
          | otherwise     = x + 1
-  pred x | x == minBound = error "Enum.pred{Word16}: tried to take `pred' of minBound"
+  pred x | x == minBound = predError "Word16"
          | otherwise     = x - 1
-  toEnum i | toInteger i >= toInteger (minBound :: Word16) && toInteger i <= toInteger (maxBound :: Word16)
-                       = fromIntegral i
-           | otherwise = error "Enum.toEnum{Word16}: tag is outside of bounds"
-  fromEnum x = fromInteger (toInteger x)
+  toEnum i | i >= 0 && i <= 65535 = Word16 i
+           | otherwise = toEnumError "Word16" i (minBound :: Word16, maxBound)
+  fromEnum (Word16 x) = x
   enumFrom x = enumFromTo x maxBound
   enumFromThen x y = enumFromThenTo x y (if y >= x then maxBound else minBound)
-  enumFromTo x y = map fromInteger [toInteger x .. toInteger y]
-  enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
+  enumFromTo (Word16 x) (Word16 y) = map Word16 [x .. y]
+  enumFromThenTo (Word16 x) (Word16 y) (Word16 z) = map Word16 [x, y .. z]
 
 instance Integral Word16 where
   quot (Word16 x) (Word16 y) = Word16 (quot x y)
   rem (Word16 x) (Word16 y)  = Word16 (rem x y)
   div (Word16 x) (Word16 y)  = Word16 (quot x y)
   mod (Word16 x) (Word16 y)  = Word16 (rem x y)
-  quotRem x y = (quot x y, rem x y)
-  divMod x y  = (div x y, mod x y)
+  quotRem x y = let r = rem x y in r `seq` (quot x y, r)
+  divMod x y  = let r = mod x y in r `seq` (div x y, r)
   toInteger (Word16 x) = toInteger x
 
 instance Ix Word16 where
   range (a, b)     = [a .. b]
-  index (a, b) i
-    | a <= i && i <= b = fromInteger (toInteger i - toInteger a)
-    | otherwise        = error "Ix.index{Word16}: index out of range"
+  index b i | inRange b i = unsafeIndex b i
+            | otherwise   = hopelessIndexError
+  unsafeIndex (Word16 a, _) (Word16 i) = i - a
   inRange (a, b) i = a <= i && i <= b
 
 instance Bits Word16 where
@@ -176,33 +175,32 @@ instance Real Word32 where
   toRational x = toRational (toInteger x)
 
 instance Enum Word32 where
-  succ x | x == maxBound = error "Enum.succ{Word32}: tried to take `succ' of maxBound"
+  succ x | x == maxBound = succError "Word32"
          | otherwise     = x + 1
-  pred x | x == minBound = error "Enum.pred{Word32}: tried to take `pred' of minBound"
+  pred x | x == minBound = predError "Word32"
          | otherwise     = x - 1
-  toEnum i | toInteger i >= toInteger (minBound :: Word32) && toInteger i <= toInteger (maxBound :: Word32)
-                       = fromIntegral i
-           | otherwise = error "Enum.toEnum{Word32}: tag is outside of bounds"
-  fromEnum x = fromInteger (toInteger x)
+  toEnum i | i >= 0 && i <= 4294967295 = Word32 i
+           | otherwise = toEnumError "Word32" i (minBound :: Word32, maxBound)
+  fromEnum (Word32 x) = x
   enumFrom x = enumFromTo x maxBound
   enumFromThen x y = enumFromThenTo x y (if y >= x then maxBound else minBound)
-  enumFromTo x y = map fromInteger [toInteger x .. toInteger y]
-  enumFromThenTo x y z = map fromInteger [toInteger x, toInteger y .. toInteger z]
+  enumFromTo (Word32 x) (Word32 y) = map Word32 [x .. y]
+  enumFromThenTo (Word32 x) (Word32 y) (Word32 z) = map Word32 [x, y .. z]
 
 instance Integral Word32 where
   quot (Word32 x) (Word32 y) = Word32 (quot x y)
   rem (Word32 x) (Word32 y)  = Word32 (rem x y)
   div (Word32 x) (Word32 y)  = Word32 (quot x y)
   mod (Word32 x) (Word32 y)  = Word32 (rem x y)
-  quotRem x y = (quot x y, rem x y)
-  divMod x y  = (div x y, mod x y)
+  quotRem x y = let r = rem x y in r `seq` (quot x y, r)
+  divMod x y  = let r = mod x y in r `seq` (div x y, r)
   toInteger (Word32 x) = toInteger x
 
 instance Ix Word32 where
   range (a, b)     = [a .. b]
-  index (a, b) i
-    | a <= i && i <= b = fromInteger (toInteger i - toInteger a)
-    | otherwise        = error "Ix.index{Word32}: index out of range"
+  index b i | inRange b i = unsafeIndex b i
+            | otherwise   = hopelessIndexError
+  unsafeIndex (Word32 a, _) (Word32 i) = i - a
   inRange (a, b) i = a <= i && i <= b
 
 instance Bits Word32 where
@@ -257,16 +255,16 @@ instance Real Word64 where
   toRational x = toRational (toInteger x)
 
 instance Enum Word64 where
-  succ x | x == maxBound = error "Enum.succ{Word64}: tried to take `succ' of maxBound"
+  succ x | x == maxBound = succError "Word64"
          | otherwise     = x + 1
-  pred x | x == minBound = error "Enum.pred{Word64}: tried to take `pred' of minBound"
+  pred x | x == minBound = predError "Word64"
          | otherwise     = x - 1
   toEnum i | toInteger i >= toInteger (minBound :: Word64) && toInteger i <= toInteger (maxBound :: Word64)
                        = fromIntegral i
-           | otherwise = error "Enum.toEnum{Word64}: tag is outside of bounds"
+           | otherwise = toEnumError "Word64" i (minBound :: Word64, maxBound)
   -- (GHC's Int is as wide as a Word64: past its bounds, an error; ours may be
   -- narrower, and a value between the two wraps, as fromIntegral has it)
-  fromEnum x | x > maxBound `quot` 2 = error ("Enum.fromEnum{Word64}: value (" ++ show x ++ ") is outside of Int's bounds")
+  fromEnum x | x > maxBound `quot` 2 = fromEnumError "Word64" x
              | otherwise = fromInteger (toInteger x)
   enumFrom x = enumFromTo x maxBound
   enumFromThen x y = enumFromThenTo x y (if y >= x then maxBound else minBound)
@@ -278,15 +276,15 @@ instance Integral Word64 where
   rem (Word64 x) (Word64 y)  = Word64 (rem x y)
   div (Word64 x) (Word64 y)  = Word64 (quot x y)
   mod (Word64 x) (Word64 y)  = Word64 (rem x y)
-  quotRem x y = (quot x y, rem x y)
-  divMod x y  = (div x y, mod x y)
+  quotRem x y = let r = rem x y in r `seq` (quot x y, r)
+  divMod x y  = let r = mod x y in r `seq` (div x y, r)
   toInteger (Word64 x) = toInteger x
 
 instance Ix Word64 where
   range (a, b)     = [a .. b]
-  index (a, b) i
-    | a <= i && i <= b = fromInteger (toInteger i - toInteger a)
-    | otherwise        = error "Ix.index{Word64}: index out of range"
+  index b i | inRange b i = unsafeIndex b i
+            | otherwise   = hopelessIndexError
+  unsafeIndex (a, _) i = fromInteger (toInteger i - toInteger a)
   inRange (a, b) i = a <= i && i <= b
 
 instance Bits Word64 where
@@ -341,16 +339,16 @@ instance Real Word where
   toRational x = toRational (toInteger x)
 
 instance Enum Word where
-  succ x | x == maxBound = error "Enum.succ{Word}: tried to take `succ' of maxBound"
+  succ x | x == maxBound = succError "Word"
          | otherwise     = x + 1
-  pred x | x == minBound = error "Enum.pred{Word}: tried to take `pred' of minBound"
+  pred x | x == minBound = predError "Word"
          | otherwise     = x - 1
   toEnum i | toInteger i >= toInteger (minBound :: Word) && toInteger i <= toInteger (maxBound :: Word)
                        = fromIntegral i
-           | otherwise = error "Enum.toEnum{Word}: tag is outside of bounds"
+           | otherwise = toEnumError "Word" i (minBound :: Word, maxBound)
   -- (GHC's Int is as wide as a Word64: past its bounds, an error; ours may be
   -- narrower, and a value between the two wraps, as fromIntegral has it)
-  fromEnum x | x > maxBound `quot` 2 = error ("Enum.fromEnum{Word}: value (" ++ show x ++ ") is outside of Int's bounds")
+  fromEnum x | x > maxBound `quot` 2 = fromEnumError "Word" x
              | otherwise = fromInteger (toInteger x)
   enumFrom x = enumFromTo x maxBound
   enumFromThen x y = enumFromThenTo x y (if y >= x then maxBound else minBound)
@@ -362,15 +360,15 @@ instance Integral Word where
   rem (Word x) (Word y)  = Word (rem x y)
   div (Word x) (Word y)  = Word (quot x y)
   mod (Word x) (Word y)  = Word (rem x y)
-  quotRem x y = (quot x y, rem x y)
-  divMod x y  = (div x y, mod x y)
+  quotRem x y = let r = rem x y in r `seq` (quot x y, r)
+  divMod x y  = let r = mod x y in r `seq` (div x y, r)
   toInteger (Word x) = toInteger x
 
 instance Ix Word where
   range (a, b)     = [a .. b]
-  index (a, b) i
-    | a <= i && i <= b = fromInteger (toInteger i - toInteger a)
-    | otherwise        = error "Ix.index{Word}: index out of range"
+  index b i | inRange b i = unsafeIndex b i
+            | otherwise   = hopelessIndexError
+  unsafeIndex (a, _) i = fromInteger (toInteger i - toInteger a)
   inRange (a, b) i = a <= i && i <= b
 
 instance Bits Word where
