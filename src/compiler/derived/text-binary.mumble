@@ -338,28 +338,56 @@
   (let* ((labels (con-field-labels con))
 	 (vars (temp-vars "x" (con-visible-arity con)))
 	 (svars (temp-vars "s" (1+ (length labels))))
+	 (hashes? '#f)
 	 (gens '()))
     (do ((ls labels (cdr ls))
 	 (vs vars (cdr vs))
 	 (s svars (cdr s)))
 	((null? ls))
-      (push (**gen `(tuple ,(car vs) ,(cadr s))
-		   (**app (**var (if (operator-field? (car ls))
-				     '|readOpField|
-				     '|readField|))
-			  (**string (if (eq? ls labels) "{" ","))
-			  (**string (field-original-string (car ls)))
-			  (**var (car s))))
-	    gens))
+      (let* ((label (field-original-string (car ls)))
+	     (hash  (and (not (operator-field? (car ls))) (lisp:position #\# label)))
+	     (sep   (**string (if (eq? ls labels) "{" ","))))
+	(push (**gen `(tuple ,(car vs) ,(cadr s))
+		     (cond ((operator-field? (car ls))
+			    (**app (**var '|readOpField|) sep (**string label)
+				   (**var (car s))))
+			   (hash
+			    ;; MagicHash: x# is the tokens x and #
+			    (setf hashes? '#t)
+			    (**app (**var '|readHashField|) sep
+				   (**string (substring label 0 hash))
+				   (**string (substring label hash (string-length label)))
+				   (**var (car s))))
+			   (else
+			    (**app (**var '|readField|) sep (**string label)
+				   (**var (car s))))))
+	      gens)))
     (**readParen
      (**< (**int 11) (**var '|d|))
      (read-constructor
-      con (function read-field-functions)
+      con (lambda ()
+	    (if hashes?
+		(cons (read-hash-field-function) (read-field-functions))
+		(read-field-functions)))
       (read-con-tokens con '|r| (car svars))
       (reverse gens)
       (list (**gen `(tuple "}" |sEnd|) (**lex (**var (car (reverse svars))))))
       vars svars '|sEnd|)
      (**var '|str|))))
+
+(define (read-hash-field-function)
+  (**define '|readHashField| '(|rsep| |rlabel| |rhash| |rs0|)
+    (**listcomp
+     (**tuple2 (**var '|rv|) (**var '|rs5|))
+     (list
+      (**gen '(tuple |rt1| |rs1|) (**lex (**var '|rs0|)))
+      (make qual-filter (exp (**== (**var '|rt1|) (**var '|rsep|))))
+      (**gen '(tuple |rt2| |rs2|) (**lex (**var '|rs1|)))
+      (make qual-filter (exp (**== (**var '|rt2|) (**var '|rlabel|))))
+      (**gen '(tuple |rt3| |rs3|) (**lex (**var '|rs2|)))
+      (make qual-filter (exp (**== (**var '|rt3|) (**var '|rhash|))))
+      (**gen '(tuple "=" |rs4|) (**lex (**var '|rs3|)))
+      (**gen '(tuple |rv| |rs5|) (**readsprec (**int 0) (**var '|rs4|)))))))
 
 (define (read-field-functions)
   (list

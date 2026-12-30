@@ -313,12 +313,16 @@
 
 ;;; (a repeated variable counts too: (K1 i a) a is more specific than
 ;;; (K1 i a) b)
+(predefine (expand-data-synonyms type depth))  ; in tdecl/instance.mumble
+
 (define (head-specificity types)
   (let ((n 0)
 	(vars '()))
     (dolist (ty types)
-      (setf n (+ n (head-type-tycons ty)))
-      (setf vars (head-type-tyvars ty vars)))
+      ;; (String is [Char])
+      (let ((ty (expand-data-synonyms ty 16)))
+	(setf n (+ n (head-type-tycons ty)))
+	(setf vars (head-type-tyvars ty vars))))
     (+ n (- (length vars) (length (lisp:remove-duplicates vars))))))
 
 (define (head-type-tyvars ty vars)
@@ -335,7 +339,9 @@
 
 (define (head-type-tycons ty)
   (cond ((tycon? ty)
-	 (+ 1 (lisp:reduce (function +) (map (function head-type-tycons) (tycon-args ty))
+	 (+ 1 (lisp:reduce (function +)
+			   (map (lambda (a) (head-type-tycons (expand-data-synonyms a 16)))
+				(tycon-args ty))
 			   :initial-value 0)))
 	((tyapp? ty)
 	 (+ (head-type-tycons (tyapp-fun ty))
@@ -357,6 +363,23 @@
 ;;; on both sides.
 
 (define (match-head-type head type bindings)
+ (or (match-head-type-1 head type bindings)
+     (match-data-family-head head type bindings)))
+
+;;; HEAD is a data family's application whose variables an argument before
+;;; has decided: EmbedAsChild m (Child m), m IdentityT IO, matches the type of
+;;; Child's instance there.
+(define (match-data-family-head head type bindings)
+  (and (tycon? head)
+       (synonym? (tycon-def head))
+       (eq? (synonym-family? (tycon-def head)) 'data)
+       (ntycon? (prune type))
+       (every (lambda (v) (assq v bindings)) (ast-tyvar-names head))
+       (mlet (((ty _) (ast->ntype/bindings head bindings)))
+	 (and (mp-type-equal? (expand-ntype-synonym ty) type)
+	      bindings))))
+
+(define (match-head-type-1 head type bindings)
  (if (head-kind-apart? head type)
   '#f
   (mlet (((pattern vars) (ast->ntype/bindings head '())))
