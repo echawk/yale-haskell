@@ -140,7 +140,9 @@
 ;;; A class's equality superclasses that say what a type family's application
 ;;; is, as (its value . the application), both templates (mp-super-template):
 ;;; item ~ Item full of ListLike full item is (1 . (Item 0)), Elem c ~ Int
-;;; ((Int) . (Elem 0)).  Others are dropped.
+;;; ((Int) . (Elem 0)).  One between other types, a ~ Int, is (0 . (Int)):
+;;; only a wanted constraint's improvement uses it
+;;; (type/mp-classes.mumble's improve-by-superclasses).
 (define (class-equalities-templates equalities class-vars)
   (lisp:mapcan
    (lambda (e)
@@ -149,7 +151,8 @@
        (cond ((not (and left right)) '())
 	     ((family-template? left) (list (cons right left)))
 	     ((family-template? right) (list (cons left right)))
-	     (else '()))))
+	     ;; class a ~ Int => C a
+	     (else (list (cons left right))))))
    equalities))
 
 (define (family-template? template)
