@@ -81,9 +81,8 @@ export-module.hs:1:20: error: [UNDEFINED-MODULE-EXPORT]
 ### export-undefined
 module Main (main, foo) where
 main = print 1
---- 0
-1
-export-undefined.hs:1:20: warning: [MISSING-EXPORT]
+--- 1
+export-undefined.hs:1:20: error: [MISSING-EXPORT]
     Module Main exports `foo', which is not in scope.
   |
 1 | module Main (main, foo) where
@@ -102,8 +101,9 @@ export-wrong-con.hs:1:20: error: [MISSING-CONSTITUENT]
 module Main (main, T(A, A)) where
 data T = A | B
 main = print 1
---- 1
-export-twice.hs:1:20: error: [DUPLICATE-NAMES-IN-ENTITY]
+--- 0
+1
+export-twice.hs:1:20: warning: [DUPLICATE-NAMES-IN-ENTITY]
     T (A, A) names something twice.
   |
 1 | module Main (main, T(A, A)) where
@@ -111,9 +111,8 @@ export-twice.hs:1:20: error: [DUPLICATE-NAMES-IN-ENTITY]
 ### export-class-type
 module Main (main, Foo(..)) where
 main = print 1
---- 0
-1
-export-class-type.hs:1:20: warning: [MISSING-EXPORT]
+--- 1
+export-class-type.hs:1:20: error: [MISSING-EXPORT]
     Module Main exports `Foo', which is not in scope.
   |
 1 | module Main (main, Foo(..)) where

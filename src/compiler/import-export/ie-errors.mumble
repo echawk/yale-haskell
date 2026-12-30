@@ -70,7 +70,7 @@
 ;;; calls are found here:
 
 (define (signal-missing-export export)
-  (haskell-warning 'missing-export
+  (phase-error 'missing-export
     "Module ~A exports `~A', which is not in scope."
     *module-name* (written-name (entity-name export))))
 
@@ -198,7 +198,7 @@
 		  (written-name (entity-name entity)) what (written-name name))))))
 
 (define (signal-duplicate-names-in-entity entity)
-  (fatal-error 'duplicate-names-in-entity
+  (haskell-warning 'duplicate-names-in-entity
     "~a names something twice."
     entity))
 
