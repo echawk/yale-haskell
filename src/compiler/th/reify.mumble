@@ -32,7 +32,11 @@
 		   (if parent (module-name parent) "Main")
 		   (let ((l (and s (source-line-of s)))) (if (integer? l) l 1))))
 	  ((string=? what "extensions")
-	   (lisp:format lisp:nil "~{~A~^~%~}" (if parent (module-extensions parent) '())))
+	   (lisp:format lisp:nil "~{~A~^~%~}" 
+			(if parent
+			    (lisp:remove *kind-variables-extension* (module-extensions parent)
+					 :test (function equal?))
+			    '())))
 	  ((or (string=? what "lookup-type") (string=? what "lookup-value"))
 	   (mlet (((qocc modname) (split-qualified-name (string->symbol arg))))
 	     ;; (an unqualified name is neither split: #f #f)

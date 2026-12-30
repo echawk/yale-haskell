@@ -356,7 +356,14 @@
    (\( (skip-kind-1 (1+ depth)))
    (\) (when (> depth 0) (skip-kind-1 (1- depth))))
    (eof (signal-missing-token "`)'" "kind signature"))
-   (else (advance-token) (skip-kind-1 depth))))
+   (else (note-kind-variable) (advance-token) (skip-kind-1 depth))))
+
+;;; A module that writes a kind variable (k -> Type) says so
+;;; (tdecl/kinds.mumble).
+(define (note-kind-variable)
+  (when (and (eq-token? 'varid)
+	     (not (mem-string *kind-variables-extension* *language-extensions*)))
+    (push *kind-variables-extension* *language-extensions*)))
 
 ;;; `(,' has been read; count the commas up to the `)' of `(,,)'.
 (define (token-case-loop-commas n)

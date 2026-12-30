@@ -10,6 +10,8 @@
     (source-filename "type-declaration-analysis.mumble"))
   (unit tdecl-utils
     (source-filename "tdecl-utils.mumble"))
+  (unit kinds
+    (source-filename "kinds.mumble"))
   (unit alg-syn
     (source-filename "alg-syn.mumble"))
   (unit class

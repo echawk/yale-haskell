@@ -140,8 +140,11 @@
 
 (define-struct tycon-def
   (include def)
+  (predicate tycon-def?)
   (slots
    (arity (type integer) (default -1))
+   ;; tdecl/kinds.mumble; ?: nothing is known
+   (kind (type t) (default '?))
    ;; a type operator's (infixr 2 ||, :~:): top/symbol-table.mumble's
    ;; type-operator-fixity
    (fixity (type (maybe fixity)) (default '#f))))
@@ -219,6 +222,7 @@
    (tyvar (type symbol) (uninitialized? #t))
    (instances (type (list instance)) (uninitialized? #t))
    (kind (type (enum standard numeric other)) (uninitialized? #t))
+   (kinds (type t) (default '#f))   ; of its parameters (tdecl/kinds.mumble)
    (n-methods (type int) (uninitialized? #t))
    (dict-size (type int) (uninitialized? #t))
    (selectors (type (list (tuple method-var var))) (uninitialized? #t))
