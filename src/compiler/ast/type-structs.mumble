@@ -165,6 +165,10 @@
    (exist-mcontext (type (list mp-context)) (default '()))
    ;; GADTs: the declared result type, T r1 ... rn (type/gadts.mumble)
    (gadt-result (type t) (default '#f))
+   ;; TypeApplications: its type variables in the order in which a type
+   ;; application gives them, those of its forall or of the data type's head
+   ;; and then its own; () where they are not declared so
+   (type-order (type (list symbol)) (default '()))
    ;; declared as C :: t1 -> .. -> T
    (gadt-syntax? (type bool) (default '#f))))
 

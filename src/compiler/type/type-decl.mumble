@@ -699,8 +699,9 @@
   ;; right-hand sides too (Hoopl's exitLabel :: MaybeO x (block n C O) ->
   ;; LabelSet, whose setEmpty is a LabelSet)
   (dolist (v vars)
-    (when (and (not (var-signature v))
-	       (lisp:gethash v *dropped-scoped-signatures*))
+    ;; (and with no signature what a match gives has the type of its own
+    ;; part: print (case v of VC a _ -> a), v :: V 1 Int)
+    (when (not (var-signature v))
       (gadt-soft-unify v)))
   (cond ((null? vars)   ; a pattern binding of no variables: let _ = e
 	 '())

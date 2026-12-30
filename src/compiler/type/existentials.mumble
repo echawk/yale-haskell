@@ -72,7 +72,8 @@
 ;;; and its type.
 
 (define (existential-con-ref object con)
-  (mlet (((type tyvars) (instantiate-gtype/newvars (con-signature con))))
+  (mlet (((type tyvars) (instantiate-gtype/newvars (con-signature con)))
+	 (_ (setf (dynamic *instance-tyvars*) tyvars)))
     (let ((exp object))
       (dolist (e (con-existential con))
 	(let ((p (if (integer? (tuple-2-2 e))

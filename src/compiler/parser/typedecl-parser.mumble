@@ -113,7 +113,7 @@
    (con
     (let* ((cons (parse-gadt-con-names))
 	   (_ (require-token \:\: (signal-missing-token "`::'" "GADT constructor")))
-	   (_ (skip-explicit-forall))
+	   (foralls (skip-explicit-forall))
 	   (contexts (parse-optional-context))
 	   (context (mlet (((single _) (split-contexts contexts))) single))
 	   (mcontext (mlet (((_ mp) (split-contexts contexts))) mp))
@@ -133,6 +133,11 @@
 			   (let ((c (make-gadt-constr con simple context mcontext
 						      (car args+res) (cdr args+res))))
 			     (setf (constr-gadt-syntax? c) '#t)
+			     ;; (make-gadt-constr-1 left its renaming there)
+			     (setf (constr-type-order c)
+				   (rename-type-order
+				    (gadt-type-order foralls contexts args+res)
+				    (constr-type-order c)))
 			     (when record
 			       (setf (constr-field-labels c) (constr-field-labels record)))
 			     c))
@@ -260,7 +265,9 @@
 	      (setf (constr-exist-tyvars c) (constr-exist-tyvars new))
 	      (setf (constr-exist-context c) (constr-exist-context new))
 	      (setf (constr-exist-mcontext c) (constr-exist-mcontext new))
-	      (setf (constr-gadt-result c) (constr-gadt-result new)))
+	      (setf (constr-gadt-result c) (constr-gadt-result new))
+	      (setf (constr-type-order c)
+		    (rename-type-order (constr-type-order c) (constr-type-order new))))
 	    (remember-context (cadr d)
 	      (phase-error 'gadt-result (gadt-result-message)
 		(tycon-name simple) (length (tycon-args simple)))))))))
@@ -296,7 +303,9 @@
 		  (lisp:mapcan (lambda (f) (ast-tyvar-names (tuple-2-1 f)))
 			       fields)))
       (make constr (constructor con)
-	    (types (gadt-rename-fields simple fields result)))
+	    (types (gadt-rename-fields simple fields result))
+	    (type-order (map (lambda (r s) (tuple (tyvar-name r) (tyvar-name s)))
+			     (tycon-args result) (tycon-args simple))))
       (or (gadt-existential-constr con simple context mcontext fields result)
 	  (make constr (constructor con) (types fields)
 		(exist-tyvars (lisp:remove-duplicates
@@ -305,6 +314,28 @@
 		(exist-context context)
 		(exist-mcontext mcontext)
 		(gadt-result result)))))
+
+;;; The type variables of a constructor's signature in their order: its
+;;; forall's, or by their first places.
+(define (gadt-type-order foralls contexts args+res)
+  (if (not (null? foralls))
+      foralls
+      (lisp:remove-duplicates
+       (append (lisp:mapcan
+		(lambda (c)
+		  (cond ((equality-assertion? c)
+			 (append (ast-tyvar-names (cadr c)) (ast-tyvar-names (caddr c))))
+			((mp-context? c)
+			 (lisp:mapcan (function ast-tyvar-names) (mp-context-types c)))
+			(else (list (context-tyvar c)))))
+		contexts)
+	       (lisp:mapcan (lambda (f) (ast-tyvar-names (tuple-2-1 f))) (car args+res))
+	       (ast-tyvar-names (cdr args+res)))
+       :from-end '#t)))
+
+;;; .. renamed as the constructor's type was.
+(define (rename-type-order order renaming)
+  (map (lambda (v) (let ((r (assq v renaming))) (if r (tuple-2-2 r) v))) order))
 
 ;;; A GADT constructor whose result is T applied to distinct variables,
 ;;; its other variables existential (its context on any of them), is an
@@ -337,6 +368,7 @@
 				       (tycon-args result) (tycon-args simple))
 				  (map (function tuple) exist fresh))))
 	   (make constr (constructor con)
+		 (type-order renaming)
 		 (types (map (lambda (f) (tuple (rename-type-tyvars (tuple-2-1 f) renaming)
 						(tuple-2-2 f)))
 			     fields))

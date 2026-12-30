@@ -342,25 +342,78 @@
 
 (define *type-args* '())
 
+;;; (f @T1 x) @T2, f :: forall a. a -> forall b. b -> c: f's type is
+;;; forall a b. a -> b -> c here, so that it is f @T1 @T2 x.  The variables
+;;; of the forall before the argument x that have no type argument get _.
+;;; EXP, a chain of arguments and type arguments, rewritten so.
+(define (hoist-type-args exp)
+  (let ((items '())     ; the arguments and type arguments, the first first
+	(head  exp)
+	(types '())
+	(args  '()))
+    (do () ((not (or (type-app? head) (app? head))))
+      (push head items)
+      (setf head (if (type-app? head) (type-app-exp head) (app-fn head))))
+    (let ((outer (and (var-ref? head)
+		      (let ((ty (var-type (var-ref-var head))))
+			(and (gtype? ty) (length (gtype-scoped ty)))))))
+      (dolist (i items)
+	(cond ((type-app? i) (push (type-app-type i) types))
+	      (else
+	       (when (and outer (null? args))
+		 (do () ((>= (length types) outer))
+		   (push (**tyvar '|_wildcard|) types)))
+	       (push i args))))
+      (dolist (ty (reverse types))
+	(setf head (copy-place exp (make type-app (exp head) (type ty)))))
+      (dolist (a (reverse args))
+	(setf head (copy-place a (make app (fn head) (arg (app-arg a))))))
+      head)))
+
+(define (copy-place from to)
+  (setf (ast-node-line-number to) (ast-node-line-number from))
+  to)
+
 (define-type-checker type-app
   (let ((args  '())
 	(exp   object))
     (do () ((not (type-app? exp)))
       (push (type-app-type exp) args)
       (setf exp (type-app-exp exp)))
-    (when (not (or (var-ref? exp) (con-ref? exp)))
-      (phase-error 'type-application
-	"A type application must be to a variable or constructor, not ~A."
-	(lisp:type-of exp)))
-    (mlet (((new-exp type)
-	    (dynamic-let ((*type-args*
-			   (map (lambda (ty)
-				  (mlet (((nt _) (ast->ntype/bindings
-						  ty (dynamic *scoped-tyvars*))))
-				    nt))
-				args)))
-	      (dispatch-type-check exp))))
-      (return-type new-exp type))))
+    ;; [] @T
+    (when (and (is-type? 'list-exp exp) (null? (list-exp-exps exp)))
+      (setf exp (**con/def (core-symbol "Nil"))))
+    (if (app? exp)
+	(dispatch-type-check (hoist-type-args object))
+	(type-check-type-app exp args))))
+
+(define (type-check-type-app exp args)
+  (when (not (or (var-ref? exp) (con-ref? exp)))
+    (phase-error 'type-application
+      "A type application must be to a variable or constructor, not ~A."
+      (lisp:type-of exp)))
+  (mlet (((new-exp type)
+	  (dynamic-let ((*type-args*
+			 (map (lambda (ty)
+				(name-wildcards-apart ty)
+				(mlet (((nt _) (ast->ntype/bindings
+						ty (dynamic *scoped-tyvars*))))
+				  nt))
+			      args)))
+	    (dispatch-type-check exp))))
+    (return-type new-exp type)))
+
+;;; Each _ of TYPE is a type variable of its own.
+(define (name-wildcards-apart type)
+  (cond ((tyvar? type)
+	 (when (eq? (tyvar-name type) '|_wildcard|)
+	   (setf (tyvar-name type) (gentyvar "w"))))
+	((tycon? type)
+	 (dolist (a (tycon-args type)) (name-wildcards-apart a)))
+	((tyapp? type)
+	 (name-wildcards-apart (tyapp-fun type))
+	 (dolist (a (tyapp-args type)) (name-wildcards-apart a)))
+	(else '#f)))
 
 ;;; ImplicitParams: let ?x = e in body gives IP "x" t, t e's type, to the
 ;;; placeholders made in body (mp-classes.mumble's find-mp-param).  IP
@@ -480,24 +533,13 @@
 (define (dict-sel-error)
   (fatal-error 'dict-sel-error "Bad dictSel usage."))
 
-;;; A constructor's type variables in the order of its data type's (GHC's
-;;; order for type applications): the arguments of the result type
-;;; T a1 ... an are gtyvars, numbered by first appearance in the
-;;; constructor's type.
-
-(define (con-tyvars-in-data-order gtype tyvars)
-  (let ((result (gtype-type gtype)))
-    (do () ((not (and (ntycon? result)
-		      (eq? (ntycon-tycon result) (core-symbol "Arrow")))))
-      (setf result (cadr (ntycon-args result))))
-    (if (and (ntycon? result)
-	     (every (function gtyvar?) (ntycon-args result)))
-	(map (lambda (g) (list-ref tyvars (gtyvar-varnum g))) (ntycon-args result))
-	tyvars)))
-
 (define-type-checker con-ref
   (if (not (null? (con-existential (con-ref-con object))))
-      (mlet (((exp type) (existential-con-ref object (con-ref-con object))))
+      (mlet ((type-args (dynamic *type-args*))
+	     (_ (setf (dynamic *type-args*) '()))
+	     ((exp type) (existential-con-ref object (con-ref-con object))))
+	(when (not (null? type-args))
+	  (apply-type-args (con-ref-con object) type-args))
 	(return-type (if (eq? exp object) object (**save-old-exp object exp)) type))
       (con-ref-type object)))
 
@@ -507,8 +549,8 @@
     (mlet (((type tyvars) (instantiate-gtype/newvars (con-signature (con-ref-con object)))))
       ;; TypeApplications: Right @String @Int
       (when (not (null? type-args))
-	(setf (dynamic *instance-tyvars*)
-	      (con-tyvars-in-data-order (con-signature (con-ref-con object)) tyvars))
+	;; (in this order: tdecl/alg-syn.mumble's algdata->def)
+	(setf (dynamic *instance-tyvars*) tyvars)
 	(apply-type-args (con-ref-con object) type-args))
       (if (and (dynamic *gadt-soft-decl*)
 	       (con-gadt? (con-ref-con object))
