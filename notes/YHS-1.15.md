@@ -8,7 +8,7 @@
 GHC's testsuite has about 3,000 programs that are only compiled
 (`*/should_compile`).  `tools/conformance/ghc_should_fail.py --right` compiles
 them here and with GHC 9.4.7 and lists the ones GHC accepts and Yale Haskell
-refuses.  @@BEFORE@@  The ones left are listed by kind below.
+refuses.  Of 2,737 such programs 2,349 were accepted at first and 2,519 are now.  The ones left are listed by kind below.
 
 What was refused, or went wrong:
 
@@ -61,5 +61,13 @@ program's own types; programs GHC accepts only with warnings that defer an error
 `tests/messages`: `proc-without-arrow` is gone, since GHC takes that program and
 so does Yale Haskell now; `gadt-result` points at the constructor.
 
-Tests: 26 under `tests/haskell98`, all against GHC's output:
-`git diff --stat` of this branch lists them.
+Also: quantified constraints in a constructor's context are given by a match;
+six warnings of the Lisp compiler about the compiler itself are gone, and with them
+two functions of one name (`ntype-symbol-string`).
+
+Seen and left for another ticket: `throwTo` between two threads hangs now and
+then (GHC's throwto002), in YHS-1.14 too; six programs on which the type checker
+does not finish in 30 s (T10592, T15646, T20996, T21515, T10318, T14579).
+
+Tests: 29 under `tests/haskell98`, all against GHC's output (`git diff --stat` of
+this branch lists them).

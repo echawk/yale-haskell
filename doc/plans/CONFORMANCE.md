@@ -65,7 +65,7 @@ before CPP and the base libraries).  real + gc + shootout: 40 pass.
 ## GHC's testsuite: what still fails (2026-12-30)
 
 YHS-3.2, YHS-3.11 to YHS-3.28.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
-`compile_and_run` tests: 879 of 1,054 pass (875 before YHS-1.14, 599 before YHS-3.3, 720 before YHS-3.11, 775 before YHS-3.15, 794 before YHS-3.16, 802 before YHS-3.17, 842 before YHS-3.18;
+`compile_and_run` tests: 882 of 1,054 pass (879 before YHS-1.15, 875 before YHS-1.14, 599 before YHS-3.3, 720 before YHS-3.11, 775 before YHS-3.15, 794 before YHS-3.16, 802 before YHS-3.17, 842 before YHS-3.18;
 doc/harness/baselines.md).  Of the other 179:
 
 | Tests, about | Cause | Example | Where |
@@ -91,11 +91,18 @@ fixed: T2985 (`(Num a, Num b, a ~ b) =>`: wrong code) and gadt2 (a literal
 under a constructor that brings its class: rejected), YHS-3.4c; T5759 and
 T4235 (the compiler itself failed), YHS-3.4d.
 
+### Programs that are only compiled
+
+`tools/conformance/ghc_should_fail.py --right DIR ...` (YHS-1.15) compiles
+`should_compile` programs with GHC 9.4.7 and here.  In the 22 directories tried
+GHC accepts 2,737 of 3,038 programs; Yale Haskell accepts 2,519 of those (2,349
+before YHS-1.15).  `notes/YHS-1.15.md` says what kinds are left.
+
 ### Programs that should be refused
 
 `tools/conformance/ghc_should_fail.py` (YHS-1.10) goes the other way: of GHC's
 `typecheck/should_fail` programs that GHC 9.4.7 refuses, 270 of 678 were let
-through (256 of 679 since YHS-1.13).  What kind signatures say is not used, unlifted
+through (256 of 679 since YHS-1.13, 270 of 678 since YHS-1.15, which reads more syntax).  What kind signatures say is not used, unlifted
 types are ordinary ones, and conditions that only keep GHC's solver from
 looping are not asked for.
 

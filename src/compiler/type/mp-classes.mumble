@@ -792,6 +792,15 @@
 
 (define (superclass-equality-improvement class types)
   (when (class? class)
+    ;; class A a | -> a has one instance, whose type a is
+    (when (and (pair? (class-fundeps class)) (null? (cdr types))
+	       (pair? (class-instances class)) (null? (cdr (class-instances class)))
+	       (null? (instance-mp-types (car (class-instances class)))))
+      (mlet (((type _) (ast->ntype/bindings
+			(make-instance-type (car (class-instances class))) '())))
+	(when (and (keeps-binding-tyvars? (car types) type)
+		   (could-unify? (car types) type 32))
+	  (type-unify (car types) type '#f))))
     (dolist (e (class-equalities class))
       (let ((left  (reduce-mp-type (instantiate-mp-template/ntype (car e) types)))
 	    (right (reduce-mp-type (instantiate-mp-template/ntype (cdr e) types))))
@@ -805,6 +814,7 @@
 (define (class-improves-by-superclasses? class depth)
   (and (class? class)
        (or (pair? (class-equalities class))
+	   (and (pair? (class-fundeps class)) (null? (class-tyvars class)))
 	   (lisp:some (lambda (c) (pair? (class-equalities c))) (class-super* class))
 	   (lisp:some (lambda (s)
 			(let ((c (tuple-2-1 s)))
@@ -1815,8 +1825,9 @@
 		(instantiate-gtype/mp (or (var-signature dict-var)
 					  (var-type dict-var)))))
 	  (type-unify dict-type expected
-	    (type-error "Internal error: dictionary type of ~A ~A."
-			(instance-class inst) (instance-mp-types inst)))
+	    (type-error "The instance ~A is wanted, and its context does not hold here."
+			(**mp-context (**class/def (instance-class inst))
+				      (instance-mp-types inst))))
 	  ;; the head's matched types, by name: a variable of the instance
 	  ;; that no method type mentions (n in Get ('S n) l r with
 	  ;; get :: l -> r) is bound only this way

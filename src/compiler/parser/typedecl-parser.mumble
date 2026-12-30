@@ -773,10 +773,9 @@
 		 ;; a multi-parameter class: C a b [| a -> b]
 		 (more-vars (cdr vars))
 		 ;; (class C a | -> a says that C has one instance)
-		 (fundeps (let ((deps (if (and (haskell98?) (eq-token? '\|))
-					  (begin (advance-token) (parse-fundeps))
-					  '())))
-			    (if (null? more-vars) '() deps)))
+		 (fundeps (if (and (haskell98?) (eq-token? '\|))
+			      (begin (advance-token) (parse-fundeps))
+			      '()))
 		 (families-before (length *family-decls*))
 		 (decls (dynamic-let ((*parsing-class-vars* (cons class-var more-vars)))
 			  (remove-inline-annotations (parse-where-decls))))
