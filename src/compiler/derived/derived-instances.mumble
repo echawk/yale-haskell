@@ -536,10 +536,18 @@
 			   (map (lambda (a) (ast-tyvar-application-arity a v))
 				(tyapp-args type))
 			   :initial-value 0)))
+	((and (tycon? type) (synonym? (tycon-def type))
+	      (not (synonym-family? (tycon-def type)))
+	      (synonym-body (tycon-def type))
+	      (eqv? (length (tycon-args type)) (length (synonym-args (tycon-def type)))))
+	 ;; (lift :: Monad m => m ~> t m, type m ~> n = forall a. m a -> n a)
+	 (ast-tyvar-application-arity (expand-synonym type) v))
 	((tycon? type)
 	 (lisp:reduce (function max)
 		      (map (lambda (a) (ast-tyvar-application-arity a v)) (tycon-args type))
 		      :initial-value 0))
+	((forall-type? type)
+	 (ast-tyvar-application-arity (forall-type-type type) v))
 	(else 0)))
 
 ;;; TYPE without its last arguments when they are the type variables

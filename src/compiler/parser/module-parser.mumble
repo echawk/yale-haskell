@@ -253,7 +253,9 @@
       ;; instance whose methods are the newtype's field type's
 	(push-decl-list (make instance-decl (context single) (class class)
 			      (simple type) (decls '()) (types types)
-			      (mcontext mp) (newtype-derived? '#t))
+			      (mcontext mp)
+			      ;; (deriving anyclass instance C A B: its defaults)
+			      (newtype-derived? (not (eq? *standalone-strategy* 'anyclass))))
 			(module-instances mod-ast))
       (begin
 	(when (not (tycon? type))

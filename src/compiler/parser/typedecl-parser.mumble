@@ -133,6 +133,10 @@
 			   (let ((c (make-gadt-constr con simple context mcontext
 						      (car args+res) (cdr args+res))))
 			     (setf (constr-gadt-syntax? c) '#t)
+			     (setf (constr-equalities c)
+				   (rename-equalities
+				    (lisp:remove-if-not (function equality-assertion?) contexts)
+				    (constr-type-order c)))
 			     ;; (make-gadt-constr-1 left its renaming there)
 			     (setf (constr-type-order c)
 				   (rename-type-order
@@ -266,6 +270,8 @@
 	      (setf (constr-exist-context c) (constr-exist-context new))
 	      (setf (constr-exist-mcontext c) (constr-exist-mcontext new))
 	      (setf (constr-gadt-result c) (constr-gadt-result new))
+	      (setf (constr-equalities c)
+		    (rename-equalities (constr-equalities c) (constr-type-order new)))
 	      (setf (constr-type-order c)
 		    (rename-type-order (constr-type-order c) (constr-type-order new))))
 	    (remember-context (cadr d)
@@ -336,6 +342,12 @@
 ;;; .. renamed as the constructor's type was.
 (define (rename-type-order order renaming)
   (map (lambda (v) (let ((r (assq v renaming))) (if r (tuple-2-2 r) v))) order))
+
+(define (rename-equalities equalities renaming)
+  (map (lambda (e)
+	 (list 'equality (rename-type-tyvars (cadr e) renaming)
+	       (rename-type-tyvars (caddr e) renaming)))
+       equalities))
 
 ;;; A GADT constructor whose result is T applied to distinct variables,
 ;;; its other variables existential (its context on any of them), is an
@@ -483,6 +495,8 @@
     (setf (constr-exist-tyvars constr) exist)
     (setf (constr-exist-context constr) context)
     (setf (constr-exist-mcontext constr) mcontext)
+    (setf (constr-equalities constr)
+	  (lisp:remove-if-not (function equality-assertion?) contexts))
     constr))
 
 (define (parse-constr-1)

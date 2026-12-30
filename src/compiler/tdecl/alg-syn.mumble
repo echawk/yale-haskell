@@ -29,6 +29,7 @@
 	      (map (lambda (constr)
 		     (when (data-decl-newtype? data-decl)
 		       (check-newtype-constructor constr))
+		     (apply-constr-equalities constr simple)
 		     (with-slots constr (constructor types exist-tyvars) constr
 		       (let ((constr-def (con-ref-con constructor))
 			     (c-arity (length types))
@@ -171,6 +172,74 @@
 	(phase-error 'bad-newtype
 	  "The constructor of a newtype cannot have ~A; that of a data type can."
 	  what)))))
+
+;;; Pair :: p ~ (a, b) => a -> b -> Pair p is Pair :: a -> b -> Pair (a, b),
+;;; and the same without GADT syntax: the context's equalities of a type
+;;; variable and a type without type family applications are substituted,
+;;; which makes a GADT constructor (as parser/typedecl-parser.mumble's
+;;; make-gadt-constr-1).  Others are dropped.
+(define (apply-constr-equalities constr simple)
+  (let ((equalities (constr-equalities constr))
+	(result  (or (constr-gadt-result constr) simple))
+	(context (constr-exist-context constr))
+	(mcontext (constr-exist-mcontext constr))
+	(types   (constr-types constr))
+	(done    '()))
+    (dolist (e equalities)
+      (let ((left (cadr e)) (right (caddr e)))
+	(dolist (d done)
+	  (setf left (substitute-tyvar left (car d) (cdr d)))
+	  (setf right (substitute-tyvar right (car d) (cdr d))))
+	(resolve-type-1 left '() '#t)
+	(resolve-type-1 right '() '#t)
+	(when (not (tyvar? left))
+	  (let ((l left)) (setf left right) (setf right l)))
+	(when (and (tyvar? left)
+		   (not (memq (tyvar-name left) (ast-tyvar-names right)))
+		   (not (holds-family-app? right)))
+	  (let ((v (tyvar-name left)) (moved '()))
+	    (push (cons v right) done)
+	    (setf result (substitute-tyvar result v right))
+	    (setf types (map (lambda (ty)
+			       (tuple (substitute-tyvar (tuple-2-1 ty) v right)
+				      (tuple-2-2 ty)))
+			     types))
+	    (setf context
+		  (lisp:mapcan
+		   (lambda (c)
+		     (cond ((not (eq? (context-tyvar c) v)) (list c))
+			   ((tyvar? right)
+			    (list (**context (context-class c) (tyvar-name right))))
+			   (else
+			    (push (**mp-context (context-class c) (list right)) moved)
+			    '())))
+		   context))
+	    (setf mcontext
+		  (append (map (lambda (c)
+				 (**mp-context (mp-context-class c)
+					       (map (lambda (ty) (substitute-tyvar ty v right))
+						    (mp-context-types c))))
+			       mcontext)
+			  (reverse moved)))))))
+    (when (not (null? done))
+      (setf (constr-equalities constr) '())
+      (setf (constr-types constr) types)
+      (setf (constr-exist-context constr) context)
+      (setf (constr-exist-mcontext constr) mcontext)
+      (setf (constr-gadt-result constr) result)
+      (setf (constr-exist-tyvars constr)
+	    (lisp:remove-duplicates
+	     (append (ast-tyvar-names result)
+		     (lisp:mapcan (lambda (ty) (ast-tyvar-names (tuple-2-1 ty))) types)))))))
+
+(define (holds-family-app? type)
+  (cond ((tycon? type)
+	 (or (and (synonym? (tycon-def type)) (synonym-family? (tycon-def type)))
+	     (lisp:some (function holds-family-app?) (tycon-args type))))
+	((tyapp? type)
+	 (or (holds-family-app? (tyapp-fun type))
+	     (lisp:some (function holds-family-app?) (tyapp-args type))))
+	(else '#f)))
 
 (define (gadt-last-tyvar result)
   (let ((arg  (car (or (lisp:last (tycon-args result)) '(#f)))))

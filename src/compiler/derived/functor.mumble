@@ -46,9 +46,8 @@
 	   (let* ((a     (car (lisp:last tyvars)))
 		  (inst  (new-instance class alg (lisp:butlast tyvars)))
 		  (vars  '()))
-	     (dolist (con (algdata-constrs alg))
-	       (dolist (ty (con-visible-types con))
-		 (setf vars (functor-context-tyvars ty (con-last-tyvar con a) vars))))
+	     (dynamic-let ((*functor-class* class))
+	       (setf vars (functor-alg-needs alg a)))
 	     ;; a variable gets the class, an application of one (bi a, in a
 	     ;; field bi a b) a flexible context: Functor (bi a)
 	     (setf (instance-context inst)
@@ -61,6 +60,55 @@
 	     (setf (instance-ok? inst) '#t)
 	     (setf (instance-suppress-readers? inst) '#f)
 	     (cons inst insts))))))
+
+;;; The class derived, while what its instance needs is looked for, and the
+;;; types whose needs are being looked for.
+(define *functor-class* '#f)
+(define *functor-needs-of* '())
+
+(define (functor-alg-needs alg a)
+  (let ((vars '()))
+    (dynamic-let ((*functor-needs-of* (cons alg (dynamic *functor-needs-of*))))
+      (dolist (con (algdata-constrs alg))
+	(dolist (ty (con-visible-types con))
+	  (setf vars (functor-context-tyvars ty (con-last-tyvar con a) vars)))))
+    vars))
+
+;;; The positions of TYCON's parameters that its instance needs the class
+;;; for: Functor (Compose f g) needs Functor f and Functor g.  A type that
+;;; derives the class in this module may not have its instance yet.
+(define (functor-needed-positions tycon)
+  (let* ((class (dynamic *functor-class*))
+	 (inst (and (algdata? tycon) (lookup-instance tycon class))))
+    (cond (inst
+	   (lisp:mapcan
+	    (lambda (c)
+	      (let ((i (lisp:position (context-tyvar c) (instance-tyvars inst))))
+		(if (and i (eq? (class-ref-class (context-class c)) class)) (list i) '())))
+	    (instance-context inst)))
+	  ((and (algdata? tycon)
+		(memq class (algdata-deriving tycon))
+		(pair? (algdata-tyvars tycon))
+		(not (memq tycon (dynamic *functor-needs-of*))))
+	   (lisp:mapcan
+	    (lambda (v)
+	      (let ((i (and (symbol? v) (lisp:position v (algdata-tyvars tycon)))))
+		(if i (list i) '())))
+	    (functor-alg-needs tycon (car (lisp:last (algdata-tyvars tycon))))))
+	  (else '()))))
+
+;;; VARS, and what the class at FUN, a type constructor of its last
+;;; argument (P x), needs of type variables.
+(define (functor-constructor-needs fun vars)
+  (let ((fun (functor-expand fun)))
+    (cond ((tyvar? fun)
+	   (if (memq (tyvar-name fun) vars) vars (cons (tyvar-name fun) vars)))
+	  ((and (tycon? fun) (algdata? (tycon-def fun)))
+	   (dolist (i (functor-needed-positions (tycon-def fun)))
+	     (when (< i (length (tycon-args fun)))
+	       (setf vars (functor-constructor-needs (list-ref (tycon-args fun) i) vars))))
+	   vars)
+	  (else vars))))
 
 ;;; What needs the class: a type variable applied (in the last position)
 ;;; to something that mentions a (its name), or such a variable applied to
@@ -95,7 +143,16 @@
 	     (dolist (u (tycon-args ty)) (setf vs (functor-context-tyvars u a vs)))
 	     vs))
 	  ((and (tycon? ty) (not (null? (tycon-args ty))))
-	   (functor-context-tyvars (car (lisp:last (tycon-args ty))) a vars))
+	   (functor-context-tyvars
+	    (car (lisp:last (tycon-args ty))) a
+	    ;; a field P x a needs what Functor (P x) does
+	    (if (and (pair? (cdr (tycon-args ty)))
+		     (mentions-tyvar? (car (lisp:last (tycon-args ty))) a))
+		(functor-constructor-needs
+		 (make tycon (name (tycon-name ty)) (def (tycon-def ty))
+		       (args (lisp:butlast (tycon-args ty))))
+		 vars)
+		vars)))
 	  ((forall-type? ty)
 	   ;; what needs the class in the body, but not the polytype's own
 	   ;; variables: its context has them
