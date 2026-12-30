@@ -1914,6 +1914,7 @@
 
 ;;; Whether variable V is in the type of a GADT constructor matched around:
 ;;; xs1 where x :* xs matched NP (x1 ': xs1), a type of its own that is not xs.
+;;; (Matched against NP (y ': ys) it is ys: gadt-equal-types?.)
 (define (gadt-index-tyvar? v)
   (lisp:some (lambda (r) (occurs-in-type v (prune (cdr r))))
 	     (dynamic *gadt-index-refinements*)))
@@ -1926,7 +1927,8 @@
 		 (every (lambda (pt wt)
 			  (let ((wt (prune wt)))
 			    (or (and (ntyvar? wt) (not (ntyvar-read-only? wt))
-				     (not (gadt-index-tyvar? wt)))
+				     (or (not (gadt-index-tyvar? wt))
+					 (gadt-equal-types? pt wt)))
 				(mp-type-equal? pt wt))))
 			(mp-param-types param) types)))
 	  params)))
