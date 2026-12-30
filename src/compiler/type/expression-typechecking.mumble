@@ -93,7 +93,15 @@
 ;;; bound by the pattern, over the rest of the clause (f (Left (e :: e))
 ;;; = ... where m :: Either e x), as in GHC; single-fun-def keeps the
 ;;; binding to its clause.
+;;; (x :: forall a. a -> a): x is polymorphic, as an argument that a
+;;; signature gives a polytype (polytypes.mumble).
 (define-type-checker sig-pat
+ (if (and (forall-type? (signature-type (sig-pat-signature object)))
+	  (signature-pattern-var (sig-pat-pattern object)))
+  (mlet (((type new) (instantiate-gtype/pattern (signature->gtype (sig-pat-signature object)))))
+    (setf (dynamic *scoped-tyvars*) (append new (dynamic *scoped-tyvars*)))
+    (setf (var-type (signature-pattern-var (sig-pat-pattern object))) type)
+    (return-type object type))
   (type-check sig-pat pattern pattern-type
     (let ((sig  (sig-pat-signature object)))
       (mlet (((type new) (instantiate-gtype/pattern (signature->gtype sig))))
@@ -101,7 +109,7 @@
 	  (type-mismatch/fixed object
 	    "The pattern does not have its signature's type" pattern-type))
 	(setf (dynamic *scoped-tyvars*) (append new (dynamic *scoped-tyvars*))))
-      (return-type object pattern-type))))
+      (return-type object pattern-type)))))
 
 (define-type-checker var-pat
   (let* ((var (var-ref-var (var-pat-var object)))
@@ -239,6 +247,11 @@
     (use-expected-argument-types object arg-vars)
     (type-check/list lambda pats arg-types
      (unify-list arg-types arg-vars)
+     (do ((types arg-types (cdr types)) (vars arg-vars (cdr vars)))
+	 ((null? types))
+       ;; (\ (x :: forall a. a -> a) -> ..)
+       (when (and (polytype? (car types)) (not (polytype? (prune (car vars)))))
+	 (setf (car vars) (car types))))
      ;; a GADT constructor matched (do { Refl <- m; .. }), as in `case'
      (when (dynamic *gadt-match*)
        (let ((c (make cast (exp (lambda-body object)))))

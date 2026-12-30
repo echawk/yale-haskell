@@ -241,8 +241,17 @@
   (if (pattern-signature-follows?)
       (begin
 	(advance-token)
-	(make sig-pat (pattern pat) (signature (parse-signature))))
+	(make sig-pat (pattern pat) (signature (pattern-signature (parse-signature)))))
       pat))
+
+;;; (x :: forall a. t): the whole type is a polytype, x polymorphic.
+(define (pattern-signature sig)
+  (if (null? (signature-foralls sig))
+      sig
+      (make signature (context '())
+	    (type (make forall-type (tyvars (signature-foralls sig))
+			(context (signature-context sig)) (mcontext (signature-mcontext sig))
+			(type (signature-type sig)))))))
 
 (define (parse-pat-list term)  ;; , separated
   ;; (an element may be a view pattern, as in parentheses: JHC's

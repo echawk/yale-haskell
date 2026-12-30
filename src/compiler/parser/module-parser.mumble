@@ -583,6 +583,12 @@
     (push (make import-decl (module-name '|GHC.StaticPtr|) (mode 'all)
 		(specs '()) (renamings '()) (qualified? '#t) (as-name '#f))
 	  (module-imports mod-ast)))
+  ;; Arrows: proc notation calls Control.Arrow's combinators
+  (when (and (language-extension? "Arrows")
+	     (not (eq? (module-name mod-ast) '|Control.Arrow|)))
+    (push (make import-decl (module-name '|Control.Arrow|) (mode 'all)
+		(specs '()) (renamings '()) (qualified? '#t) (as-name '#f))
+	  (module-imports mod-ast)))
   ;; OverloadedLists: list literals call GHC.IsList.fromList
   (when (language-extension? "OverloadedLists")
     (push (make import-decl (module-name '|GHC.IsList|) (mode 'all)
