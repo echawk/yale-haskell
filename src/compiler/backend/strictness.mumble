@@ -194,6 +194,11 @@
 ;;; For let, add bindings to environment and get strictness of body.
 
 (define-compute-strictness-walk flic-let (object env stack)
+  (compute-let-strictness object env stack (function compute-strictness-walk)))
+
+;;; WALK-BODY, of the let's body, an environment and a stack.
+
+(define (compute-let-strictness object env stack walk-body)
   (let ((bindings    (flic-let-bindings object))
 	(body        (flic-let-body object))
 	(recursive?  (flic-let-recursive? object)))
@@ -220,7 +225,7 @@
 	    (setf env
 		  (add-var-binding-1
 		    var (compute-strictness-walk val env stack) env)))))
-    (compute-strictness-walk body env stack)))
+    (funcall walk-body body env stack)))
 
 
 ;;; Treat explicit, saturated calls to named functions specially.
@@ -331,12 +336,42 @@
   '#f)
 
 
-;;; The first clause of a case-block is the only one that is always
-;;; executed, so it is the only one that affects the strictness of
-;;; the overall expression.
+;;; The clauses of a case-block are tried in turn: what is left by a
+;;; return-from is the value, and an and that fails goes on to the next
+;;; clause.  So a clause forces what it forces before it can fail, and what
+;;; both its going through and the clauses after it force.
 
 (define-compute-strictness-walk flic-case-block (object env stack)
-  (compute-strictness-walk (car (flic-case-block-exps object)) env stack))
+  (compute-clauses-strictness (flic-case-block-exps object) env stack))
+
+(define (compute-clauses-strictness exps env stack)
+  (if (null? (cdr exps))
+      (compute-strictness-walk (car exps) env stack)
+      (compute-clause-strictness
+	(car exps) env stack (compute-clauses-strictness (cdr exps) env stack))))
+
+;;; The strictness of EXP, a clause, where that of the clauses after it is
+;;; NEXT.
+
+(define (compute-clause-strictness exp env stack next)
+  (cond ((is-type? 'flic-and exp)
+	 (compute-conjuncts-strictness (flic-and-exps exp) env stack next))
+	((is-type? 'flic-let exp)
+	 (compute-let-strictness
+	   exp env stack
+	   (lambda (body env stack)
+	     (compute-clause-strictness body env stack next))))
+	(else
+	 (compute-strictness-walk exp env stack))))
+
+(define (compute-conjuncts-strictness exps env stack next)
+  (if (null? (cdr exps))
+      (compute-clause-strictness (car exps) env stack next)
+      (make-or-term-2
+	(compute-strictness-walk (car exps) env stack)
+	(make-and-term-2
+	  (compute-conjuncts-strictness (cdr exps) env stack next)
+	  next))))
 
 
 ;;; Return-from fails if its subexpression fails.
@@ -475,8 +510,6 @@
 	 '#f)
 	((null? (cdr terms))
 	 (car terms))
-	((eq? (car terms) '#t)
-	 '#t)
 	((eq? (car terms) 'error)
 	 'error)
 	((eq? (car terms) '#f)
@@ -485,16 +518,14 @@
 	 (make-or-term-2 (car terms) (make-or-term (cdr terms))))))
 
 (define (make-or-term-2 term1 term2)
-  (cond ((eq? term2 '#t)
-	 '#t)
-	((eq? term2 'error)
+  (cond ((or (eq? term1 'error) (eq? term2 'error))
 	 'error)
+	((eq? term2 '#t)
+	 '#t)
 	((eq? term2 '#f)
 	 term1)
 	((eq? term1 '#t)
 	 '#t)
-	((eq? term1 'error)
-	 'error)
 	((eq? term1 '#f)
 	 term2)
 	;; At this point we know both terms are variable lists.
@@ -537,17 +568,18 @@
 	 '#f)
 	((null? (cdr terms))
 	 (car terms))
-	((eq? (car terms) '#t)
-	 (make-and-term (cdr terms)))
-	((eq? (car terms) 'error)
-	 (make-and-term (cdr terms)))
 	((eq? (car terms) '#f)
 	 '#f)
 	(else
 	 (make-and-term-2 (car terms) (make-and-term (cdr terms))))))
 
 (define (make-and-term-2 term1 term2)
-  (cond ((eq? term2 '#t)
+  (cond ;; one way or the other it fails, but it does not call itself
+	;; for ever: f n = if n > 0 then f (n-1) else error "done"
+	((or (and (eq? term1 'error) (eq? term2 '#t))
+	     (and (eq? term1 '#t) (eq? term2 'error)))
+	 'error)
+	((eq? term2 '#t)
 	 term1)
 	((eq? term2 'error)
 	 term1)
@@ -658,20 +690,28 @@
 ;;; which reports <<loop>> (blackholing).
 
 (define-var-strictness-walk flic-let (object varlist stack)
+  (var-strictness-walk-let
+    object varlist stack (function var-strictness-walk)))
+
+;;; WALK-BODY, of the let's body, a varlist and a stack.
+
+(define (var-strictness-walk-let object varlist stack walk-body)
   (let ((bindings  (flic-let-bindings object)))
     (var-strictness-walk-let-aux
       bindings
       (flic-let-body object)
       (append bindings varlist)
       stack
-      (flic-let-recursive? object))))
+      (flic-let-recursive? object)
+      walk-body)))
 
-(define (var-strictness-walk-let-aux bindings body varlist stack recursive?)
+(define (var-strictness-walk-let-aux bindings body varlist stack recursive?
+				     walk-body)
   (if (null? bindings)
-      (var-strictness-walk body varlist stack)
+      (funcall walk-body body varlist stack)
       (begin
 	(var-strictness-walk-let-aux
-	  (cdr bindings) body varlist stack recursive?)
+	  (cdr bindings) body varlist stack recursive? walk-body)
 	(let* ((var  (car bindings))
 	       (val  (var-value var)))
 	  (cond ((var-strict? var)
@@ -740,9 +780,63 @@
 	   (setf (var-value var)
 		 (make-infinite-loop-error)))
 	  ((memq var varlist)
-	   (setf (var-strict? var) '#t))
+	   (mark-strict var))
 	  (else
 	   '#f))))
+
+;;; The variables marked strict since the walk of a branch began.
+
+(define *strict-marks* '())
+
+(define (mark-strict var)
+  (when (not (var-strict? var))
+    (setf (var-strict? var) '#t)
+    (push var *strict-marks*)))
+
+(define (mark-strict/l vars)
+  (when (pair? vars)
+    (dolist (v vars) (mark-strict v))))
+
+;;; The variables of VARLIST that EXP, a branch that may not be taken,
+;;; forces: WALK, its walk with a varlist, finds them, and they are not
+;;; marked.  Or 'error, if EXP does nothing but fail.
+
+(define (branch-marks exp varlist walk)
+  (if (null? varlist)
+      (begin (funcall walk '()) '())
+      (let ((outer *strict-marks*)
+	    (marks '()))
+	(setf *strict-marks* '())
+	(funcall walk varlist)
+	(dolist (v *strict-marks*)
+	  (when (memq v varlist)
+	    (setf (var-strict? v) '#f)
+	    (push v marks)))
+	(setf *strict-marks* outer)
+	(if (fails? exp) 'error marks))))
+
+;;; What two branches both force, of what each does (branch-marks).
+
+(define (common-marks marks1 marks2)
+  (cond ((eq? marks1 'error) marks2)
+	((eq? marks2 'error) marks1)
+	((null? marks1) '())
+	(else (lisp:remove-if-not (lambda (v) (memq v marks2)) marks1))))
+
+;;; Whether EXP is a call of error.
+
+(define (fails? exp)
+  (cond ((is-type? 'flic-app exp)
+	 (let ((fn (flic-app-fn exp)))
+	   (and (flic-app-saturated? exp)
+		(is-type? 'flic-ref fn)
+		(or (eq? (flic-ref-var fn) (core-symbol "error"))
+		    (eq? (flic-ref-var fn) (core-symbol "primErrorAt"))))))
+	((is-type? 'flic-return-from exp)
+	 (fails? (flic-return-from-exp exp)))
+	((is-type? 'flic-let exp)
+	 (fails? (flic-let-body exp)))
+	(else '#f)))
 
 (define (signal-infinite-loop-variable var)
   (haskell-warning 'infinite-loop-variable
@@ -757,10 +851,47 @@
   (declare (ignore object varlist stack))
   '#f)
 
+;;; As compute-strictness-walk's: a clause marks what it forces before it
+;;; can fail, and what both its going through and the clauses after it do.
+
 (define-var-strictness-walk flic-case-block (object varlist stack)
-  (var-strictness-walk (car (flic-case-block-exps object)) varlist stack)
-  (dolist (exp (cdr (flic-case-block-exps object)))
-    (var-strictness-walk exp '() '())))
+  (mark-clauses (flic-case-block-exps object) varlist stack))
+
+(define (mark-clauses exps varlist stack)
+  (if (null? (cdr exps))
+      (var-strictness-walk (car exps) varlist stack)
+      (mark-clause (car exps) varlist stack
+		   (next-clauses-marks (cdr exps) varlist))))
+
+(define (next-clauses-marks exps varlist)
+  (branch-marks (if (null? (cdr exps)) (car exps) '#f)
+		varlist
+		(lambda (vl) (mark-clauses exps vl '()))))
+
+;;; NEXT, what the clauses after EXP force.
+
+(define (mark-clause exp varlist stack next)
+  (cond ((is-type? 'flic-and exp)
+	 (mark-conjuncts (flic-and-exps exp) varlist stack next))
+	((is-type? 'flic-let exp)
+	 (var-strictness-walk-let
+	   exp varlist stack
+	   (lambda (body varlist stack)
+	     (mark-clause body varlist stack next))))
+	(else
+	 (var-strictness-walk exp varlist stack))))
+
+(define (mark-conjuncts exps varlist stack next)
+  (cond ((null? (cdr exps))
+	 (mark-clause (car exps) varlist stack next))
+	(else
+	 (var-strictness-walk (car exps) varlist stack)
+	 (mark-strict/l
+	   (common-marks
+	     (branch-marks (if (null? (cddr exps)) (cadr exps) '#f)
+			   varlist
+			   (lambda (vl) (mark-conjuncts (cdr exps) vl '() next)))
+	     next)))))
 
 (define-var-strictness-walk flic-return-from (object varlist stack)
   (var-strictness-walk (flic-return-from-exp object) varlist stack))
@@ -772,8 +903,15 @@
 
 (define-var-strictness-walk flic-if (object varlist stack)
   (var-strictness-walk (flic-if-test-exp object) varlist stack)
-  (var-strictness-walk (flic-if-then-exp object) '() '())
-  (var-strictness-walk (flic-if-else-exp object) '() '()))
+  (let* ((marks  (branch-marks
+		   (flic-if-then-exp object) varlist
+		   (lambda (vl)
+		     (var-strictness-walk (flic-if-then-exp object) vl '()))))
+	 (others (branch-marks
+		   (flic-if-else-exp object) varlist
+		   (lambda (vl)
+		     (var-strictness-walk (flic-if-else-exp object) vl '())))))
+    (mark-strict/l (common-marks marks others))))
 
 (define-var-strictness-walk flic-sel (object varlist stack)
   (var-strictness-walk (flic-sel-exp object) varlist stack))
