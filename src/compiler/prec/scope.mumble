@@ -164,8 +164,8 @@
 
 (define (signal-ambiguous-name name candidates)
   (phase-error 'ambiguous-name
-    "Ambiguous occurrence ~A: it could refer to ~A.~%Use a qualified name."
-    name candidates))
+    "Ambiguous occurrence `~A': it could refer to ~A.~%Use a qualified name."
+    (written-name name) candidates))
 
 ;;; A data constructor used unqualified: as a variable, a name two imports
 ;;; (or an import and the module) define differently is ambiguous.

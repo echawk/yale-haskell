@@ -40,7 +40,30 @@ import ConcurrentBase (ThreadId(..), withMaskState)
 import ConcurrentPrims (primThrowTo, primGetMask)
 import System.IO.Unsafe (unsafePerformIO)
 
-data SomeException = SomeException !Exc
+data SomeException = MkSomeException !Exc
+
+-- As base's constructor of any exception; matched, it gives the host's
+-- condition, an exception too.
+pattern SomeException e <- MkSomeException e where SomeException e = someException e
+
+someException :: Exception e => e -> SomeException
+someException e
+  | Just x <- fromDynamic d = MkSomeException x
+  | Just x <- fromDynamic d = toException (x :: IOError)
+  | Just x <- fromDynamic d = toException (x :: ErrorCall)
+  | Just x <- fromDynamic d = toException (x :: ArithException)
+  | otherwise               = userException e
+  where d = toDyn e
+
+userException :: Exception e => e -> SomeException
+userException e = MkSomeException (primMakeUserExc (show e) (UserExc (toDyn e) (displayException e)))
+
+-- What the condition of a program's own exception type holds: the exception,
+-- and what displayException gives for it.
+data UserExc = UserExc Dynamic String
+
+userValue :: Typeable e => Exc -> Maybe e
+userValue x = case primExcValue x of UserExc d _ -> fromDynamic d
 
 type IOException = IOError
 
@@ -62,7 +85,7 @@ arithFromCode n = [Overflow, Underflow, LossOfPrecision, DivideByZero,
                    Denormal, RatioZeroDenominator] !! n
 
 instance Show SomeException where
-  showsPrec _ (SomeException e) = showString (excText e)
+  showsPrec _ (MkSomeException e) = showString (excText e)
 
 -- The exception inside a SomeException: matching (SomeException e) and
 -- showing e works as with base's existential SomeException.
@@ -80,45 +103,46 @@ class (Typeable e, Show e) => Exception e where
   fromException    :: SomeException -> Maybe e
   displayException :: e -> String
 
-  toException e = SomeException (primMakeUserExc (show e) (toDyn e))
-  fromException (SomeException x)
-    | primExcKind x == 3 = fromDynamic (primExcValue x)
+  toException = userException
+  fromException (MkSomeException x)
+    | primExcKind x == 3 = userValue x
     | otherwise          = Nothing
   displayException = show
 
 instance Exception SomeException where
   toException = id
   fromException = Just
+  displayException (MkSomeException e) = excDisplay e
 
 -- (the exception a match on SomeException e gives: tasty-hunit's
 -- \(SomeException ex) -> displayException ex)
 instance Exception Exc where
-  toException = SomeException
-  fromException (SomeException e) = Just e
-  displayException = excText
+  toException = MkSomeException
+  fromException (MkSomeException e) = Just e
+  displayException = excDisplay
 
 instance Exception IOError where
-  toException (IOError obj) = SomeException (primObjToExc obj)
-  fromException (SomeException e)
+  toException (IOError obj) = MkSomeException (primObjToExc obj)
+  fromException (MkSomeException e)
     | primExcKind e == 0 = Just (IOError (primExcToObj e))
     | otherwise          = Nothing
 
 instance Exception ErrorCall where
-  toException (ErrorCall m) = SomeException (primMakeErrorCall m)
-  fromException (SomeException e)
+  toException (ErrorCall m) = MkSomeException (primMakeErrorCall m)
+  fromException (MkSomeException e)
     | primExcKind e == 1, NotRuntimes <- runtimeError m = Just (ErrorCall m)
     | otherwise          = Nothing
     where m = primExcMessage e
 
 instance Exception ArithException where
-  toException a = SomeException (primMakeArithError (arithCode a))
-  fromException (SomeException e)
+  toException a = MkSomeException (primMakeArithError (arithCode a))
+  fromException (MkSomeException e)
     | primExcKind e == 2 = Just (arithFromCode (primArithCode e))
     | otherwise          = Nothing
 
 catch :: Exception e => IO a -> (e -> IO a) -> IO a
 catch action handler =
-  primCatchAny action (\e -> case fromException (SomeException e) of
+  primCatchAny action (\e -> case fromException (MkSomeException e) of
                                Just x  -> handler x
                                Nothing -> primThrowExc e)
 
@@ -170,8 +194,8 @@ instance Show SomeAsyncException where
   showsPrec p (SomeAsyncException e) = showsPrec p e
 
 instance Exception SomeAsyncException where
-  fromException x@(SomeException e)
-    | primExcKind e == 3 = fromDynamic (primExcValue e)
+  fromException x@(MkSomeException e)
+    | primExcKind e == 3 = userValue e
     | otherwise = fromRuntime Stack (const (SomeAsyncException StackOverflow)) x
 
 asyncExceptionToException :: Exception e => e -> SomeException
@@ -245,13 +269,18 @@ runtimeError m = case m of
 
 -- The runtime's error of this kind, or one thrown as the type's own value.
 fromRuntime :: Typeable e => RuntimeError -> (String -> e) -> SomeException -> Maybe e
-fromRuntime k con (SomeException x) = case primExcKind x of
-  3 -> fromDynamic (primExcValue x)
+fromRuntime k con (MkSomeException x) = case primExcKind x of
+  3 -> userValue x
   1 | runtimeError (primExcMessage x) == k -> Just (con (excText x))
   _ -> Nothing
 
 -- An exception's text.  Those of a failed match, a missing field or method
 -- end with a newline in base.
+excDisplay :: Exc -> String
+excDisplay x
+  | primExcKind x == 3 = case primExcValue x of UserExc _ s -> s
+  | otherwise          = excText x
+
 excText :: Exc -> String
 excText e
   | primExcKind e == 1, runtimeError m `elem` [MatchFail, ConError, NoMethod] = m ++ "\n"
@@ -343,7 +372,7 @@ allowInterrupt = interruptible (return ())
 -- the exception, raised in the thread (at once in this one); waits for
 -- nothing
 throwTo :: Exception e => ThreadId -> e -> IO ()
-throwTo (ThreadId n) e = case toException e of SomeException x -> primThrowTo n x
+throwTo (ThreadId n) e = case toException e of MkSomeException x -> primThrowTo n x
 
 mapException :: (Exception e1, Exception e2) => (e1 -> e2) -> a -> a
 mapException f v = unsafePerformIO (catch (evaluate v) (\ x -> throwIO (f x)))
@@ -359,9 +388,9 @@ instance Exception AssertionFailed
 -- ExitCode, as GHC's, by a handler around it; past every handler, the
 -- program exits with it
 instance Exception ExitCode where
-  toException ExitSuccess = SomeException (primMakeExit 0)
-  toException (ExitFailure n) = SomeException (primMakeExit n)
-  fromException (SomeException e)
+  toException ExitSuccess = MkSomeException (primMakeExit 0)
+  toException (ExitFailure n) = MkSomeException (primMakeExit n)
+  fromException (MkSomeException e)
     | primExcKind e == 4 = Just (if primExitCode e == 0 then ExitSuccess
                                  else ExitFailure (primExitCode e))
     | otherwise          = Nothing
@@ -376,7 +405,7 @@ evaluate :: a -> IO a
 evaluate = primEvaluate
 
 throw :: Exception e => e -> a
-throw e = case toException e of SomeException x -> primThrowExc x
+throw e = case toException e of MkSomeException x -> primThrowExc x
 
 throwIO :: Exception e => e -> IO a
 throwIO e = return () >>= \_ -> throw e
