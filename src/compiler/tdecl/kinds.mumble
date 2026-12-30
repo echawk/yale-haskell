@@ -33,6 +33,9 @@
 
 (define (new-kind-var) (make-vector 1 '#f))
 
+(define (new-kind-vars n)
+  (if (eqv? n 0) '() (cons (new-kind-var) (new-kind-vars (1- n)))))
+
 (define (prune-kind k)
   (do () ((not (and (vector? k) (vector-ref k 0))) k)
     (setf k (vector-ref k 0))))
@@ -96,7 +99,7 @@
 	((eq? def (core-symbol "List")) '(-> * *))
 	((eq? def (core-symbol "UnitType")) '*)
 	((and (algdata? def) (algdata-real-tuple? def))
-	 (kinds->kind (map (lambda (_) '*) (algdata-tyvars def)) '*))
+	 (kinds->kind (lisp:make-list (length (algdata-tyvars def)) :initial-element '*) '*))
 	;; what type-level lists and literals, and a class applied to types
 	;; as a type (alg-syn.mumble), are made of
 	((or (eq? def (core-symbol "PromotedNil"))
@@ -459,7 +462,7 @@
 (define (new-group-kinds group)
   (map (lambda (d)
 	 (cons (declaration-def d)
-	       (append (map (lambda (_) (new-kind-var)) (declaration-tyvars d))
+	       (append (new-kind-vars (length (declaration-tyvars d)))
 		       (if (is-type? 'synonym-decl d) (list (new-kind-var)) '()))))
        group))
 
