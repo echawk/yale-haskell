@@ -218,3 +218,6 @@ two-methods.hs:1:27: error: [MULTIPLE-DEFINITION-IN-MODULE]
   |
 1 | class C a where { m :: a; m :: a }
   |                           ^^^^^^
+### not-the-preludes
+main = print (range (1, 2))
+--- 1
