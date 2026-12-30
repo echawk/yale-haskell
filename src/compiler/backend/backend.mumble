@@ -16,6 +16,8 @@
 	(source-filename "optimize.mumble"))
   (unit float-out
 	(source-filename "float-out.mumble"))
+  (unit float-in
+	(source-filename "float-in.mumble"))
   (unit usage
 	(source-filename "usage.mumble"))
   (unit strictness

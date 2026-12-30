@@ -34,9 +34,10 @@
 ;;; call-arity.mumble)
 ;;; float: computing once what a function computes at each call
 ;;; (float-out.mumble)
+;;; float-in: binding a value in the branch that uses it (float-in.mumble)
 ;;; once: inlining a module's own functions that are called once, and
 ;;; dropping the unused ones (usage.mumble)
-(define *all-optimizers* '(foldr inline constant lisp arity float once))
+(define *all-optimizers* '(foldr inline constant lisp arity float float-in once))
 (define *optimizers* *all-optimizers*)
 
 
@@ -157,6 +158,7 @@
 
 
 (predefine (float-out-top object))	; in backend/float-out.mumble
+(predefine (float-in-top object))	; in backend/float-in.mumble
 (predefine (find-usage object constants)) ; in backend/usage.mumble
 (predefine (raise-group-arities object)) ; in backend/group-arity.mumble
 
@@ -238,6 +240,9 @@
 	(when (and (do-optimization? 'float)
 		   (eqv? i (+ (dynamic *optimize-foldr-iteration*) 2)))
 	  (float-out-top object))
+	(when (and (do-optimization? 'float-in)
+		   (eqv? i (- (dynamic *max-optimize-iterations*) 3)))
+	  (float-in-top object))
 	(when (lint?)
 	  (lint-flic object (lisp:format lisp:nil "after optimizer pass ~D" i) '#f))
 	(push (flic-size object (optimize-growth-limit start-size)) sizes)
@@ -248,7 +253,9 @@
       (setf *used-once* '()))
     (setf (flic-let-bindings object)
 	  (nconc (nreverse (dynamic *structured-constants*))
-		 (flic-let-bindings object))))
+		 (flic-let-bindings object)))
+    (when (do-optimization? 'float-in)
+      (float-in-top object)))
   (install-uninterned-globals (flic-let-bindings object))
   (postoptimize object)
   object)
