@@ -357,12 +357,23 @@
 ;;; on both sides.
 
 (define (match-head-type head type bindings)
+ (if (head-kind-apart? head type)
+  '#f
   (mlet (((pattern vars) (ast->ntype/bindings head '())))
     (let ((env (match-ntype pattern type (map (function tuple-2-2) vars)
 			    (list (tuple '|%none| '|%none|)))))
       (if (eq? env '#f)
 	  '#f
-	  (bind-pattern-vars vars env bindings)))))
+	  (bind-pattern-vars vars env bindings))))))
+
+;;; Whether HEAD is a variable of a kind TYPE does not have: n of KnownNat n
+;;; => R n Integer (tdecl/instance.mumble's note-head-kinds) and "x" or Int.
+(define (head-kind-apart? head type)
+  (and (tyvar? head)
+       (tyvar-kind-name head)
+       (let ((type (prune type)))
+	 (and (ntycon? type)
+	      (not (kind-allows? (tyvar-kind-name head) (ntycon-tycon type)))))))
 
 ;;; env: (pattern-var . ntype), starting with a sentinel.
 (define (match-ntype pattern type pvars env)
