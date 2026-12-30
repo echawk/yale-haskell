@@ -125,9 +125,10 @@
 ;;; compiler.
 
 (define *haskell-noncore-vars* '(
-  ;; Haskell 98 only (deriving Bounded); not reserved names in 1.2.
+  ;; Haskell 98 only (deriving Bounded, and Ord's compare); not reserved
+  ;; names in 1.2.
   (classes "Bounded")
-  (methods "minBound" "maxBound")
+  (methods "minBound" "maxBound" "compare")
   (types 
      "List"
      "Arrow"
@@ -148,6 +149,7 @@
      "MkChar"
      "MkInteger"
      "MkInt"
+     "LT" "EQ" "GT"
      "Nil"
      "UnitConstructor")
   (values

@@ -207,7 +207,7 @@ instance  (Ix a, Eq b)  => Eq (Array a b)  where
     a == a'  	        =  assocs a == assocs a'
 
 instance  (Ix a, Ord b) => Ord (Array a b)  where
-    a <=  a'  	    	=  assocs a <=  assocs a'
+    compare a a'	=  compare (assocs a) (assocs a')
 
 -- The Report's (chapter 16)
 instance  Functor (Array a)  where

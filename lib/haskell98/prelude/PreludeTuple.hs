@@ -44,40 +44,27 @@ tupleLe :: TupleDicts -> Tuple -> Tuple -> Bool
 {-#  tupleLe :: Strictness("S,S,S") #-}
 tupleLe dicts x y = tupleLe1 0 where
   tupleLe1 i | i == size = False
-             | (dictSel (cmpLs dicts i)) x' y' = True
-	     | (dictSel (ordEq dicts i)) x' y' = tupleLe1 (i+1)
-	     | otherwise = False
+             | otherwise = case (dictSel (cmpCompare dicts i)) x' y' of
+                             LT -> True
+                             EQ -> tupleLe1 (i+1)
+                             GT -> False
       where
         x' = tupleSel x i size
         y' = tupleSel y i size
   size = tupleSize dicts
-
-cmpLs x y = x < y
-
-ordEq :: Ord a => a -> a -> Bool
-ordEq x y = x == y
 
 tupleLeq :: TupleDicts -> Tuple -> Tuple -> Bool
-{-#  tupleLeq :: Strictness("S,S,S") #-}
-tupleLeq dicts x y = tupleLeq1 0 where
-  tupleLeq1 i | i == size = True
-             | (dictSel (cmpLs dicts i)) x' y' = True
-	     | (dictSel (ordEq dicts i)) x' y' = tupleLeq1 (i+1)
-	     | otherwise = False
-      where
-        x' = tupleSel x i size
-        y' = tupleSel y i size
-  size = tupleSize dicts
+tupleLeq d x y = not (tupleLe d y x)
 
 tupleGe :: TupleDicts -> Tuple -> Tuple -> Bool
 tupleGe d x y = tupleLe d y x
 
 tupleGeq :: TupleDicts -> Tuple -> Tuple -> Bool
-tupleGeq d x y = tupleLeq d y x
+tupleGeq d x y = not (tupleLe d x y)
 
 tupleMax,tupleMin :: TupleDicts -> Tuple -> Tuple -> Tuple
-tupleMax d x y = if tupleGe d x y then x else y
-tupleMin d x y = if tupleLe d x y then x else y
+tupleMax d x y = if tupleLeq d x y then y else x
+tupleMin d x y = if tupleLeq d x y then x else y
 
 -- Ix functions
 

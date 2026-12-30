@@ -194,7 +194,9 @@
     (exit-with-batch-status
      (lambda ()
        (setf *program-running?* '#t)
-       (apply-exec main-var)
+       (if (env-flag? "YALE_HASKELL_PROFILE")
+	   (profile-main main-var)
+	   (apply-exec main-var))
        (dolist (r *exit-reports*) (funcall r))
        '#t))))
 

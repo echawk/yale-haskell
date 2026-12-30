@@ -11,8 +11,14 @@
 (define (**< e1 e2)
   (**app (**var/def (core-symbol "<")) e1 e2))
 
+(define (**compare e1 e2)
+  (**app (**var/def (core-symbol "compare")) e1 e2))
+
 (define (**> e1 e2)
   (**app (**var/def (core-symbol ">")) e1 e2))
+
+(define (**>= e1 e2)
+  (**app (**var/def (core-symbol ">=")) e1 e2))
 
 (define (**and e1 e2)
   (**app (**var/def (core-symbol "&&")) e1 e2))

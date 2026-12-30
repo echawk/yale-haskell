@@ -181,10 +181,15 @@
                                  (mumble-value "*ALL-OPTIMIZERS*")
                                  "optimizer"))))
     (dolist (lib (clingon:getopt* cmd :foreign-library))
-      (handler-case (mumble-call "PRIM.LOAD-LIBRARY" lib)
-        (error (c)
-          (format *error-output* "yale-haskell: ~a~%" c)
-          (uiop:quit 1))))
+      ;; (a library that does not load has said so by then)
+      (let ((loaded nil))
+        (unwind-protect
+             (setf loaded (nth-value 1 (ignore-errors
+                                        (values (mumble-call "PRIM.LOAD-LIBRARY" lib)
+                                                t))))
+          (unless (eq loaded t)
+            (finish-output *error-output*)
+            (uiop:quit 1)))))
     (let ((grin (clingon:getopt* cmd :grin-optimizations)))
       (when grin
         (mumble-set "*GRIN-OPTIMIZATIONS*"
