@@ -916,9 +916,10 @@
   (setf (var-optimized-entry var) opt-entry)
   var)
 
-(define (init-method-var-slots var class default method-signature)
+(define (init-method-var-slots var class default method-signature equality-dropped?)
   (setf (method-var-class var) class)
   (setf (method-var-default var) default)
+  (setf (method-var-equality-dropped? var) equality-dropped?)
   (setf (method-var-method-signature var) method-signature)
   var)
 
@@ -1353,7 +1354,8 @@
       (push `(init-method-var-slots var
 	       ,(dump-object (method-var-class var))
 	       ,(dump-object (method-var-default var))
-	       ,(dump-object (method-var-method-signature var)))
+	       ,(dump-object (method-var-method-signature var))
+	       ',(method-var-equality-dropped? var))
 	    code))
     ;; Push the whole mess onto the init code.
     (add-dump-init `(let ((var  ,dexp)) ,@(nreverse code)))))

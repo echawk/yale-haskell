@@ -113,7 +113,16 @@
 	    "This needs ~A at a type variable, and the type's signature, or the~%~
              instance's context, does not give it."
 	    (def-name (placeholder-class object)))))
-      (unresolved-placeholder-1 what object))
+      (let* ((type (placeholder-tyvar object))
+	     (text (custom-type-error type)))
+	(cond (text
+	       (phase-error 'custom-type-error "~A" text))
+	      ((and (class? (placeholder-class object)) (family-app? (prune type)))
+	       (phase-error 'no-dictionary
+		 "This needs ~A at ~A,~%~
+		  and nothing says what the type family's application is."
+		 (def-name (placeholder-class object)) (prune type)))
+	      (else (unresolved-placeholder-1 what object)))))
   (cfn-ast-1 (if (deferring-type-errors?)
 		 (deferred-error-exp)
 		 (**abort "unresolved placeholder"))))

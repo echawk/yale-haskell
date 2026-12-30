@@ -113,6 +113,7 @@
 		     (when (not (memq v universal))
 		       (setf (ntyvar-read-only? v) '#t)
 		       (setf (ntyvar-existential? v) '#t)))
+		   (incf *local-givens-count*)
 		   (push (list (tuple-2-1 e) types d) (dynamic *local-mp-params*))))
 		((memq tv universal)
 		 ;; a constraint on the result's variable (K :: NFData o =>
@@ -120,6 +121,7 @@
 		 ;; the variable still the scrutinee's
 		 ;; (marked: the variable still needs the class where it is
 		 ;; bound, and the dictionary comes from here)
+		 (incf *local-givens-count*)
 		 (push (list (tuple-2-1 e) (list tv) d 'match) (dynamic *local-mp-params*))
 		 (push (list tv (tuple-2-1 e) d (car (dynamic *enclosing-decls*)))
 		       *pattern-local-givens*))
@@ -358,6 +360,7 @@
 			    (existential-pcon con))))
     (setf (dynamic *gadt-match*) '#t)
     (incf *gadt-match-count*)
+    (incf *local-givens-count*)
     (let* ((alg  (con-alg con))
 	   (scrutinee (**ntycon alg (map (lambda (v) (declare (ignore v)) (**ntyvar))
 					 (algdata-tyvars alg)))))

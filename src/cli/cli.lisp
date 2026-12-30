@@ -273,7 +273,8 @@
 ;;; program: saved-program-main).
 (defun start-debug-timers ()
   ;; YALE_HASKELL_BACKTRACE_AFTER=N: after N seconds, each thread prints
-  ;; its backtrace on standard error (to find where a compile loops)
+  ;; its backtrace on standard error (to find where a compile loops), 80
+  ;; frames of it, or YALE_HASKELL_BACKTRACE_FRAMES
   #+sbcl
   (let ((after (uiop:getenv "YALE_HASKELL_BACKTRACE_AFTER")))
     (when (and after (plusp (length after)))
@@ -308,7 +309,8 @@
                                             (sb-di:debug-fun-name (sb-di:frame-debug-fun frame))
                                           (error () "?")))))
                             (incf i))
-                          :count 80)))
+                          :count (parse-integer
+                                  (or (uiop:getenv "YALE_HASKELL_BACKTRACE_FRAMES") "80")))))
                       (finish-output *error-output*)))))))
          :name "backtrace timer"))))
   ;; YALE_HASKELL_ROOM_AFTER=N: after N seconds, the heap's contents by

@@ -344,6 +344,11 @@
 		;; back (mp-classes.mumble's given-family-reduction)
 		((lisp:some (lambda (s) (ntype-identical? s r)) (cons type seen))
 		 type)
+		;; or by a synonym (Code a ~ '[ '[W a]], type W a = Head (Head
+		;; (Code a))), or do not close: GHC gives up after 200 steps
+		((or (lisp:some (lambda (s) (ntype-identical? s type)) seen)
+		     (> (length seen) 200))
+		 type)
 		(else (expand-ntype-synonym/seen r (cons type seen)))))
 	;; over-applied (type R = Either String; R a): the expansion
 	;; applied to the arguments beyond the synonym's own
@@ -596,7 +601,11 @@
 		      (let ((a (prune a)))
 			(if (and (family-app? a)
 				 (not (eq? (reduce-family-app a) 'stuck)))
-			    (begin (setf changed '#t) (prune (expand-ntype-synonym a)))
+			    (let ((e (prune (expand-ntype-synonym a))))
+			      ;; (as it was where equations go round)
+			      (when (not (ntype-identical? e a))
+				(setf changed '#t))
+			      e)
 			    a)))
 		    (ntycon-args type))))
     (if changed
@@ -604,13 +613,118 @@
 	  r)
 	'stuck)))
 
+;;; The first equation that matches, if each before it can never match these
+;;; arguments, or says the same where both do (GHC's compatible equations:
+;;; And True x = x, And x False = False).
 (define (reduce-family-app-1 eqs args)
-  (if (null? eqs)
-      'stuck
-      (let ((env (match-family-patterns (tuple-2-1 (car eqs)) args '())))
-	(cond ((eq? env 'stuck) 'stuck)
-	      ((eq? env 'fail) (reduce-family-app-1 (cdr eqs) args))
-	      (else (expand-ntype-synonym-1 (tuple-2-2 (car eqs)) env))))))
+  (let ((undecided '()) (result 'stuck) (done? '#f))
+    (dolist (e eqs)
+      (when (not done?)
+	(let ((env (match-family-patterns (tuple-2-1 e) args '())))
+	  (cond ((eq? env 'fail) '#f)
+		((eq? env 'stuck)
+		 (when (not (family-equation-apart? e args))
+		   (push e undecided)))
+		(else
+		 (setf done? '#t)
+		 (when (every (lambda (u) (compatible-equations? u e)) undecided)
+		   (setf result (expand-ntype-synonym-1 (tuple-2-2 e) env))))))))
+    result))
+
+;;; Whether equation E can match ARGS for no types of their variables.  (A
+;;; variable that would have to be inside itself says nothing, as in GHC.)
+(define (family-equation-apart? e args)
+  (and (pair? (cdr args))		; (one pattern: the match has told)
+       (mlet (((pats _) (equation-instance e)))
+	 (eq? (ntypes-unify pats args '()) 'apart))))
+
+;;; An equation's patterns and result with new type variables.
+(define (equation-instance e)
+  (let ((env (map (lambda (v) (tuple v (**ntyvar)))
+		  (lisp:remove-duplicates
+		   (lisp:mapcan (function ast-tyvar-names) (tuple-2-1 e))))))
+    (values (map (lambda (p) (expand-ntype-synonym-1 p env)) (tuple-2-1 e))
+	    (lambda () (expand-ntype-synonym-1 (tuple-2-2 e) env)))))
+
+(define *compatible-equations* (lisp:make-hash-table :test (function lisp:eq)))
+
+(define (compatible-equations? e1 e2)
+  (let* ((known (lisp:gethash e2 *compatible-equations*))
+	 (entry (assq e1 known)))
+    (if entry
+	(tuple-2-2 entry)
+	(let ((ok? (compatible-equations-1? e1 e2)))
+	  (setf (lisp:gethash e2 *compatible-equations*) (cons (tuple e1 ok?) known))
+	  ok?))))
+
+(define (compatible-equations-1? e1 e2)
+  (mlet (((pats1 rhs1) (equation-instance e1))
+	 ((pats2 rhs2) (equation-instance e2)))
+    (let ((env (ntypes-unify pats1 pats2 '())))
+      (or (eq? env 'apart)
+	  (ntypes-same-under? (funcall rhs1) (funcall rhs2) env)))))
+
+;;; TYPES1 and TYPES2 unified without a change to them: the substitution
+;;; ((type-variable-or-family-application . type) ..), or apart.
+(define (ntypes-unify types1 types2 env)
+  (cond ((eq? env 'apart) 'apart)
+	((or (null? types1) (null? types2)) env)
+	(else
+	 (ntypes-unify (cdr types1) (cdr types2)
+		       (ntype-unify/env (car types1) (car types2) env)))))
+
+(define (ntype-unify/env type1 type2 env)
+  (let ((t1 (ntype-under type1 env))
+	(t2 (ntype-under type2 env)))
+    (cond ((ntype-identical? t1 t2) env)
+	  ((flexible-ntype? t1) (cons (cons t1 t2) env))
+	  ((flexible-ntype? t2) (cons (cons t2 t1) env))
+	  ((and (ntycon? t1) (ntycon? t2))
+	   (cond ((not (same-tycon? (ntycon-tycon t1) (ntycon-tycon t2)))
+		  (if (or (algdata-instance-type? t1) (algdata-instance-type? t2))
+		      env
+		      'apart))
+		 ((eqv? (length (ntycon-args t1)) (length (ntycon-args t2)))
+		  (ntypes-unify (ntycon-args t1) (ntycon-args t2) env))
+		 (else env)))
+	  (else env))))
+
+(define (flexible-ntype? type)
+  (or (ntyvar? type)
+      (and (family-app? type) (not (data-family-def? (ntycon-tycon type))))))
+
+(define (ntype-under type env)
+  (let* ((ty (expand-ntype-synonym (prune type)))
+	 (ty (prune ty))
+	 (b (and (flexible-ntype? ty)
+		 (lisp:find-if (lambda (e) (ntype-identical? (car e) ty)) env))))
+    (if (and b (not (ntype-identical? (cdr b) ty)))
+	(ntype-under/limit (cdr b) env 64)
+	ty)))
+
+(define (ntype-under/limit type env n)
+  (let* ((ty (prune (expand-ntype-synonym (prune type))))
+	 (b (and (> n 0) (flexible-ntype? ty)
+		 (lisp:find-if (lambda (e) (ntype-identical? (car e) ty)) env))))
+    (if b (ntype-under/limit (cdr b) env (1- n)) ty)))
+
+(define (ntypes-same-under? type1 type2 env)
+  (ntypes-same-under/depth? type1 type2 env 64))
+
+(define (ntypes-same-under/depth? type1 type2 env n)
+  (let ((t1 (ntype-under type1 env))
+	(t2 (ntype-under type2 env)))
+    (or (ntype-identical? t1 t2)
+	(and (> n 0) (ntycon? t1) (ntycon? t2)
+	     (same-tycon? (ntycon-tycon t1) (ntycon-tycon t2))
+	     (eqv? (length (ntycon-args t1)) (length (ntycon-args t2)))
+	     (every (lambda (a b) (ntypes-same-under/depth? a b env (1- n)))
+		    (ntycon-args t1) (ntycon-args t2)))
+	(and (> n 0) (ntyapp? t1) (ntyapp? t2)
+	     (eqv? (length (ntyapp-args t1)) (length (ntyapp-args t2)))
+	     (every (lambda (a b) (ntypes-same-under/depth? a b env (1- n)))
+		    (cons (ntyapp-fun t1) (ntyapp-args t1))
+		    (cons (ntyapp-fun t2) (ntyapp-args t2)))))))
 
 ;;; env, or 'fail (no match), or 'stuck (undecided).
 (define (match-family-patterns pats types env)
@@ -670,6 +784,8 @@
 				   (let ((ty (expand-ntype-synonym type)))
 				     (ntycon-tycon (if (ntycon? ty) ty type))))))
 	   'fail)
+	  ;; (each _ is a variable of its own)
+	  ((and (tyvar? pat) (eq? (tyvar-name pat) '|_wildcard|)) env)
 	  ((tyvar? pat)
 	   (let ((b (assq (tyvar-name pat) env)))
 	     (cond ((not b) (cons (tuple (tyvar-name pat) type) env))
@@ -708,7 +824,48 @@
 		    (match-family-patterns (tycon-args pat) (ntycon-args type) env))
 		   ((ntycon? type) 'fail)
 		   (else 'stuck))))
+	  ((and (tyapp? pat) (tyvar? (tyapp-fun pat)))
+	   (match-application-pattern pat (if (ntycon? type) (expand-ntype-synonym type) type) env))
 	  (else 'stuck))))
+
+;;; F (f a) = ..: any application matches, of a type constructor or not, but
+;;; for a family's that is not reduced yet; a literal type is none.
+(define (match-application-pattern pat type env)
+  (let* ((n (length (tyapp-args pat)))
+	 (match (lambda (args head)
+		  (let ((k (- (length args) n)))
+		    (if (< k 0)
+			'fail
+			(match-family-patterns (cons (tyapp-fun pat) (tyapp-args pat))
+					       (cons (funcall head (list-head args k))
+						     (list-tail args k))
+					       env))))))
+    (cond ((and (ntycon? type)
+		(or (not (family-app? type)) (data-family-def? (ntycon-tycon type)))
+		(not (algdata-instance-type? type)))
+	   (if (memq (ntycon-tycon type)
+		     (list (core-symbol "TypeNat") (core-symbol "TypeSymbol")
+			   (core-symbol "TypeChar")))
+	       'fail
+	       (funcall match (ntycon-args type)
+			(lambda (args) (**ntycon (ntycon-tycon type) args)))))
+	  ;; F a b, F of one parameter: the type F a applied to b
+	  ((and (family-app? type)
+		(>= (- (length (ntycon-args type)) n) (family-arity (ntycon-tycon type))))
+	   (funcall match (ntycon-args type)
+		    (lambda (args) (**ntycon (ntycon-tycon type) args))))
+	  ((and (ntyapp? type) (>= (length (ntyapp-args type)) n))
+	   (funcall match (ntyapp-args type)
+		    (lambda (args)
+		      (if (null? args)
+			  (ntyapp-fun type)
+			  (apply-ntype (ntyapp-fun type) args)))))
+	  (else 'stuck))))
+
+;;; A data family instance's own type (GMap:6 TyTy).
+(define (algdata-instance-type? type)
+  (and (algdata? (ntycon-tycon type))
+       (algdata-data-family (ntycon-tycon type))))
 
 ;;; Two types a repeated pattern variable matched: same, apart (different
 ;;; type constructors somewhere), or unknown.
@@ -717,7 +874,7 @@
 	(t2 (expand-ntype-synonym (prune t2))))
     (cond ((eq? t1 t2) 'same)
 	  ((and (ntycon? t1) (ntycon? t2)
-		(not (family-app? t1)) (not (family-app? t2)))
+		(not (flexible-ntype? t1)) (not (flexible-ntype? t2)))
 	   (if (and (same-tycon? (ntycon-tycon t1) (ntycon-tycon t2))
 		    (eqv? (length (ntycon-args t1)) (length (ntycon-args t2))))
 	       (let ((result 'same))

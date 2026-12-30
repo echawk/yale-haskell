@@ -77,7 +77,7 @@
     (if (not e)
 	'()
 	(let ((s (assq (def-name method-var) (tuple-2-2 e))))
-	  (if (not s)
+	  (if (or (not s) (null? (signature-foralls (tuple-2-2 s))))
 	      '()
 	      (let ((env '()))
 		(match-type-tyvars type (signature-type (tuple-2-2 s))
@@ -86,6 +86,76 @@
 			       (not (assq old env)))
 		      (push (tuple old new) env))))
 		env))))))
+
+;;; The signature an instance gives a method must be as general as the
+;;; class's at the instance.  Only what can never be is an error: another type
+;;; constructor, one where the class has a variable of the method's own, or one
+;;; variable for two of them.  (fromInteger :: Int -> T would take an Integer
+;;; for an Int.)
+(define (check-instance-method-signature inst method-var type)
+  (let* ((e (assq inst *instance-sigs*))
+	 (s (and e (assq (def-name method-var) (tuple-2-2 e)))))
+    (when s
+      (let ((sig-type (signature-type (tuple-2-2 s))))
+	(remember-context (tuple-2-2 s)
+	  (resolve-type-1 sig-type '() '#t)
+	  (when (instance-signature-conflict? type sig-type (instance-tyvars inst))
+	    (recoverable-error 'instance-signature
+	      "The instance's signature of ~A does not fit the class's.~%~
+	       Class at this instance: ~A~%~
+	       Instance's signature:   ~A"
+	      (def-name method-var) (type-with-plain-names type) sig-type)))))))
+
+;;; For a message: b-1, a variable renamed apart, as b, where nothing else is.
+(define (type-with-plain-names type)
+  (let ((names (ast-tyvar-names type)))
+    (dolist (n names)
+      (let* ((s (symbol->string n))
+	     (dash (lisp:position #\- s))
+	     (plain (and dash (string->symbol (substring s 0 dash)))))
+	(when (and plain (not (memq plain names)))
+	  (setf type (substitute-tyvar type n (**tyvar plain))))))
+    type))
+
+(define (instance-signature-conflict? type sig-type fixed)
+  (signature-types-clash? type sig-type fixed (list '())))
+
+;;; ENV: a cell with the types the signature's variables stand for.
+(define (signature-types-clash? type1 type2 fixed env)
+  (let ((t1 (expand-data-synonyms type1 16))
+	(t2 (expand-data-synonyms type2 16)))
+    (cond ((or (forall-type? t1) (forall-type? t2)) '#f)
+	  ((tyvar? t2)
+	   (let ((b (assq (tyvar-name t2) (car env))))
+	     (cond ((not b)
+		    (setf (car env) (cons (tuple (tyvar-name t2) t1) (car env)))
+		    '#f)
+		   (else
+		    (let ((t0 (tuple-2-2 b)))
+		      (and (tyvar? t0) (tyvar? t1)
+			   (not (eq? (tyvar-name t0) (tyvar-name t1)))))))))
+	  ((tyvar? t1)
+	   (and (plain-data-type? t2) (not (memq (tyvar-name t1) fixed))))
+	  ((and (plain-data-type? t1) (plain-data-type? t2))
+	   (or (not (eq? (tycon-def t1) (tycon-def t2)))
+	       (and (eqv? (length (tycon-args t1)) (length (tycon-args t2)))
+		    (lisp:some (lambda (a b) (signature-types-clash? a b fixed env))
+			       (tycon-args t1) (tycon-args t2)))))
+	  (else '#f))))
+
+;;; TYPE with the synonyms at its head expanded, but for one of a polytype.
+(define (expand-data-synonyms type depth)
+  (if (and (> depth 0) (tycon? type) (synonym? (tycon-def type))
+	   (not (synonym-family? (tycon-def type)))
+	   (synonym-body (tycon-def type))
+	   (not (forall-type? (synonym-body (tycon-def type))))
+	   (eqv? (length (tycon-args type)) (length (synonym-args (tycon-def type)))))
+      (expand-data-synonyms (expand-synonym type) (1- depth))
+      type))
+
+(define (plain-data-type? ty)
+  (and (tycon? ty) (algdata? (tycon-def ty))
+       (not (algdata-data-family (tycon-def ty)))))
 
 (define (match-type-tyvars t1 t2 found)
   (cond ((and (tyvar? t1) (tyvar? t2))
@@ -111,6 +181,94 @@
 	 (dolist2 (a (tyapp-args t1)) (b (tyapp-args t2))
 	   (match-type-tyvars a b found)))
 	(else '#f)))
+
+;;; class C a b | a -> b: two instances whose a's can be one type must have
+;;; b's that can (GHC): instance C Int Bool and C Int Char disagree.
+(define (check-fundep-consistency class types)
+  (dolist (fd (class-fundeps class))
+    (dolist (old (class-instances class))
+      (when (and (instance-ok? old)
+		 (eqv? (length (instance-mp-types old)) (length types)))
+	(let* ((others (map (function mark-other-tyvars) (instance-mp-types old)))
+	       (at (lambda (positions tys) (map (lambda (i) (list-ref tys i)) positions)))
+	       (env (ast-unify/l (funcall at (tuple-2-1 fd) types)
+				 (funcall at (tuple-2-1 fd) others)
+				 '())))
+	  (when (and (not (eq? env 'fail))
+		     (eq? (ast-unify/l (funcall at (tuple-2-2 fd) types)
+				       (funcall at (tuple-2-2 fd) others)
+				       env)
+			  'fail))
+	    (recoverable-error 'fundep-conflict
+	      "This instance disagrees with another one on what the class's~%~
+	       functional dependency decides:~%~A~%~A"
+	      (**mp-context (**class/def class) types)
+	      (**mp-context (**class/def class) (instance-mp-types old)))))))))
+
+;;; The other instance's type variables, apart from this one's.
+(define (mark-other-tyvars type)
+  (dolist (v (lisp:remove-duplicates (ast-tyvar-names type)))
+    (setf type (substitute-tyvar type v (**tyvar (string->symbol
+						  (string-append (symbol->string v) "%2"))))))
+  type)
+
+;;; Types of instances' heads unified: the substitution ((name . type) ..),
+;;; or fail.  What is not known to differ (a family, a polytype) does not.
+(define (ast-unify/l types1 types2 env)
+  (cond ((eq? env 'fail) 'fail)
+	((or (null? types1) (null? types2)) env)
+	(else (ast-unify/l (cdr types1) (cdr types2)
+			   (ast-unify (car types1) (car types2) env)))))
+
+(define (ast-unify type1 type2 env)
+  (let ((t1 (ast-unify-value type1 env))
+	(t2 (ast-unify-value type2 env)))
+    (cond ((tyvar? t1)
+	   (if (and (tyvar? t2) (eq? (tyvar-name t1) (tyvar-name t2)))
+	       env
+	       (ast-unify-bind t1 t2 env)))
+	  ((tyvar? t2) (ast-unify-bind t2 t1 env))
+	  ((and (tyapp? t1) (tyapp? t2)
+		(eqv? (length (tyapp-args t1)) (length (tyapp-args t2))))
+	   (ast-unify/l (cons (tyapp-fun t1) (tyapp-args t1))
+			(cons (tyapp-fun t2) (tyapp-args t2)) env))
+	  ((and (tyapp? t1) (plain-data-type? t2))
+	   (ast-unify-application t1 t2 env))
+	  ((and (tyapp? t2) (plain-data-type? t1))
+	   (ast-unify-application t2 t1 env))
+	  ((and (plain-data-type? t1) (plain-data-type? t2))
+	   (cond ((not (eq? (tycon-def t1) (tycon-def t2))) 'fail)
+		 ((eqv? (length (tycon-args t1)) (length (tycon-args t2)))
+		  (ast-unify/l (tycon-args t1) (tycon-args t2) env))
+		 (else env)))
+	  (else env))))
+
+;;; f a against T x y: f is T x, a is y.
+(define (ast-unify-application app type env)
+  (let ((k (- (length (tycon-args type)) (length (tyapp-args app)))))
+    (if (< k 0)
+	'fail
+	(ast-unify/l (cons (tyapp-fun app) (tyapp-args app))
+		     (cons (**tycon/def (tycon-def type) (list-head (tycon-args type) k))
+			   (list-tail (tycon-args type) k))
+		     env))))
+
+(define (ast-unify-value type env)
+  (let* ((ty (expand-data-synonyms type 16))
+	 (b (and (tyvar? ty) (assq (tyvar-name ty) env))))
+    (if b (ast-unify-value (cdr b) env) ty)))
+
+(define (ast-unify-bind var type env)
+  (if (ast-unify-occurs? (tyvar-name var) type env)
+      'fail
+      (cons (cons (tyvar-name var) type) env)))
+
+(define (ast-unify-occurs? name type env)
+  (lisp:some (lambda (v)
+	       (or (eq? v name)
+		   (let ((b (assq v env)))
+		     (and b (ast-unify-occurs? name (cdr b) env)))))
+	     (ast-tyvar-names type)))
 
 ;;; An instance of a multi-parameter class: C t1 ... tn, each ti a tyvar
 ;;; or a type constructor applied to distinct tyvars.
@@ -145,6 +303,7 @@
 		     ;; one: uniplate's Biplate a b in both .Typeable and .Data)
 		     (eq? (def-module (instance-dictionary old)) *module-name*))
 	    (signal-multiple-mp-instance class-def)))
+	(check-fundep-consistency class-def types)
 	(let ((inst (new-mp-instance class-def types tyvars)))
 	  (setf (instance-head-equalities? inst) head-equalities?)
 	  (setf (instance-general-types inst) general-types)
@@ -768,9 +927,11 @@
   (when (explicit-module-instance? inst)
     (maybe-remember-context inst
       (haskell-warning 'missing-method
-	"No definition of ~A in the instance ~A ~A, and the class has no default: calling it is a run-time error."
-	method-var (instance-class inst)
-	(or (instance-algdata inst) (instance-mp-types inst))))))
+	"No definition of ~A in the instance ~A, and the class has no default: calling it is a run-time error."
+	method-var
+	(if (instance-algdata inst)
+	    (format '#f "~A ~A" (instance-class inst) (instance-algdata inst))
+	    (**mp-context (**class/def (instance-class inst)) (instance-mp-types inst)))))))
 
 (define (dict-method-ref method-var inst-var inst)
   ;; the method's own context (one- or multi-parameter) stays its
@@ -916,6 +1077,11 @@
       name))
 
 (define (rename-instance-decl decl new-instance-vars methods-used)
+  (when (and (haskell98?) (not (var-pat? (valdef-lhs decl)))
+	     (not (is-type? 'bang-pat (valdef-lhs decl))))
+    (remember-context decl
+      (recoverable-error 'pattern-binding-in-instance
+	"An instance defines each method by itself; this binds a pattern.")))
   (let ((decl-vars (collect-pattern-vars (valdef-lhs decl))))
     (dolist (var decl-vars)
       ;; An instance's binding names the class's method, whatever is in
@@ -979,12 +1145,15 @@
 
 
 (define (method-def-var method-var inst)
-  (make-new-var
-   (unique-instance-name
-    (string-append "i-"
-		   (symbol->string (print-name (instance-class inst))) "-"
-		   (instance-type-name inst) "-"
-		   (symbol->string (def-name method-var))))))
+  (let ((var (make-new-var
+	      (unique-instance-name
+	       (string-append "i-"
+			      (symbol->string (print-name (instance-class inst))) "-"
+			      (instance-type-name inst) "-"
+			      (symbol->string (def-name method-var)))))))
+    (when (method-var-equality-dropped? method-var)
+      (push var *vars-missing-equalities*))
+    var))
 
 ;;; Two instances in a module can have the same type name (a lazy and a
 ;;; strict StateT, from different modules): later ones get -2, -3, ...
@@ -1004,7 +1173,8 @@
   (let* ((class-context (instance-context inst))
 	 (signature (method-var-method-signature method-var))
 	 (type (substitute-class-tyvars (signature-type signature) inst))
-	 (renaming (instance-method-renaming inst method-var type))
+	 (renaming (begin (check-instance-method-signature inst method-var type)
+			  (instance-method-renaming inst method-var type)))
 	 (sig
 	  (make signature
 		;; ScopedTypeVariables: the instance's type variables scope over

@@ -428,6 +428,8 @@
 		    (*local-mp-params*
 		     (append mp-params (polytype-equalities poly (reverse tyvars))
 			     (dynamic *local-mp-params*))))
+	(when (or (not (null? mp-params)) (not (null? (gtype-mcontext poly))))
+	  (incf *local-givens-count*))
 	(mlet (((arg1 arg-type) (dispatch-type-check arg)))
 	  ;; (with the argument's givens: its equalities hold here too)
 	  (type-unify arg-type type
