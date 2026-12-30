@@ -29,7 +29,8 @@ module System.IO (
 import IO
 import IOBase(Handle(..), HandlePosn(..))
 import BasePrims
-import IOPrims(primHandleName, primOpenFile, primHSetBinaryMode)
+import IOPrims(primHandleName, primOpenFile, primHSetBinaryMode, primHSetEncoding,
+               primHGetEncoding, primHSetNewlines, primCheckEncoding)
 import Data.IORef (newIORef, readIORef, writeIORef)
 import ForeignPrims (Ptr, primHPutBuf, primHGetBuf)
 import System.IO.Unsafe (unsafeInterleaveIO)
@@ -110,8 +111,8 @@ splitTemplate t = case break (== '.') (reverse t) of
 
 -- base: binary mode, text encodings and newline modes.  Text is UTF-8;
 -- binary mode (openBinaryFile, hSetBinaryMode on stdin) reads and
--- writes one Char per byte.  Encodings and newline modes are recorded
--- nowhere: text is always UTF-8 with \n.
+-- writes one Char per byte.  hSetEncoding and hSetNewlineMode change how a
+-- handle's text is read and written (handle-prims.mumble).
 openBinaryFile :: FilePath -> IOMode -> IO Handle
 openBinaryFile name mode = primOpenFile name (8 + n) >>= return . Handle
   where n = case mode of { ReadMode -> 0; WriteMode -> 1; AppendMode -> 2; ReadWriteMode -> 3 }
@@ -123,7 +124,12 @@ hSetBinaryMode :: Handle -> Bool -> IO ()
 hSetBinaryMode (Handle h) b = primHSetBinaryMode h b
 
 newtype TextEncoding = TextEncoding String
-instance Show TextEncoding where show (TextEncoding n) = n
+-- (its name without mkTextEncoding's //IGNORE, //TRANSLIT, ...)
+instance Show TextEncoding where
+  show (TextEncoding n) = strip n
+    where strip ('/' : '/' : _) = ""
+          strip (c : cs) = c : strip cs
+          strip [] = []
 
 utf8, utf8_bom, latin1, char8, utf16, utf32, localeEncoding :: TextEncoding
 utf8 = TextEncoding "UTF-8"
@@ -133,20 +139,22 @@ char8 = TextEncoding "char8"
 utf16 = TextEncoding "UTF-16"
 utf32 = TextEncoding "UTF-32"
 utf16le, utf16be, utf32le, utf32be :: TextEncoding
-utf16le = TextEncoding "UTF-16LE"
+utf16le = TextEncoding "UTF16-LE"
 utf16be = TextEncoding "UTF-16BE"
 utf32le = TextEncoding "UTF-32LE"
 utf32be = TextEncoding "UTF-32BE"
 localeEncoding = utf8
 
 mkTextEncoding :: String -> IO TextEncoding
-mkTextEncoding n = return (TextEncoding n)
+mkTextEncoding n = primCheckEncoding n >> return (TextEncoding n)
 
 hSetEncoding :: Handle -> TextEncoding -> IO ()
-hSetEncoding _ _ = return ()
+hSetEncoding (Handle h) (TextEncoding n) = primHSetEncoding h n
 
 hGetEncoding :: Handle -> IO (Maybe TextEncoding)
-hGetEncoding _ = return (Just utf8)
+hGetEncoding (Handle h) = do
+  n <- primHGetEncoding h
+  return (if null n then Nothing else Just (TextEncoding n))
 
 data Newline = LF | CRLF deriving (Eq, Ord, Show, Read)
 data NewlineMode = NewlineMode { inputNL :: Newline, outputNL :: Newline }
@@ -161,7 +169,7 @@ universalNewlineMode = NewlineMode CRLF LF
 nativeNewlineMode = NewlineMode LF LF
 
 hSetNewlineMode :: Handle -> NewlineMode -> IO ()
-hSetNewlineMode _ _ = return ()
+hSetNewlineMode (Handle h) (NewlineMode i o) = primHSetNewlines h (i == CRLF) (o == CRLF)
 
 -- The whole contents, read at once.
 hGetContents' :: Handle -> IO String

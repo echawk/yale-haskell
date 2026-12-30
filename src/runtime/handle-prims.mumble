@@ -21,6 +21,9 @@
   (state 'open)		; open, semi-closed or closed
   (buffering 1)		; 0 = none, 1 = line, 2 = block
   (block-size 0)	; for block buffering; 0 = default
+  (encoding '#f)	; hSetEncoding's name; #f: the default, UTF-8
+  (crlf-in? '#f)	; hSetNewlineMode: \r\n is read as \n
+  (crlf-out? '#f)	; and \n is written as \r\n
   #+sbcl (read-lock (sb-thread:make-mutex :name "Handle, reading"))
   #+sbcl (write-lock (sb-thread:make-mutex :name "Handle, writing")))
 
@@ -252,9 +255,10 @@
 	(prim.open-file-1 name (- mode 8)))
       (prim.open-file-1 name mode)))
 
-(lisp:defvar *file-external-format*
-  #+sbcl '(:utf-8 :replacement #\U+FFFD)
-  #-sbcl ':utf-8)		; (ECL's replacement: with-debug-backtrace)
+;;; What a text file is read and written in: UTF-8, unless
+;;; setLocaleEncoding says otherwise.  Bytes that are not text in it are an
+;;; error when they are read (io-errors.mumble's raise-decoding-error).
+(lisp:defvar *file-external-format* ':utf-8)
 
 ;;; hSetBinaryMode: the Lisp stream a handle uses is replaced by one
 ;;; decoding and encoding Latin-1 (binary, one Char per byte) or UTF-8 --
@@ -262,46 +266,199 @@
 ;;; file, the file opened again at the same byte position (CL cannot
 ;;; change an open stream's external format).
 
+;;; What is read in advance from standard input is lost, so its encoding
+;;; is set before the first read.
+
 (define (prim.h-set-binary-mode h binary?)
   (check-open h "hSetBinaryMode")
-  (when (haskell-handle-file? h)
-    (with-handle-errors "hSetBinaryMode" h
-      (reopen-file-handle h (if binary? ':latin-1 *file-external-format*))))
-  #+sbcl
-  (let ((ef (if binary? ':latin-1 '(:utf-8 :replacement #\U+FFFD))))
-    (case (haskell-handle-stream h)
-      ((stdin)
-       (setf lisp:*standard-input*
-	     (sb-sys:make-fd-stream 0 ':input lisp:t ':buffering ':full
-				    ':external-format ef)))
-      ((stdout)
-       (lisp:finish-output lisp:*standard-output*)
-       (setf lisp:*standard-output*
-	     (sb-sys:make-fd-stream 1 ':output lisp:t ':buffering ':full
-				    ':external-format ef)))
-      ((stderr)
-       (lisp:finish-output lisp:*error-output*)
-       (setf lisp:*error-output*
-	     (sb-sys:make-fd-stream 2 ':output lisp:t ':buffering ':none
-				    ':external-format ef)))))
-  #+ecl
-  (let ((ef (if binary? ':latin-1 ':utf-8)))
-    (case (haskell-handle-stream h)
-      ((stdin)
-       (setf lisp:*standard-input*
-	     (ext:make-stream-from-fd 0 ':input ':element-type 'lisp:character ':buffering ':full
-				      ':external-format ef)))
-      ((stdout)
-       (lisp:finish-output lisp:*standard-output*)
-       (setf lisp:*standard-output*
-	     (ext:make-stream-from-fd 1 ':output ':element-type 'lisp:character ':buffering ':full
-				      ':external-format ef)))
-      ((stderr)
-       (lisp:finish-output lisp:*error-output*)
-       (setf lisp:*error-output*
-	     (ext:make-stream-from-fd 2 ':output ':element-type 'lisp:character ':buffering ':none
-				      ':external-format ef)))))
+  (set-handle-external-format h (if binary? ':latin-1 *file-external-format*)
+			      "hSetBinaryMode")
+  (setf (haskell-handle-encoding h) (if binary? "" '#f))
+  (setf (haskell-handle-crlf-in? h) '#f)
+  (setf (haskell-handle-crlf-out? h) '#f)
   0)
+
+(define (set-handle-external-format h ef location)
+  (when (haskell-handle-file? h)
+    (with-handle-errors location h
+      (reopen-file-handle h ef)))
+  #+sbcl
+  (case (haskell-handle-stream h)
+    ((stdin)
+     (setf lisp:*standard-input*
+	   (sb-sys:make-fd-stream 0 ':input lisp:t ':buffering ':full
+				  ':external-format ef)))
+    ((stdout)
+     (lisp:finish-output lisp:*standard-output*)
+     (setf lisp:*standard-output*
+	   (sb-sys:make-fd-stream 1 ':output lisp:t ':buffering ':full
+				  ':external-format ef)))
+    ((stderr)
+     (lisp:finish-output lisp:*error-output*)
+     (setf lisp:*error-output*
+	   (sb-sys:make-fd-stream 2 ':output lisp:t ':buffering ':none
+				  ':external-format ef))))
+  #+ecl
+  (case (haskell-handle-stream h)
+    ((stdin)
+     (setf lisp:*standard-input*
+	   (ext:make-stream-from-fd 0 ':input ':element-type 'lisp:character ':buffering ':full
+				    ':external-format ef)))
+    ((stdout)
+     (lisp:finish-output lisp:*standard-output*)
+     (setf lisp:*standard-output*
+	   (ext:make-stream-from-fd 1 ':output ':element-type 'lisp:character ':buffering ':full
+				    ':external-format ef)))
+    ((stderr)
+     (lisp:finish-output lisp:*error-output*)
+     (setf lisp:*error-output*
+	   (ext:make-stream-from-fd 2 ':output ':element-type 'lisp:character ':buffering ':none
+				    ':external-format ef)))))
+
+;;; Standard input as it is when a program starts: SBCL reads a bad byte on
+;;; it as a replacement character.
+(define (strict-standard-input)
+  #+sbcl (let ((s  sb-sys:*stdin*))
+	   (when (lisp:typep s 'sb-sys:fd-stream)
+	     (setf (sb-impl::fd-stream-replacement s) '#f))))
+
+;;; Encodings by name (GHC.IO.Encoding's, and what mkTextEncoding is
+;;; usually asked for).  The answer is the external format, or #f for a
+;;; name not known here.  A suffix says what to do about what cannot be
+;;; decoded: //IGNORE drops it, //TRANSLIT and //ROUNDTRIP put U+FFFD.
+(define (encoding-external-format name)
+  (let* ((slash  (lisp:search "//" name))
+	 (base   (lisp:string-upcase (if slash (substring name 0 slash) name)))
+	 (suffix (if slash (lisp:string-upcase (lisp:subseq name (+ slash 2))) '#f))
+	 (ef     (cond ((mem-string base '("UTF-8" "UTF8" "UTF-8BOM")) ':utf-8)
+		       ((mem-string base '("" "CHAR8" "BINARY" "LATIN1" "LATIN-1"
+					   "ISO-8859-1" "ISO8859-1"))
+			':latin-1)
+		       #+sbcl ((mem-string base '("ASCII" "US-ASCII" "ANSI_X3.4-1968"))
+			       ':us-ascii)
+		       #+sbcl ((mem-string base '("UTF-16" "UTF-16BE")) ':utf-16be)
+		       #+sbcl ((mem-string base '("UTF-16LE" "UTF16-LE")) ':utf-16le)
+		       #+sbcl ((mem-string base '("UTF-32" "UTF-32BE")) ':utf-32be)
+		       #+sbcl ((string=? base "UTF-32LE") ':utf-32le)
+		       #+sbcl ((mem-string base '("CP1252" "WINDOWS-1252")) ':cp1252)
+		       #+sbcl ((mem-string base '("ISO-8859-15" "LATIN-9")) ':latin-9)
+		       (else '#f))))
+    (cond ((or (not ef) (not suffix)) ef)
+	  #+sbcl ((string=? suffix "IGNORE") (list ef ':replacement ""))
+	  #+sbcl ((eq? ef ':utf-8) (list ef ':replacement (lisp:code-char #xFFFD)))
+	  #+sbcl (else (list ef ':replacement "?"))
+	  #-sbcl (else ef))))
+
+;;; primCheckEncoding :: String -> IO ()       (mkTextEncoding)
+(define (prim.check-encoding name)
+  (unless (encoding-external-format name)
+    (raise-io-error 'does-not-exist "mkTextEncoding"
+		    (string-append "unknown encoding:" name)))
+  0)
+
+;;; primSetDefaultEncoding :: String -> IO ()      (setLocaleEncoding)
+(define *default-encoding* "UTF-8")
+
+(define (prim.set-default-encoding name)
+  (setf *file-external-format* (or (encoding-external-format name) ':utf-8))
+  (setf *default-encoding* name)
+  0)
+
+(define (prim.default-encoding) *default-encoding*)
+
+;;; primHSetEncoding :: Handle -> String -> IO ()
+;;; UTF-16, UTF-32 and UTF-8BOM have a byte order mark: written at a
+;;; file's start, and read there it says which order the bytes are in
+;;; (without one: the high byte first).
+(define (prim.h-set-encoding h name)
+  (check-open h "hSetEncoding")
+  (let ((ef  (encoding-external-format name)))
+    (set-handle-external-format h ef "hSetEncoding")
+    (setf (haskell-handle-encoding h) name)
+    (when (mem-string name '("UTF-16" "UTF-32" "UTF-8BOM"))
+      (with-handle-errors "hSetEncoding" h
+	(let ((s  (handle-stream h)))
+	  (cond ((haskell-handle-readable? h)
+		 (when (haskell-handle-file? h)
+		   (read-byte-order-mark h ef name)))
+		(else
+		 (when (or (not (haskell-handle-file? h))
+			   (eqv? (lisp:file-position s) 0))
+		   (lisp:write-char (lisp:code-char #xFEFF) s))))))))
+  0)
+
+(define (read-byte-order-mark h ef name)
+  (let ((start  (lisp:file-position (handle-stream h))))
+    (when (eqv? start 0)
+      (let ((mark?  (lambda ()
+		      (let ((c (lisp:ignore-errors
+				 (lisp:read-char (handle-stream h) '#f '#f))))
+			(and c (eqv? (char->integer c) #xFEFF))))))
+	(when (not (funcall mark?))
+	  (let ((other  (cond ((string=? name "UTF-16") ':utf-16le)
+			      ((string=? name "UTF-32") ':utf-32le)
+			      (else '#f))))
+	    (lisp:file-position (handle-stream h) 0)
+	    (when other
+	      (reopen-file-handle h other)
+	      (when (not (funcall mark?))
+		(lisp:file-position (handle-stream h) 0)
+		(reopen-file-handle h ef)))))))))
+
+;;; primHGetEncoding :: Handle -> IO String        ("": binary)
+(define (prim.h-get-encoding h)
+  (check-open h "hGetEncoding")
+  (or (haskell-handle-encoding h) *default-encoding*))
+
+;;; primHSetNewlines :: Handle -> Bool -> Bool -> IO ()
+(define (prim.h-set-newlines h in? out?)
+  (check-open h "hSetNewlineMode")
+  (setf (haskell-handle-crlf-in? h) in?)
+  (setf (haskell-handle-crlf-out? h) out?)
+  0)
+
+;;; A character read, with the handle's newlines; EOF is the answer at the
+;;; end.
+(define-integrable (read-handle-char h s eof-error? eof)
+  (let ((c  (lisp:read-char s eof-error? eof)))
+    (if (and (haskell-handle-crlf-in? h) (eqv? c #\return)
+	     (eqv? (lisp:peek-char '#f s '#f '#f) #\newline))
+	(lisp:read-char s)
+	c)))
+
+;;; Text read from H, with \r\n made \n: a \r at its end waits for the
+;;; next character.
+(define (newlines-in h text)
+  (if (not (haskell-handle-crlf-in? h))
+      text
+      (let ((n  (string-length text)))
+	(when (and (> n 0) (char=? (string-ref text (1- n)) #\return)
+		   (eqv? (lisp:peek-char '#f (handle-stream h) '#f '#f) #\newline))
+	  (lisp:read-char (handle-stream h))
+	  (setf (string-ref text (1- n)) #\newline))
+	(remove-returns text))))
+
+(define (remove-returns text)
+  (lisp:with-output-to-string (out)
+    (dotimes (i (string-length text))
+      (let ((c  (string-ref text i)))
+	(when (not (and (char=? c #\return)
+			(< (1+ i) (string-length text))
+			(char=? (string-ref text (1+ i)) #\newline)))
+	  (lisp:write-char c out))))))
+
+;;; TEXT's first N characters written, \n as \r\n if H's newlines are.
+(define (write-handle-text h text n)
+  (let ((s  (handle-stream h)))
+    (if (not (haskell-handle-crlf-out? h))
+	(lisp:write-string text s :end n)
+	(dotimes (i n)
+	  (write-handle-char h (string-ref text i) s)))))
+
+(define-integrable (write-handle-char h c s)
+  (when (and (haskell-handle-crlf-out? h) (char=? c #\newline))
+    (lisp:write-char #\return s))
+  (lisp:write-char c s))
 
 ;;; Reading and writing go on where they were: output is flushed first,
 ;;; and the position is the old stream's (in bytes, as file-position
@@ -332,8 +489,6 @@
     (with-host-io-errors "openFile" name
       (let ((stream
 	     (case mode
-	       ;; invalid UTF-8 reads as U+FFFD, not an error (GHC's
-	       ;; readFile errors only under a strict locale)
 	       ((0) (lisp:open path :direction :input
 			       :external-format *file-external-format*))
 	       ((1) (lisp:open path :direction :output
@@ -469,12 +624,14 @@
 (define (prim.h-get-char h)
   (check-readable h "hGetChar")
   (with-handle-errors "hGetChar" h
-    (char->integer (with-read-lock h (lisp:read-char (handle-stream h))))))
+    (char->integer (with-read-lock h
+		     (read-handle-char h (handle-stream h) lisp:t '#f)))))
 
 ;;; primHLookAhead :: Handle -> IO Char
 (define (prim.h-look-ahead h)
   (check-readable h "hLookAhead")
   (with-handle-errors "hLookAhead" h
+    ;; (as GHC's, it does not look past the \r of a \r\n)
     (char->integer (lisp:peek-char '#f (handle-stream h)))))
 
 ;;; primHGetLine :: Handle -> IO String
@@ -486,7 +643,11 @@
     (let ((line  (with-read-lock h (lisp:read-line (handle-stream h) '#f ':eof))))
       (when (eq? line ':eof)
 	(raise-io-error/handle 'eof "hGetLine" "" h))
-      line)))
+      (if (and (haskell-handle-crlf-in? h)
+	       (> (string-length line) 0)
+	       (char=? (string-ref line (1- (string-length line))) #\return))
+	  (substring line 0 (1- (string-length line)))
+	  line))))
 
 ;;; primHGetContents :: Handle -> IO String    (NoConversion)
 ;;; Returns the boxed IOResult itself: a lazy list of the remaining
@@ -502,7 +663,8 @@
   (let ((ch  (if (eq? (haskell-handle-state h) 'closed)
 		 ':eof
 		 (with-handle-errors "hGetContents" h
-		   (with-read-lock h (lisp:read-char (handle-stream h) '#f ':eof))))))
+		   (with-read-lock h
+		     (read-handle-char h (handle-stream h) '#f ':eof))))))
     (cond ((eq? ch ':eof)
 	   (unless (or (eq? (haskell-handle-state h) 'closed)
 		       (standard-handle? h))
@@ -525,7 +687,7 @@
   (check-writable h "hPutChar")
   (with-handle-errors "hPutChar" h
     (with-write-lock h
-      (lisp:write-char ch (handle-stream h))
+      (write-handle-char h ch (handle-stream h))
       (after-output h (char=? ch #\newline))))
   0)
 
@@ -558,7 +720,7 @@
       ((null? s1))
     (let ((ch  (integer->char (force (car s1)))))
       (with-handle-errors "hPutStr" h
-	(lisp:write-char ch (handle-stream h)))))
+	(write-handle-char h ch (handle-stream h)))))
   (with-handle-errors "hPutStr" h
     (after-output h '#f)))
 
@@ -585,7 +747,7 @@
 	  (setf s1 (force (cdr s1)))))
       (with-handle-errors "hPutStr" h
 	(with-write-lock h
-	  (lisp:write-string buf (handle-stream h) :end n)
+	  (write-handle-text h buf n)
 	  (after-output h newline?))))))
 
 ;;; Queries

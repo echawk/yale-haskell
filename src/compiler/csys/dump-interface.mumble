@@ -205,7 +205,11 @@
 
 (define (splittable-case? x)
   (let ((clauses (cddr x)))
-    (and (> (length clauses) *max-case-clauses*)
+    ;; (the default clause, which each half gets, does not count: 64 others
+    ;; and it would be split for ever)
+    (and (> (lisp:count-if-not (lambda (c) (and (pair? c) (default-clause? c)))
+			       clauses)
+	    *max-case-clauses*)
 	 (lisp:every (lambda (c)
 		       (and (pair? c)
 			    (or (case-clause-key c)

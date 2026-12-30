@@ -819,6 +819,16 @@
   (phase-error 'fixity-in-instance
     "An instance declaration has no fixity declarations."))
 
+;;; instance (C) t: the class in parentheses of its own, taken off.
+(define (unwrap-class-name)
+  (when (and (eq-token? '\()
+	     (memq (peek-1-type) '(conid qconid))
+	     (pair? (cdr *token-stream*))
+	     (eq? (car (cadr *token-stream*)) '\)))
+    (let ((class (car *token-stream*)))
+      (setf *token-stream* (cddr *token-stream*))
+      (advance-token-1 (car class) (cdr class)))))
+
 (define (parse-instance-decl interface?)
  (save-parser-context
   (mlet (((assertions equalities) (split-equalities (parse-optional-context)))
@@ -826,6 +836,7 @@
 	 (equations-before *family-equations*)
 	 (decls '())
 	 (_ (rewrite-infix-class-head))
+	 (_ (unwrap-class-name))
 	 ;; a parenthesized head: instance (Show a) => (P [a])
 	 ;; (haskell-src-exts)
 	 (paren-head? (and (eq-token? '\() (memq (peek-1-type) '(conid qconid))

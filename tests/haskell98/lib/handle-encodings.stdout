@@ -1,0 +1,41 @@
+(UTF-8,[97,195,169,226,130,172,10,240,157,132,158,122,10])
+Right "a\233\8364\n\119070z\n"
+(UTF-8BOM,[239,187,191,97,195,169,226,130,172,10,240,157,132,158,122,10])
+Right "a\233\8364\n\119070z\n"
+(UTF-16,[254,255,0,97,0,233,32,172,0,10,216,52,221,30,0,122,0,10])
+Right "a\233\8364\n\119070z\n"
+(UTF16-LE,[97,0,233,0,172,32,10,0,52,216,30,221,122,0,10,0])
+Right "a\233\8364\n\119070z\n"
+(UTF-16BE,[0,97,0,233,32,172,0,10,216,52,221,30,0,122,0,10])
+Right "a\233\8364\n\119070z\n"
+(UTF-32,[0,0,254,255,0,0,0,97,0,0,0,233,0,0,32,172,0,0,0,10,0,1,209,30,0,0,0,122,0,0,0,10])
+Right "a\233\8364\n\119070z\n"
+(UTF-32LE,[97,0,0,0,233,0,0,0,172,32,0,0,10,0,0,0,30,209,1,0,122,0,0,0,10,0,0,0])
+Right "a\233\8364\n\119070z\n"
+(UTF-32BE,[0,0,0,97,0,0,0,233,0,0,32,172,0,0,0,10,0,1,209,30,0,0,0,122,0,0,0,10])
+Right "a\233\8364\n\119070z\n"
+[99,97,102,233,10]
+Right "caf\233\n"
+Left "hGetContents: invalid argument (cannot decode byte sequence starting from 233)"
+Right "caf\233\n"
+Left "commitBuffer: invalid argument (cannot encode character '\\8364')"
+Left "hGetContents: invalid argument (cannot decode byte sequence starting from 233)"
+Left "hGetLine: invalid argument (cannot decode byte sequence starting from 233)"
+Left "hGetChar: invalid argument (cannot decode byte sequence starting from 233)"
+Left "hGetContents: invalid argument (cannot decode byte sequence starting from 233)"
+"ab"
+UTF-8
+Right "abc\nd\n"
+ISO-8859-1
+Right "ab\233c\nd\n"
+Left "mkTextEncoding: does not exist (unknown encoding:no-such)"
+[195,169,0,200,10,255,195,169,13,10,226,130,226,130,172]
+[195,169,0,200,10,255,195,169,13,10,226,130,226,130,172]
+[[195,169,0],[200],[255,195,169,13],[10,226,130,226,130,172]]
+[111,110,101,13,10,116,119,111,13,10,13,10,101,110,100]
+Right "one\ntwo\n\nend"
+Right "one\r\ntwo\r\n\r\nend"
+("one","two\n",'\r',"\nend")
+Just UTF-8
+Just UTF-16
+Nothing

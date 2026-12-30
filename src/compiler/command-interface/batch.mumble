@@ -148,6 +148,7 @@
   (setup-batch-mode)
   (init-standard-handle-buffering)
   (init-gc-parameters)
+  (strict-standard-input)
   ;; compiled units are kept between runs (src/compiler/csys/unit-cache.mumble)
   (setup-unit-cache-for 'all)
   (exit-with-batch-status (lambda () (run-program file))))
@@ -185,6 +186,7 @@
     (setup-batch-mode)
     (init-standard-handle-buffering)
     (init-gc-parameters)
+  (strict-standard-input)
     (exit-with-batch-status
      (lambda ()
        (setf *program-running?* '#t)

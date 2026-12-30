@@ -1079,9 +1079,21 @@
 ;;; A form beyond the size where SBCL's constraint propagation, quadratic
 ;;; in the function's blocks and constraints, takes gigabytes (GHC's
 ;;; PrimOp.primOpInfo, a case of 1053 alternatives): compiled without it
-;;; (dump-interface.mumble's write-compiled-code-file).
+;;; (dump-interface.mumble's write-compiled-code-file).  The phase itself
+;;; still happens, with nothing done in it: SBCL puts some transforms off
+;;; until after it, and a structure test (%INSTANCE-TYPEP) that is never
+;;; transformed is an error, which is what sb-c::*constraint-propagate* off
+;;; gives.
+(defvar *big-form* nil)
+
 (defun big-form-compile-mode (on)
-  #+sbcl (setf sb-c::*constraint-propagate* (not on))
+  #+sbcl
+  (progn
+    (unless (sb-int:encapsulated-p 'sb-c::constraint-propagate 'big-form)
+      (sb-int:encapsulate 'sb-c::constraint-propagate 'big-form
+                          (lambda (f component)
+                            (unless *big-form* (funcall f component)))))
+    (setf *big-form* on))
   #-sbcl (declare (ignore on))
   nil)
 (define-mumble-import big-form-compile-mode)

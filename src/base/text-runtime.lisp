@@ -42,8 +42,8 @@
 ;;; Haskell's Data.Char.isSpace (PreludeChar.hs)
 (cl:declaim (cl:inline space-code-p))
 (cl:defun space-code-p (c)
-  (cl:declare (cl:fixnum c))
-  (cl:or (cl:= c 32) (cl:<= 9 c 13) (cl:= c 160)))
+  (cl:or (cl:= c 32) (cl:<= 9 c 13)
+	 (cl:and (cl:>= c 160) (prim.unicode-is-space c))))
 
 (cl:defmacro call-pred (p c)
   `(force (apply-1 ,p (cl:char-code ,c))))
@@ -317,13 +317,14 @@
 			     :initial-element (cl:code-char (prim.unicode-to-title c))))))
 
 ;;; Text IO: whole files and the rest of a handle in one string (UTF-8,
-;;; as the handles are; invalid bytes are U+FFFD).
+;;; as the handles are).
 
 (cl:defun prim.text-read-file (name)
   (with-host-io-errors "openFile" name
     (check-not-directory "openFile" name)
     (cl:with-open-file (in (native-pathname name) :external-format *file-external-format*)
-      (read-rest-of-stream in))))
+      (with-host-io-errors "hGetContents" name
+	(read-rest-of-stream in)))))
 
 ;;; (SBCL opens one, and fails when it reads)
 (cl:defun check-not-directory (location name)
@@ -343,7 +344,8 @@
 (cl:defun prim.text-h-get-contents (h)
   (check-readable h "hGetContents")
   (cl:prog1 (with-handle-errors "hGetContents" h
-	      (read-rest-of-stream (handle-stream h)))
+	      (cl:let ((s (read-rest-of-stream (handle-stream h))))
+		(cl:if (haskell-handle-crlf-in? h) (text-from-string (newlines-in h s)) s)))
     (cl:unless (standard-handle? h)
       (cl:close (handle-stream h)))
     (cl:setf (haskell-handle-state h) 'semi-closed)))
@@ -352,7 +354,7 @@
   (check-writable h "hPutStr")
   (with-handle-errors "hPutStr" h
     (with-write-lock h
-      (cl:write-string s (handle-stream h))
+      (write-handle-text h s (cl:length s))
       (after-output h (cl:find #\Newline s))))
   0)
 
@@ -360,8 +362,15 @@
 ;;; characters 0..255, one per byte.  A file is read in Latin-1.  On a
 ;;; handle whose encoding is not Latin-1 (stdout, a text file), the bytes
 ;;; written are those of the ByteString: they are decoded as UTF-8 first,
-;;; which the handle encodes back (bytes that are not UTF-8 become
-;;; U+FFFD); bytes read from such a handle are its text encoded in UTF-8.
+;;; which the handle encodes back, or, when they are not UTF-8, written to
+;;; the handle's descriptor themselves.  Bytes read from such a handle are
+;;; its text encoded in UTF-8; a byte that is not UTF-8 is read as a
+;;; character that no text has, U+DC00 and the byte (with-stray-bytes).
+
+(cl:defmacro with-stray-bytes (cl:&body body)
+  `(cl:let ((*stray-bytes?* cl:t)) ,@body))
+
+(cl:defun stray-byte-p (c) (cl:<= #xDC80 (cl:char-code c) #xDCFF))
 
 (cl:defun prim.bytes-read-file (name)
   (with-host-io-errors "withBinaryFile" name
@@ -376,22 +385,38 @@
 	  (cl:member (cl:if (cl:consp ef) (cl:car ef) ef) '(:latin-1 :iso-8859-1)))
   #-(or sbcl ecl) cl:nil)
 
+;;; (NIL when they are not UTF-8)
 (cl:defun bytes-to-text (b)
   (cl:if (cl:every (cl:lambda (c) (cl:< (cl:char-code c) 128)) b)
 	 b
 	 #+sbcl
 	 (text-from-string
-	  (sb-ext:octets-to-string
-	   (cl:map '(cl:vector (cl:unsigned-byte 8)) #'cl:char-code b)
-	   :external-format '(:utf-8 :replacement #\U+FFFD)))
+	  (cl:handler-case
+	      (sb-ext:octets-to-string
+	       (cl:map '(cl:vector (cl:unsigned-byte 8)) #'cl:char-code b)
+	       :external-format :utf-8)
+	    (cl:error () (cl:return-from bytes-to-text cl:nil))))
 	 #+(and yale-cffi (not sbcl))
 	 (text-from-string
-	  (babel:octets-to-string
-	   (cl:map '(cl:vector (cl:unsigned-byte 8)) #'cl:char-code b)
-	   :encoding :utf-8 :errorp cl:nil))
+	  (cl:handler-case
+	      (babel:octets-to-string
+	       (cl:map '(cl:vector (cl:unsigned-byte 8)) #'cl:char-code b)
+	       :encoding :utf-8 :errorp cl:t)
+	    (cl:error () (cl:return-from bytes-to-text cl:nil))))
 	 #-(or sbcl yale-cffi) b))
 
 (cl:defun text-to-bytes (s)
+  (cl:let ((stray (cl:position-if #'stray-byte-p s)))
+    (cl:if stray
+	   (cl:let ((rest (cl:1+ stray)))
+	     (cl:concatenate
+	      'text
+	      (text-to-bytes-1 (cl:subseq s 0 stray))
+	      (cl:string (cl:code-char (cl:- (cl:char-code (cl:schar s stray)) #xDC00)))
+	      (text-to-bytes (cl:subseq s rest))))
+	   (text-to-bytes-1 s))))
+
+(cl:defun text-to-bytes-1 (s)
   (cl:if (cl:every (cl:lambda (c) (cl:< (cl:char-code c) 128)) s)
 	 s
 	 #+sbcl (cl:map 'text #'cl:code-char (sb-ext:string-to-octets s :external-format :utf-8))
@@ -400,13 +425,39 @@
 	 #-(or sbcl yale-cffi) s))
 
 (cl:defun prim.bytes-h-put-str (h b)
-  (cl:let ((s (handle-stream h)))
-    (prim.text-h-put-str h (cl:if (latin-1-stream-p s) b (bytes-to-text b)))))
+  (check-writable h "hPutStr")
+  (cl:let* ((s (handle-stream h))
+	    (text (cl:if (latin-1-stream-p s) b (bytes-to-text b))))
+    (with-handle-errors "hPutStr" h
+      (with-write-lock h
+	(cl:cond (text (cl:write-string text s))
+		 (cl:t (write-bytes-to-descriptor h b)))
+	(after-output h (cl:find #\Newline b))))
+    0))
+
+(cl:defun write-bytes-to-descriptor (h b)
+  (cl:let ((octets (cl:map '(cl:simple-array (cl:unsigned-byte 8) (cl:*)) #'cl:char-code b))
+	   (fd (prim.handle-to-fd h))
+	   (start 0))
+    (cl:finish-output (handle-stream h))
+    #+sbcl
+    (cl:loop while (cl:< start (cl:length octets))
+	     do (cl:multiple-value-bind (n errno)
+		    (sb-unix:unix-write fd octets start (cl:- (cl:length octets) start))
+		  (cl:cond (n (cl:incf start n))
+			   ((cl:member errno (cl:list sb-unix:eintr sb-unix:ewouldblock)))
+			   (cl:t (raise-errno-error errno "hPutStr" (haskell-handle-name h))))))
+    #-sbcl
+    (cl:progn
+      start
+      (cl:write-string (cl:substitute-if (cl:code-char #xFFFD) #'stray-byte-p
+					 (cl:map 'cl:string #'cl:code-char octets))
+		       (handle-stream h)))))
 
 (cl:defun prim.bytes-h-get-contents (h)
   (cl:let* ((latin? (latin-1-stream-p (handle-stream h)))
 	    (before (take-pending-bytes h))
-	    (s (prim.text-h-get-contents h)))
+	    (s (with-stray-bytes (prim.text-h-get-contents h))))
     (cl:if latin? s (join-texts before (text-to-bytes s)))))
 
 (cl:defun join-texts (a b)
@@ -452,10 +503,11 @@
 	   (read-chars in n wait)
 	   (cl:let ((out (take-pending-bytes h)))
 	     (cl:loop while (cl:< (cl:length out) n)
-		      do (cl:let ((s (read-chars in (cl:- n (cl:length out))
-						 (cl:if (cl:and (cl:eq wait :some)
-								(cl:plusp (cl:length out)))
-							:none wait))))
+		      do (cl:let ((s (with-stray-bytes
+				       (read-chars in (cl:- n (cl:length out))
+						   (cl:if (cl:and (cl:eq wait :some)
+								  (cl:plusp (cl:length out)))
+							  :none wait)))))
 			   (cl:when (cl:zerop (cl:length s)) (cl:return))
 			   (cl:setf out (join-texts out (text-to-bytes s)))))
 	     (cl:when (cl:> (cl:length out) n)
@@ -472,7 +524,11 @@
 (cl:defun prim.text-h-get-some (h n)
   (check-readable h "hGetChunk")
   (with-handle-errors "hGetChunk" h
-    (read-chars (handle-stream h) n :some)))
+    (text-chars h n)))
+
+(cl:defun text-chars (h n)
+  (cl:let ((s (read-chars (handle-stream h) n :some)))
+    (cl:if (haskell-handle-crlf-in? h) (text-from-string (newlines-in h s)) s)))
 
 (cl:defun prim.bytes-h-get-line (h)
   (cl:if (latin-1-stream-p (handle-stream h))
@@ -484,10 +540,12 @@
 		       (cl:subseq before 0 i))
 		    ;; (the pending bytes are the line if the input ends here)
 		    ((cl:and (cl:plusp (cl:length before))
-			     (cl:null (cl:peek-char cl:nil (handle-stream h) cl:nil cl:nil)))
+			     (cl:null (with-stray-bytes
+					(cl:peek-char cl:nil (handle-stream h) cl:nil cl:nil))))
 		     before)
 		    (cl:t (join-texts before
-				      (text-to-bytes (cl:coerce (prim.h-get-line h) 'text))))))))
+				      (text-to-bytes (cl:coerce (with-stray-bytes (prim.h-get-line h))
+								'text))))))))
 
 ;;; Lazy hGetContents: the handle is semi-closed, and its contents are
 ;;; read a piece at a time, "" at the end, which closes it.  A handle
@@ -508,6 +566,6 @@
 	   s)))
 
 (cl:defun prim.text-h-piece (h n)
-  (read-piece h (cl:lambda () (read-chars (handle-stream h) n :some))))
+  (read-piece h (cl:lambda () (text-chars h n))))
 (cl:defun prim.bytes-h-piece (h n)
   (read-piece h (cl:lambda () (read-bytes h n :some))))

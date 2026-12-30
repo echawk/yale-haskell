@@ -5,7 +5,7 @@ module Data.Text.Encoding (
     encodeUtf8, decodeUtf8, decodeUtf8', decodeUtf8With, decodeUtf8Lenient,
     decodeLatin1, decodeASCII, encodeUtf16LE, encodeUtf16BE, encodeUtf32LE,
     encodeUtf32BE, decodeUtf16LE, decodeUtf16BE, decodeUtf32LE, decodeUtf32BE,
-    utf8Bytes, utf8DecodeWith, encodeUtf8Builder, encodeUtf8BuilderEscaped,
+    utf8Bytes, utf8DecodeWith, utf8DecodeAs, encodeUtf8Builder, encodeUtf8BuilderEscaped,
     decodeASCII', decodeASCIIPrefix, decodeUtf16LEWith, decodeUtf16BEWith,
     decodeUtf32LEWith, decodeUtf32BEWith,
     Decoding(..), streamDecodeUtf8, streamDecodeUtf8With
@@ -36,27 +36,31 @@ utf8Bytes = concatMap (map chr . enc . ord)
 
 -- decode UTF-8 bytes (Chars 0..255), invalid ones given to the handler
 utf8DecodeWith :: OnDecodeError -> String -> String
-utf8DecodeWith onErr = go
+utf8DecodeWith = utf8DecodeAs "Data.Text.Encoding: Invalid UTF-8 stream"
+
+-- (the handler is told the byte that begins the bad sequence; the last
+-- byte, for a character cut off by the end)
+utf8DecodeAs :: String -> OnDecodeError -> String -> String
+utf8DecodeAs desc onErr = go
   where
     go [] = []
     go (c : cs)
       | b < 0x80 = c : go cs
-      | b >= 0xC2 && b < 0xE0 = multi 1 (b .&. 0x1F) 0x80 cs
-      | b >= 0xE0 && b < 0xF0 = multi 2 (b .&. 0x0F) 0x800 cs
-      | b >= 0xF0 && b < 0xF5 = multi 3 (b .&. 0x07) 0x10000 cs
+      | b >= 0xC2 && b < 0xE0 = multi b 1 (b .&. 0x1F) 0x80 cs
+      | b >= 0xE0 && b < 0xF0 = multi b 2 (b .&. 0x0F) 0x800 cs
+      | b >= 0xF0 && b < 0xF5 = multi b 3 (b .&. 0x07) 0x10000 cs
       | otherwise = bad b cs
       where b = ord c
-    multi k acc minv cs =
+    multi b k acc minv cs =
       let (conts, rest) = splitAt k cs
-      in if length conts == k && all (\x -> ord x .&. 0xC0 == 0x80) conts
+          continue = all (\x -> ord x .&. 0xC0 == 0x80) conts
+      in if length conts == k && continue
            then let v = foldl (\a x -> shiftL a 6 .|. (ord x .&. 0x3F)) acc conts
                 in if v < minv || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF)
-                     then bad (ord (head' cs)) cs
+                     then bad b cs
                      else chr v : go rest
-           else bad (ord (head' cs)) cs
-      where head' (x : _) = x
-            head' [] = '\0'
-    bad b rest = case onErr "Data.Text.Internal.Encoding: Invalid UTF-8 stream"
+           else bad (if continue && not (null conts) then ord (last conts) else b) cs
+    bad b rest = case onErr desc
                             (Just (fromIntegral b)) of
                    Just r -> r : go rest
                    Nothing -> go rest
@@ -177,7 +181,7 @@ streamDecodeUtf8With onErr = go ""
     go prev bs =
       let s = prev ++ unBS bs
           (done, rest) = splitAt (length s - incompleteUtf8Suffix s) s
-      in Some (T.pack (utf8DecodeWith onErr done)) (bsFromString rest) (go rest)
+      in Some (T.pack (utf8DecodeAs "Data.Text.Internal.Encoding: Invalid UTF-8 stream" onErr done)) (bsFromString rest) (go rest)
 
 -- the length of an incomplete UTF-8 sequence at the end of the bytes
 incompleteUtf8Suffix :: String -> Int

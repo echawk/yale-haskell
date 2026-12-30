@@ -1,0 +1,56 @@
+[97,233,99,100]
+Left Cannot decode byte '\xe9': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\xe9': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("a\65533cd","acd")
+[97,226,130,99]
+Left Cannot decode byte '\xe2': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\xe2': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("a\65533\65533c","ac")
+[226,130]
+Left Cannot decode byte '\x82': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\x82': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("\65533\65533","")
+[226]
+Left Cannot decode byte '\xe2': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\xe2': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("\65533","")
+[128,97]
+Left Cannot decode byte '\x80': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\x80': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("\65533a","a")
+[192,128]
+Left Cannot decode byte '\xc0': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\xc0': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("\65533\65533","")
+[237,160,128,97]
+Left Cannot decode byte '\xed': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\xed': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("\65533\65533\65533a","a")
+[240,159,152,97]
+Left Cannot decode byte '\xf0': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\xf0': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("\65533\65533\65533a","a")
+[240,159,152,128,255]
+Left Cannot decode byte '\xff': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\xff': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("\128512\65533","\128512")
+[245,97]
+Left Cannot decode byte '\xf5': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\xf5': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("\65533a","a")
+[226,226,130,172]
+Left Cannot decode byte '\xe2': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\xe2': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("\65533\8364","\8364")
+[240,128,128,128]
+Left Cannot decode byte '\xf0': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\xf0': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("\65533\65533\65533\65533","")
+[224,128,97]
+Left Cannot decode byte '\xe0': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\xe0': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("\65533\65533a","a")
+[244,144,128,128]
+Left Cannot decode byte '\xf4': Data.Text.Encoding: Invalid UTF-8 stream
+Left Cannot decode byte '\xf4': Data.Text.Internal.Encoding: Invalid UTF-8 stream
+("\65533\65533\65533\65533","")

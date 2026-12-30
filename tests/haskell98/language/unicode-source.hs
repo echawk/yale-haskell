@@ -1,7 +1,7 @@
 -- Unicode in source text: identifiers (Latin-1 and beyond), an operator, string
 -- literals, Char functions, show escapes, UTF-8 output and file I/O.
--- Output matches GHC except isSpace: the H98 Report recognises only
--- Latin-1 white space, so U+3000 is not a word separator here.
+-- Output matches GHC, also in isSpace: the H98 Report recognises only Latin-1
+-- white space, Haskell 2010 and GHC any Unicode space (U+3000 here).
 import Char
 
 data Größe = Klein | Groß deriving (Show, Eq)
