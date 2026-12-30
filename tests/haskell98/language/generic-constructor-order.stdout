@@ -1,0 +1,3 @@
+M1 {unM1 = R1 (M1 {unM1 = M1 {unM1 = K1 {unK1 = 'a'}} :*: M1 {unM1 = K1 {unK1 = "b"}}})}
+M1 {unM1 = L1 (M1 {unM1 = U1})}
+"ab"

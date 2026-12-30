@@ -926,7 +926,9 @@
   (cond ((tyvar? type)
 	 (if (eq? (tyvar-name type) tyvar)
 	     new
-	     (**tyvar (tyvar-name type))))
+	     (let ((v (**tyvar (tyvar-name type))))
+	       (setf (tyvar-kind-name v) (tyvar-kind-name type))
+	       v)))
 	((tyapp? type)
 	 (let ((fun (substitute-tyvar (tyapp-fun type) tyvar new))
 	       (args (map (lambda (x) (substitute-tyvar x tyvar new))

@@ -100,7 +100,7 @@
 	(remember-context (tuple-2-2 s)
 	  (resolve-type-1 sig-type '() '#t)
 	  (when (instance-signature-conflict? type sig-type (instance-tyvars inst))
-	    (recoverable-error 'instance-signature
+	    (phase-error 'instance-signature
 	      "The instance's signature of ~A does not fit the class's.~%~
 	       Class at this instance: ~A~%~
 	       Instance's signature:   ~A"
@@ -199,7 +199,7 @@
 				       (funcall at (tuple-2-2 fd) others)
 				       env)
 			  'fail))
-	    (recoverable-error 'fundep-conflict
+	    (phase-error 'fundep-conflict
 	      "This instance disagrees with another one on what the class's~%~
 	       functional dependency decides:~%~A~%~A"
 	      (**mp-context (**class/def class) types)
@@ -208,9 +208,24 @@
 ;;; The other instance's type variables, apart from this one's.
 (define (mark-other-tyvars type)
   (dolist (v (lisp:remove-duplicates (ast-tyvar-names type)))
-    (setf type (substitute-tyvar type v (**tyvar (string->symbol
-						  (string-append (symbol->string v) "%2"))))))
+    (let ((other (**tyvar (string->symbol (string-append (symbol->string v) "%2")))))
+      (setf (tyvar-kind-name other) (tyvar-kind-noted type v))
+      (setf type (substitute-tyvar type v other))))
   type)
+
+;;; KnownNat n => C n: n of the head TYPES is a Nat, no Type.
+(define (note-head-kinds context types)
+  (dolist (c context)
+    (let ((kind (known-literal-class-kind (class-ref-name (context-class c)))))
+      (when kind
+	(dolist (ty types) (note-tyvar-kind ty (context-tyvar c) kind))))))
+
+;;; The kind note-tyvar-kind left at type variable NAME in TYPE.
+(define (tyvar-kind-noted type name)
+  (cond ((tyvar? type) (and (eq? (tyvar-name type) name) (tyvar-kind-name type)))
+	((tycon? type)
+	 (lisp:some (lambda (a) (tyvar-kind-noted a name)) (tycon-args type)))
+	(else '#f)))
 
 ;;; Types of instances' heads unified: the substitution ((name . type) ..),
 ;;; or fail.  What is not known to differ (a family, a polytype) does not.
@@ -259,7 +274,14 @@
     (if b (ast-unify-value (cdr b) env) ty)))
 
 (define (ast-unify-bind var type env)
-  (if (ast-unify-occurs? (tyvar-name var) type env)
+  (if (or (ast-unify-occurs? (tyvar-name var) type env)
+	  ;; (n of KnownNat n is no Type: reflection's KnownNat n => Reifies n
+	  ;; Integer)
+	  (and (tycon? type) (tycon-def type)
+	       (not (eq? (tycon-def type) *undefined-def*))
+	       (not (kind-allows? (tyvar-kind-name var) (tycon-def type))))
+	  (and (tyvar? type) (tyvar-kind-name type) (tyvar-kind-name var)
+	       (not (eq? (tyvar-kind-name type) (tyvar-kind-name var)))))
       'fail
       (cons (cons (tyvar-name var) type) env)))
 
@@ -303,6 +325,7 @@
 		     ;; one: uniplate's Biplate a b in both .Typeable and .Data)
 		     (eq? (def-module (instance-dictionary old)) *module-name*))
 	    (signal-multiple-mp-instance class-def)))
+	(note-head-kinds context types)
 	(check-fundep-consistency class-def types)
 	(let ((inst (new-mp-instance class-def types tyvars)))
 	  (setf (instance-head-equalities? inst) head-equalities?)
@@ -713,6 +736,8 @@
 		   (**context (context-class c)
 			      (tuple-2-2 (assq (context-tyvar c) new-tyvars))))
 		 (instance-context inst)))
+      ;; (kept in the interface, for other modules' instances)
+      (note-head-kinds (instance-context inst) (instance-mp-types inst))
       (setf (instance-mcontext inst)
 	    (map (lambda (c)
 		   (**mp-context (mp-context-class c)
@@ -1080,7 +1105,7 @@
   (when (and (haskell98?) (not (var-pat? (valdef-lhs decl)))
 	     (not (is-type? 'bang-pat (valdef-lhs decl))))
     (remember-context decl
-      (recoverable-error 'pattern-binding-in-instance
+      (phase-error 'pattern-binding-in-instance
 	"An instance defines each method by itself; this binds a pattern.")))
   (let ((decl-vars (collect-pattern-vars (valdef-lhs decl))))
     (dolist (var decl-vars)

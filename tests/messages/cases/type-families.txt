@@ -1,0 +1,83 @@
+### family-undecided-open --ghc2021
+{-# LANGUAGE TypeFamilies #-}
+type family F a
+type instance F Int = Char
+h :: a -> F a -> Char
+h _ x = x
+main = print (h (1::Int) 'c')
+--- 1
+family-undecided-open.hs:5:1: error: [TYPE-ERROR]
+    The types F a and Char do not match:
+    nothing says what the type family's application is.
+  |
+5 | h _ x = x
+  | ^
+### family-undecided-closed --ghc2021
+{-# LANGUAGE TypeFamilies #-}
+import Data.Proxy
+type family Frob a where
+  Frob Int = Int
+  Frob x   = Char
+g :: Proxy a -> Proxy (Frob a) -> Proxy Char
+g _ x = x
+main = print (g (Proxy :: Proxy Bool) Proxy)
+--- 1
+family-undecided-closed.hs:7:1: error: [TYPE-ERROR]
+    The types Frob a and Char do not match:
+    nothing says what the type family's application is.
+  |
+7 | g _ x = x
+  | ^
+### custom-type-error-instances --ghc2021
+{-# LANGUAGE DataKinds, UndecidableInstances, FlexibleContexts, TypeFamilies, TypeOperators #-}
+import GHC.TypeLits
+import Data.Kind
+data MyType = MyType
+instance TypeError ('Text "Values of type 'MyType' cannot be compared." ':$$: 'ShowType (Maybe Int) ':<>: 'Text " can") => Eq MyType where (==) = undefined
+instance TypeError ('Text "No Show for functions " ':<>: 'ShowType (a -> b)) => Show (a -> b) where show = undefined
+err x = x == MyType
+main = print (length [1]) >> print (id :: Int -> Int)
+--- 1
+custom-type-error-instances.hs:7:1: error: [CUSTOM-TYPE-ERROR]
+    Values of type 'MyType' cannot be compared.
+    Maybe Int can
+  |
+7 | err x = x == MyType
+  | ^^^
+custom-type-error-instances.hs:8:1: error: [CUSTOM-TYPE-ERROR]
+    No Show for functions Int -> Int
+  |
+8 | main = print (length [1]) >> print (id :: Int -> Int)
+  | ^^^^
+### custom-type-error-family --ghc2021
+{-# LANGUAGE DataKinds, UndecidableInstances, FlexibleContexts, TypeFamilies, TypeOperators #-}
+import GHC.TypeLits
+type family Elem x where
+  Elem [a] = a
+  Elem x = TypeError ('Text "Not a list: " ':<>: 'ShowType x)
+hd :: [a] -> Elem [a]
+hd = head
+z :: Elem Int
+z = 'c'
+main = print (hd [1,2::Int]) >> print z
+--- 1
+custom-type-error-family.hs:9:1: error: [TYPE-ERROR]
+    Not a list: Int
+  |
+9 | z = 'c'
+  | ^
+### fundep-conflict --ghc2021
+{-# LANGUAGE FunctionalDependencies #-}
+class Has r a | r -> a where get :: r -> a
+instance Has (Maybe b) Int where get _ = 1
+instance Has (Maybe Bool) Char where get _ = 'c'
+main = print (get (Just 'x') + 1)
+--- 1
+fundep-conflict.hs:4:10: error: [FUNDEP-CONFLICT]
+    This instance disagrees with another one on what the class's
+    functional dependency decides:
+    Has (Maybe Bool) Char
+    Has (Maybe b) Int
+  |
+4 | instance Has (Maybe Bool) Char where get _ = 'c'
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

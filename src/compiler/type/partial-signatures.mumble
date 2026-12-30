@@ -1,0 +1,219 @@
+;;; partial-signatures.mumble -- PartialTypeSignatures (GHC)
+;;;
+;;; f :: _ -> Int -> a -> a: a signature with gaps.  The definition's type is
+;;; inferred, but it is tied to the signature first: each _ is a type of its
+;;; own that the definition decides, and a name is a type variable that has to
+;;; stay one (check-partial-signatures).  An extra-constraints wildcard, _ => or
+;;; (Eq a, _) =>, lets the definition need constraints that are not written.
+;;;
+;;; Without the extension a gap is an error that says what belongs in it, as
+;;; GHC's does: a _ in a signature is how one asks for the type.
+;;;
+;;; prec/scope.mumble leaves a variable's partial signature here, in place of
+;;; its var-signature.
+
+;;; variable -> (signature . extra-constraints wildcard?)
+(define *partial-signatures* (lisp:make-hash-table :test (function lisp:eq)))
+
+(define (note-partial-signature var signature extra?)
+  (setf (lisp:gethash var *partial-signatures*) (cons signature extra?)))
+
+(define (partial-signature var)
+  (lisp:gethash var *partial-signatures*))
+
+;;; A gap's type variable: _%1, or _a under NamedWildCards.
+(define (gap-name? name var)
+  (let ((s (symbol->string name)))
+    (or (string-starts? "_%" s)
+	(and (string-starts? "_" s)
+	     (extension-of-module? (def-module var) "NamedWildCards")))))
+
+;;; For each of VARS with a partial signature, its type (of TYPES) unified
+;;; with the signature's: ((var bindings type) ...), and the type variables that
+;;; scope over the body (tuple name type), those of an explicit forall.
+(define (link-partial-signatures vars types)
+  (let ((links '()) (scoped '()))
+    (dolist2 (v vars) (ty types)
+      (let ((entry (partial-signature v)))
+	(when entry
+	  (let ((sig (car entry)))
+	    (mlet (((sig-type bindings)
+		    (ast->ntype/bindings (signature-type sig)
+					 (map (lambda (s) (tuple (tuple-2-1 s) (tuple-2-2 s)))
+					      (dynamic *scoped-tyvars*)))))
+	      (type-unify (remove-recursive-type ty) sig-type '#f)
+	      (push (list v bindings sig-type) links)
+	      (dolist (name (signature-foralls sig))
+		(let ((b (assq name bindings)))
+		  (when b (push (tuple name (tuple-2-2 b)) scoped))))
+	      ;; a named gap does too, without a forall
+	      (when (extension-of-module? (def-module v) "ScopedTypeVariables")
+		(dolist (b bindings)
+		  (when (and (gap-name? (tuple-2-1 b) v)
+			     (not (string-starts? "_%" (symbol->string (tuple-2-1 b))))
+			     (not (memq (tuple-2-1 b) (signature-foralls sig))))
+		    (push (tuple (tuple-2-1 b) (tuple-2-2 b)) scoped)))))))))
+    (values links scoped)))
+
+;;; Whether DECL has a partial signature with a context, which lifts the
+;;; monomorphism restriction (GHC): f :: _ => a -> String; f = show.
+(define (partial-signature-context? decl)
+  (and (var-pat? (valdef-lhs decl))
+       (let ((entry (partial-signature (var-ref-var (var-pat-var (valdef-lhs decl))))))
+	 (and entry
+	      (or (cdr entry)
+		  (not (null? (signature-context (car entry))))
+		  (not (null? (signature-mcontext (car entry)))))))))
+
+;;; The variables of DECL's arguments that LINKS' signature gives a polymorphic
+;;; type (polytypes.mumble).
+(define (partial-polytype-arguments decl links)
+  (if (and (pair? links) (null? (cdr links)) (var-pat? (valdef-lhs decl)))
+      (polytype-arguments-at decl (caddr (car links)))
+      '()))
+
+;;; The names of SIG's own type variables, gaps apart, in LINK's bindings.
+(define (partial-signature-names link)
+  (let ((outer (map (function tuple-2-1) (dynamic *scoped-tyvars*))))
+    (lisp:remove-if (lambda (b)
+		      (or (gap-name? (tuple-2-1 b) (car link))
+			  (lisp:some (lambda (s)
+				       (and (eq? (tuple-2-1 s) (tuple-2-1 b))
+					    (eq? (tuple-2-2 s) (tuple-2-2 b))))
+				     (dynamic *scoped-tyvars*))))
+		    (reverse (cadr link)))))
+
+;;; Before the definition is generalized: its signature's variables are
+;;; variables, and different ones; the classes they need are written, or a
+;;; wildcard lets them be.  A gap that needs a class without that wildcard
+;;; stays one type.
+(define (check-partial-signatures links)
+  (dolist (link links)
+    (let* ((var   (car link))
+	   (entry (partial-signature var))
+	   (own   (partial-signature-names link))
+	   (types (map (lambda (b) (prune (tuple-2-2 b))) own)))
+      (when (or (not (every (function ntyvar?) types))
+		(not (eqv? (length (lisp:remove-duplicates types)) (length types))))
+	(signature-too-general var (map (function tuple-2-1) own) types))
+      ;; the classes that are written are part of the type, needed or not
+      (dolist (c (signature-context (car entry)))
+	(let ((b  (assq (context-tyvar c) (cadr link)))
+	      (class (class-ref-class (context-class c))))
+	  (when (and b (class? class))
+	    (let ((tv (prune (tuple-2-2 b))))
+	      (when (and (ntyvar? tv) (not (non-generic? tv)))
+		(setf (ntyvar-context tv)
+		      (merge-contexts (list class) (ntyvar-context tv))))))))
+      (when (not (cdr entry))
+	(dolist (tv (collect-tyvars (remove-recursive-type (var-type var))))
+	  (let ((b (lisp:find-if (lambda (b) (eq? (prune (tuple-2-2 b)) tv))
+				 (cadr link))))
+	    (when (and b (not (non-generic? tv))
+		       (lisp:some (lambda (class)
+				    (not (partial-context-gives? (car entry) (cadr link) class tv)))
+				  (ntyvar-context tv)))
+	     (if (gap-name? (tuple-2-1 b) var)
+	      ;; as under the monomorphism restriction, GHC's rule: one type
+	      ;; for every use, or a default (f :: _ -> _; f x = x + 1)
+	      ;; (without the extension the gap is an error, and nothing more is
+	      ;; to be said of the type)
+	      (when (extension-of-module? (def-module var) "PartialTypeSignatures")
+		(push tv (dynamic *non-generic-tyvars*)))
+	      (dolist (class (ntyvar-context tv))
+		(when (not (partial-context-gives? (car entry) (cadr link) class tv))
+		  (dynamic-let ((*printed-tyvar-names*
+				 (partial-printed-names link)))
+		    (type-error
+		     "The definition of `~A' needs ~A ~A, which its signature does not give.~%~
+		      (`_ =>' in the signature stands for the constraints it leaves out.)"
+		     (def-name var) (def-name class) (type->string/atomic tv)))))))))))))
+
+(define (partial-context-gives? sig bindings class tv)
+  (let ((at? (lambda (name)
+	       (let ((b (assq name bindings)))
+		 (and b (eq? (prune (tuple-2-2 b)) tv)))))
+	(gives? (lambda (ref)
+		  (let ((c (class-ref-class ref)))
+		    (and (class? c) (or (eq? c class) (memq class (class-super* c))))))))
+    (or (lisp:some (lambda (c)
+		     (and (funcall at? (context-tyvar c)) (funcall gives? (context-class c))))
+		   (signature-context sig))
+	(lisp:some (lambda (c)
+		     (and (funcall gives? (mp-context-class c))
+			  (null? (cdr (mp-context-types c)))
+			  (tyvar? (car (mp-context-types c)))
+			  (funcall at? (tyvar-name (car (mp-context-types c))))))
+		   (signature-mcontext sig)))))
+
+;;; ((type-variable . name) ..): the signature's names, and w, w1 .. for what a
+;;; gap leaves open.
+(define (partial-printed-names link)
+  (let ((names '()) (n 0)
+	(taken (map (function tuple-2-1) (cadr link))))
+    (dolist (b (reverse (cadr link)))
+      (let ((ty (prune (tuple-2-2 b))))
+	(when (and (ntyvar? ty) (not (gap-name? (tuple-2-1 b) (car link))) (not (assq ty names)))
+	  (push (cons ty (symbol->string (tuple-2-1 b))) names))))
+    (dolist (b (reverse (cadr link)))
+      (when (gap-name? (tuple-2-1 b) (car link))
+	(dolist (tv (ntype-free-tyvars (tuple-2-2 b)))
+	  (when (not (assq tv names))
+	    (let ((name '#f))
+	      (do () (name)
+		(setf name (string->symbol (if (eqv? n 0) "w" (format '#f "w~A" n))))
+		(incf n)
+		(when (memq name taken) (setf name '#f)))
+	      (push (cons tv (symbol->string name)) names))))))
+    names))
+
+;;; The signatures' gaps, where the module does not have the extension: before
+;;; the definition is generalized, while its type variables have their names.
+(define (report-signature-gaps links)
+  (dolist (link links)
+    (when (not (extension-of-module? (def-module (car link)) "PartialTypeSignatures"))
+      (let* ((var   (car link))
+	     (expression? (eq? (def-name var) '|this expression|))
+	     (entry (partial-signature var))
+	     (gaps  (lisp:remove-if-not (lambda (b) (gap-name? (tuple-2-1 b) var))
+					(reverse (cadr link)))))
+	(dynamic-let ((*printed-tyvar-names* (partial-printed-names link)))
+	  (let* ((type (remove-recursive-type (var-type var)))
+		 (context (tyvar-constraints->string type)))
+	    (remember-context (car entry)
+	      (phase-error 'signature-gap
+		"~A has ~A (PartialTypeSignatures would allow that).~%~A~A~
+		 In full:~%  ~A:: ~A~A"
+		(if expression? "This expression's signature"
+		    (format '#f "The signature of `~A'" (def-name var)))
+		(if (and (null? gaps) (cdr entry))
+		    "a gap for constraints"
+		    (if (null? (cdr gaps)) "a gap" "gaps"))
+		(lisp:apply (function string-append) ""
+		       (map (lambda (b)
+			      (format '#f "  ~A is ~A~%"
+				      (if (string-starts? "_%" (symbol->string (tuple-2-1 b)))
+					  "_"
+					  (tuple-2-1 b))
+				      (type->string (tuple-2-2 b))))
+			    gaps))
+		(if (cdr entry)
+		    (format '#f "  the constraints are ~A~%"
+			    (if (string=? context "") "none" context))
+		    "")
+		(if expression? "" (format '#f "~A " (def-name var)))
+		(if (string=? context "") "" (string-append context " => "))
+		(type->string type)))))))))
+
+;;; The classes TYPE's variables are in: (Show a, Eq b).
+(define (tyvar-constraints->string type)
+  (let ((parts '()))
+    (dolist (tv (lisp:remove-duplicates (ntype-free-tyvars type) :from-end '#t))
+      (dolist (c (reverse (ntyvar-context tv)))
+	(push (format '#f "~A ~A" (def-name c) (type->string/atomic tv)) parts)))
+    (setf parts (reverse parts))
+    (cond ((null? parts) "")
+	  ((null? (cdr parts)) (car parts))
+	  (else (format '#f "(~A~A)" (car parts)
+			(lisp:apply (function string-append) ""
+			       (map (lambda (p) (string-append ", " p)) (cdr parts))))))))

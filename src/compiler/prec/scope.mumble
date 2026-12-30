@@ -511,13 +511,20 @@
 ;;; they apply to.  There must not be more than one signature declaration
 ;;; applying to a given name.
 
+(predefine (note-partial-signature var signature extra?)) ; in type/partial-signatures.mumble
+
 (define-walker-method scope signdecl (object env)
   (let ((signature  (signdecl-signature object)))
+    ;; (a gap is reported there)
+    (when (and (signdecl-partial object) (null? (ast-node-line-number signature)))
+      (setf (ast-node-line-number signature) (ast-node-line-number object)))
     ;; (a quote's signature is quoted as written: it may name types the
     ;; quote itself, or the module whose splice runs, defines)
     (when (not (dynamic *scoping-quote?*))
       (resolve-program-signature signature object))
-    (let ((gtype (if (dynamic *scoping-quote?*) '#f (signature->gtype signature))))
+    (let ((gtype (if (or (dynamic *scoping-quote?*) (signdecl-partial object))
+		     '#f
+		     (signature->gtype signature))))
       (dolist (v (signdecl-vars object))
 	(when (eq? (var-ref-var v) *undefined-def*)
 	      (setf (var-ref-var v)
@@ -536,7 +543,10 @@
 	    ;; In that case, skip this.
 	    (if (var-signature def)
 		(signal-multiple-signatures (var-ref-name v))
-		(setf (var-signature def) gtype))))))
+		(if (signdecl-partial object)
+		    (note-partial-signature def signature
+					    (eq? (signdecl-partial object) 'constraints))
+		    (setf (var-signature def) gtype)))))))
     object))
 
 ;;; This attaches annotations to locally defined vars in the same

@@ -3,6 +3,10 @@
 (predefine (gentyvar root))   ; in tdecl/class.mumble
 
 (define (parse-type-decl interface?)
+ (dynamic-let ((*wildcard-refused* "a data declaration"))
+  (parse-type-decl-1 interface?)))
+
+(define (parse-type-decl-1 interface?)
  (save-parser-context
   (let* ((sig (parse-signature))
 	 (contexts (signature-context sig))
@@ -731,6 +735,10 @@
    (else '())))
 
 (define (parse-synonym-decl)
+ (dynamic-let ((*wildcard-refused* "a type synonym"))
+  (parse-synonym-decl-1)))
+
+(define (parse-synonym-decl-1)
  (save-parser-context
   (let* ((sig (parse-signature))
 	 (contexts (signature-context sig))
@@ -1038,6 +1046,11 @@
 	   ;; scope over its body (*instance-method-sigs*)
 	   (when (haskell98?)
 	     (dolist (d decls)
+	       (when (and (is-type? 'signdecl d)
+			  (memq (signdecl-partial d) '(types constraints)))
+		 (remember-context d
+		   (phase-error 'signature-gap
+		     "A signature in an instance needs its whole type: `_' can not stand for a part.")))
 	       (when (is-type? 'signdecl d)
 		 (when (null? (ast-node-line-number (signdecl-signature d)))
 		   (setf (ast-node-line-number (signdecl-signature d))
@@ -1262,7 +1275,9 @@
   (skip-explicit-forall)     ; type instance forall a. F [a] = a
   (let ((lhs (parse-infix-family-lhs (parse-btype))))
     (require-token = (signal-missing-token "`='" "type family equation"))
-    (let ((rhs (parse-type/kind)))
+    (let ((rhs (dynamic-let ((*wildcard-refused*
+			      "a type family equation's right-hand side"))
+		 (parse-type/kind))))
       (when (not (tycon? lhs))
 	(signal-invalid-syntax "a type family equation"))
       (qualify-associated-type lhs)

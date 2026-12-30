@@ -88,6 +88,7 @@
 	(old-placeholders (dynamic *placeholders*))
 	(all-vars '())
 	(new-tyvars '())
+	(partial-links '())
 	(decls+tyvars '()))
     ;; on a type error set all types to `a' and give up.
     (setf (dynamic *placeholders*) '())
@@ -119,6 +120,11 @@
        ;; ScopedTypeVariables (scoped-tyvars.mumble)
        (let ((scoped '())
 	     (polys '()))
+	 (mlet (((links partial-scoped)
+		 (link-partial-signatures
+		  all-vars (map (lambda (v) (remove-recursive-type (var-type v))) all-vars))))
+	   (setf partial-links links)
+	   (setf scoped partial-scoped))
 	 (dolist (d decls+tyvars)
 	   (let ((vs (map (function var-ref-var)
 			  (collect-pattern-vars (valdef-lhs (tuple-2-1 d))))))
@@ -167,6 +173,9 @@
 	 ;; (before the overloaded variables are collected: improvement may
 	 ;; unify them, Singleton a1 (NonEmpty a2) making a1 a2)
 	 (improve-mp-placeholders (dynamic *placeholders*) all-vars)
+	 (when (not (null? partial-links))
+	   (check-partial-signatures partial-links)
+	   (report-signature-gaps partial-links))
 
 ;;; This generalizes the signatures of recursive decls.  First, the
 ;;; context of the declaration group is computed.  Any tyvar in the
@@ -268,6 +277,7 @@
   (fresh-type lhs-type
     (let ((old-placeholders (dynamic *placeholders*))
 	  (givens-before *local-givens-count*)
+	  (partial-links '())
 	  (all-vars (map (lambda (x) (var-ref-var x))
 			    (collect-pattern-vars (valdef-lhs decl)))))
      (setf (dynamic *placeholders*) '())
@@ -290,6 +300,12 @@
 	    (polys (if (and (null? (cdr all-vars)) (var-pat? (valdef-lhs decl)))
 		       (polytype-arguments decl (car all-vars) lhs-type)
 		       '())))
+       (mlet (((links partial-scoped)
+	       (link-partial-signatures
+		all-vars (map (lambda (v) (remove-recursive-type (var-type v))) all-vars))))
+	 (setf partial-links links)
+	 (setf polys (append (partial-polytype-arguments decl links) polys))
+	 (setf scoped (append partial-scoped scoped)))
        (dynamic-let ((*scoped-tyvars* (append scoped (dynamic *scoped-tyvars*)))
 		     (*polytype-vars* (append polys (dynamic *polytype-vars*)))
 		     (*given-mp-constraints*
@@ -323,6 +339,9 @@
       (improve-mp-placeholders/given (dynamic *placeholders*)
 				     (dynamic *given-mp-constraints*))
       (improve-mp-placeholders (dynamic *placeholders*) all-vars)
+      (when (not (null? partial-links))
+	(check-partial-signatures partial-links)
+	(report-signature-gaps partial-links))
       (let* ((all-tyvars (collect-tyvars lhs-type))
 	     (overloaded-tyvars '())
 	     (sig-mcontext? (some (lambda (v)
@@ -453,7 +472,7 @@
 		(remember-context decl
 		  (type-error "The types ~A and ~A do not match:~%~
 			       nothing says what the type family's application is."
-			      (car bad) (cdr bad)))))))))))
+			      (type->string (car bad)) (type->string (cdr bad))))))))))))
 
 ;;; Whether type variable T1 is in T2, another type.
 (define (occurs-in-itself? t1 t2)
@@ -497,7 +516,7 @@
   (let ((tyvars (lisp:gethash var *checked-signature-vars*))
 	(names (gtype-tyvar-names (var-signature var))))
     (if (eqv? (length tyvars) (length names))
-	(map (lambda (tv n) (cons (prune tv) n)) tyvars names)
+	(map (lambda (tv n) (cons (prune tv) (format '#f "~A" n))) tyvars names)
 	'())))
 
 ;;; The right hand side typed with each variable of the binding at its
@@ -922,7 +941,7 @@
 	  (when (and other (not problem))
 	    (setf problem (format '#f "~A and ~A would have to be the same type"
 				  (cdr other) name)))
-	  (push (cons ty name) seen))))
+	  (push (cons ty (format '#f "~A" name)) seen))))
     (dynamic-let ((*printed-tyvar-names*
 		   (append seen (dynamic *printed-tyvar-names*))))
       (dolist2 (name names) (ty tys)

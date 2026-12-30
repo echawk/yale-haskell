@@ -33,7 +33,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   ImplicitParams, ApplicativeDo and QuantifiedConstraints work without the
   modern Prelude (YHS-1.14).
 - **Right programs that were refused** (YHS-1.15): of GHC's own programs that
-  are only compiled, 2,519 of 2,737 are accepted (2,349 before).  Polymorphic
+  are only compiled, 2,531 of 2,737 are accepted (2,349 before).  Polymorphic
   fields in GADT syntax, constraints and equalities in constructors' contexts,
   several standalone derivings of one type, `import Prelude hiding (Monad(..))`
   with the module's own `>>=`, superclasses that decide a type, pattern synonyms
@@ -42,6 +42,11 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
 - **Threads:** two threads that throw exceptions at each other no longer hang
   now and then, and a second exception on the way to a handler no longer passes
   it over (YHS-1.16).
+- **Signatures with gaps** (`f :: _ -> Int`): what the signature says is
+  checked, and without PartialTypeSignatures the error names the type that
+  belongs in each gap and prints the whole signature (YHS-1.18).
+- **Library writers' own type errors** (`TypeError`, GHC.TypeLits) are shown
+  as written (YHS-1.17).
 - **Safe mode:** `YALE_HASKELL_SAFETY=1` or `3` compiles programs and
   library modules with type checks, and `make SAFE=1` builds a compiler
   whose Prelude and runtime have them too (README.md).
@@ -67,6 +72,10 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   program's name, and shows the line of the source when the file can be
   read.  **Changed text:** `head{PreludeList}: head []` is now
   `Prelude.head: empty list`, and the like.
+- **Changed: wrong instances and type families are refused** as GHC does: a
+  method's signature that is less general than its class's, two instances that
+  disagree on what a functional dependency decides, and `F a` used as a type
+  that nothing says it is (YHS-1.17).
 - **Changed: programs refused** that GHC refuses too and that were let
   through, though they could take a value of one type for another: an argument
   that is not as polymorphic as a `forall` in its place asks

@@ -357,12 +357,23 @@
 ;;; on both sides.
 
 (define (match-head-type head type bindings)
+ (if (head-kind-apart? head type)
+  '#f
   (mlet (((pattern vars) (ast->ntype/bindings head '())))
     (let ((env (match-ntype pattern type (map (function tuple-2-2) vars)
 			    (list (tuple '|%none| '|%none|)))))
       (if (eq? env '#f)
 	  '#f
-	  (bind-pattern-vars vars env bindings)))))
+	  (bind-pattern-vars vars env bindings))))))
+
+;;; Whether HEAD is a variable of a kind TYPE does not have: n of KnownNat n
+;;; => R n Integer (tdecl/instance.mumble's note-head-kinds) and "x" or Int.
+(define (head-kind-apart? head type)
+  (and (tyvar? head)
+       (tyvar-kind-name head)
+       (let ((type (prune type)))
+	 (and (ntycon? type)
+	      (not (kind-allows? (tyvar-kind-name head) (ntycon-tycon type)))))))
 
 ;;; env: (pattern-var . ntype), starting with a sentinel.
 (define (match-ntype pattern type pvars env)
@@ -1019,12 +1030,38 @@
 		 (let ((found (find-mp-instance (mp-placeholder-class p) (mp-placeholder-types p))))
 		   ;; an instance whose own context still wants the class at
 		   ;; the variables: FreeVars a b => FreeVars [a] b
-		   (and found (not (null? (instance-mcontext (tuple-2-1 found)))))))
+		   ;; (not one that a closer instance may replace at the use:
+		   ;; that constraint is the binding's own,
+		   ;; mp-generalizable-constraints)
+		   (and found (not (null? (instance-mcontext (tuple-2-1 found))))
+			(not (closer-instance-could-match?
+			      (mp-placeholder-class p) (tuple-2-1 found)
+			      (mp-placeholder-types p))))))
 	(dolist (ty (mp-placeholder-types p))
 	  (dolist (v (ntype-free-tyvars ty))
 	    (when (and (not (memq v res)) (mp-type-generic? v))
 	      (push v res))))))
     res))
+
+;;; Whether another instance than FOUND, with more type constructors in its
+;;; head, is for some types that TYPES, not decided yet, can be: X a b with
+;;; X Int String about.  The use decides, not this binding.
+(define (closer-instance-could-match? class found types)
+  (let ((n (head-specificity (instance-mp-types found))))
+    (lisp:some (lambda (inst)
+		 (and (not (eq? inst found)) (instance-ok? inst)
+		      (> (head-specificity (instance-mp-types inst)) n)
+		      (not (eq? (ntypes-unify (instance-heads-at-new-tyvars inst) types '())
+				'apart))))
+	       (class-instances class))))
+
+(define (instance-heads-at-new-tyvars inst)
+  (let ((bindings '()))
+    (map (lambda (ty)
+	   (mlet (((nt b) (ast->ntype/bindings ty bindings)))
+	     (setf bindings b)
+	     nt))
+	 (instance-mp-types inst))))
 
 (define (mp-generalizable-constraints placeholders)
   (let ((res '()))
@@ -1044,7 +1081,9 @@
 		     ;; a polymorphic argument's context gives it
 		     ;; (process-mp-placeholder)
 		     (not (local-mp-param-matches? p class types))
-		     (eq? (find-mp-instance class types) '#f)
+		     (let ((found (find-mp-instance class types)))
+		       (or (eq? found '#f)
+			   (closer-instance-could-match? class (tuple-2-1 found) types)))
 		     (not (some (lambda (c)
 				  (and (eq? (tuple-2-1 c) class)
 				       (mp-types-equal? (tuple-2-2 c) types)))

@@ -289,6 +289,10 @@
    (remember-context decl
     (cond ((and (is-type? 'signdecl decl) (signdecl-default? decl))
 	   '#f)
+	  ((and (is-type? 'signdecl decl)
+		(memq (signdecl-partial decl) '(types constraints)))
+	   (phase-error 'signature-gap
+	     "A class's method needs its whole type: `_' can not stand for a part."))
 	  ((is-type? 'signdecl decl)
 	   (let* ((signature (signdecl-signature decl))
 		  (vars (dynamic-let ((*class-sig-tyvars* class-tyvars))

@@ -238,7 +238,9 @@
 	   ;; the head may be in parentheses: deriving instance (Eq (T Int))
 	   (paren-head? (and (eq-token? '\() (memq (peek-1-type) '(conid qconid))
 			     (begin (advance-token) '#t)))
-	   (class (class->ast))
+	   (class (if (memq *token* '(conid qconid))
+		      (class->ast)
+		      (signal-missing-token "<class>" "standalone deriving declaration")))
 	   (type (parse-atype))
 	   ;; a multi-parameter class's further types
 	   (types (if (and (haskell98?) (not (memq *token* '(\; \} $\} \) eof))))

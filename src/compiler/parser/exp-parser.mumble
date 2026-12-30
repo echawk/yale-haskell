@@ -7,13 +7,22 @@
 (define (parse-exp-0)  ;; This picks up expr type signatures
   (let ((exp (parse-exp-i)))
     (token-case
-     (\:\: (setf *signature-wildcard?* '#f)
-	   (let ((signature (parse-signature)))
-	     (if *signature-wildcard?*
-		 (begin (setf *signature-wildcard?* '#f) exp)
-		 (save-parser-context/from exp
+     (\:\: (mlet (((signature partial) (parse-partial-signature)))
+	     (save-parser-context/from exp
+	       (if partial
+		   (partially-signed-exp exp signature partial)
 		   (make exp-sign (exp exp) (signature signature))))))
    (else exp))))
+
+;;; e :: _ -> Int is let it :: _ -> Int; it = e in it
+;;; (type/partial-signatures.mumble).
+(define (partially-signed-exp exp signature partial)
+  (let ((ref (lambda () (make var-ref (name '|this expression|) (var *undefined-def*)))))
+    (make let
+	  (decls (list (make signdecl (vars (list (funcall ref)))
+			     (signature signature) (partial partial))
+		       (**valdef/pat (make var-pat (var (funcall ref))) exp)))
+	  (body (funcall ref)))))
 
 (define (parse-exp-i)  ;; This collects a list of exps for later prec parsing
   (let ((exps (parse-infix-exps)))
