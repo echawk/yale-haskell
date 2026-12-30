@@ -33,7 +33,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   ImplicitParams, ApplicativeDo and QuantifiedConstraints work without the
   modern Prelude (YHS-1.14).
 - **Right programs that were refused** (YHS-1.15): of GHC's own programs that
-  are only compiled, 2,519 of 2,737 are accepted (2,349 before).  Polymorphic
+  are only compiled, 2,531 of 2,737 are accepted (2,349 before).  Polymorphic
   fields in GADT syntax, constraints and equalities in constructors' contexts,
   several standalone derivings of one type, `import Prelude hiding (Monad(..))`
   with the module's own `>>=`, superclasses that decide a type, pattern synonyms
