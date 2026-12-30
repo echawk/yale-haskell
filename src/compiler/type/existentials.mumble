@@ -24,13 +24,6 @@
 (define *opened-tyvars* '())
 (define *opened-scope* '())     ; *non-generic-tyvars* outside of it
 
-;;; How many GADT constructors have been matched.  A match inside of what is
-;;; checked may refine an outer variable to be the rigid one (EJ t2 e <- ..;
-;;; EqProof <- match t1 t2), which the types here do not tell from its being
-;;; the rigid one: nothing is said then.
-(define *gadt-match-count* 0)
-(define *app-argument-matches* 0)   ; as the application's argument began
-
 (define (remember-opened-tyvars object con-type)
   (when (not (lisp:some (lambda (e) (type-equality-class? (tuple-2-1 e)))
 			(con-existential (pcon-con object))))

@@ -16,6 +16,14 @@
 
 (define *placeholders* '())
 (define *non-generic-tyvars* '())
+
+;;; How many GADT constructors have been matched.  A match inside of what is
+;;; checked may refine an outer variable to be the rigid one (EJ t2 e <- ..;
+;;; EqProof <- match t1 t2), which the types here do not tell from its being
+;;; the rigid one: nothing is said then.
+(define *gadt-match-count* 0)
+(define *app-argument-matches* 0)   ; as the application's argument began
+
 ;;; The types of a GADT clause's soft-typed variable uses, not generalized
 ;;; by a let in the clause (type/existentials.mumble)
 (define *gadt-soft-uses* '())

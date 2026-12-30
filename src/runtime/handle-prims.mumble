@@ -447,6 +447,11 @@
 			(char=? (string-ref text (1+ i)) #\newline)))
 	  (lisp:write-char c out))))))
 
+(define-integrable (write-handle-char h c s)
+  (when (and (haskell-handle-crlf-out? h) (char=? c #\newline))
+    (lisp:write-char #\return s))
+  (lisp:write-char c s))
+
 ;;; TEXT's first N characters written, \n as \r\n if H's newlines are.
 (define (write-handle-text h text n)
   (let ((s  (handle-stream h)))
@@ -454,11 +459,6 @@
 	(lisp:write-string text s :end n)
 	(dotimes (i n)
 	  (write-handle-char h (string-ref text i) s)))))
-
-(define-integrable (write-handle-char h c s)
-  (when (and (haskell-handle-crlf-out? h) (char=? c #\newline))
-    (lisp:write-char #\return s))
-  (lisp:write-char c s))
 
 ;;; Reading and writing go on where they were: output is flushed first,
 ;;; and the position is the old stream's (in bytes, as file-position

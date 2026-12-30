@@ -64,6 +64,11 @@
 
 (define *codefile-cache* '())
 
+;;; The directories the program's own file searches.  They come last for
+;;; every other module, so that a module of -i's finds the main file's
+;;; neighbours, as with GHC, whose search path is one for the program.
+(define *program-directories* '())
+
 (define (haskell-compile filename cflags)
   (initialize-haskell-system)
   (let/cc abort-compile
@@ -74,11 +79,6 @@
        (setf *program-directories* (program-directories unit))
        (let ((res (load-compilation-unit unit cflags)))
 	 (map (lambda (x) (module-name x)) (ucache-modules res)))))))
-
-;;; The directories the program's own file searches.  They come last for
-;;; every other module, so that a module of -i's finds the main file's
-;;; neighbours, as with GHC, whose search path is one for the program.
-(define *program-directories* '())
 
 (define (program-directories unit)
   (if (and unit (source-extension? (filename-type unit)) (file-exists? unit))
