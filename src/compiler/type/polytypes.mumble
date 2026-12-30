@@ -119,9 +119,30 @@
 		 (lisp:values (lisp:gethash var *dropped-scoped-signatures*)))))
     (if (or (eq? sig '#f) (not (gtype-has-polytypes? sig)))
 	'()
-	(mlet (((inst _) (instantiate-gtype/newvars sig)))
+	(mlet (((inst tyvars) (instantiate-gtype/newvars sig)))
 	  (type-unify lhs-type inst '#f)
+	  (let ((scoped (scoped-instance-tyvars var)))
+	    (if (null? scoped)
+		(setf (lisp:gethash var *polytype-instance-tyvars*) tyvars)
+		(link-instance-tyvars tyvars scoped lhs-type)))
 	  (polytype-arguments-at decl inst)))))
+
+;;; A signature's variable that only constraints mention, c of
+;;;   one :: forall c x. c x => (forall a. c a => a -> String) -> x -> String
+;;; is not tied to the signature's instance by the type: the variables TYVARS
+;;; of polytype-arguments' instance that are still free are made TYVARS2's,
+;;; those of the instance that the definition is checked against, if they are
+;;; not in the definition's TYPE.
+(define *polytype-instance-tyvars* (lisp:make-hash-table :test (function lisp:eq)))
+
+(define (link-instance-tyvars tyvars tyvars2 type)
+  (when (eqv? (length tyvars) (length tyvars2))
+    (dolist2 (v tyvars) (v2 tyvars2)
+      (let ((v (prune v)) (v2 (prune v2)))
+	(when (and (ntyvar? v) (ntyvar? v2) (not (eq? v v2))
+		   (not (ntyvar-read-only? v)) (null? (ntyvar-context v))
+		   (not (occurs-in-type v type)))
+	  (instantiate-tyvar v v2))))))
 
 ;;; The same for DECL's variable at type INST.
 (define (polytype-arguments-at decl inst)

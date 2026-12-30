@@ -821,6 +821,8 @@
 		   ;; util/type-utils.mumble's reduce-family-app); the arity a
 		   ;; first use would record does not apply
 		   ((and (synonym? def) (synonym-family? def)))
+		   ;; (a class's literal and arguments: resolve-tycon)
+		   ((eq? def (core-symbol "TypeSymbol")))
 		   ((eqv? (tycon-def-arity def) -1)
 		    (setf (tycon-def-arity def) (length args)))
 		   ;; a synonym for a partial application, applied to more:
