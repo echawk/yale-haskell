@@ -58,3 +58,23 @@ data-instances-that-overlap.hs:3:15: error: [CONFLICTING-FAMILY-INSTANCES]
   |
 3 | data instance D (Maybe Int) = D2
   |               ^
+### undecidable-superclass --ghc2021
+{-# LANGUAGE ConstraintKinds, TypeFamilies #-}
+import Data.Kind
+type family F a :: Constraint
+class F a => C a b
+class (c a, c b) => D c a b
+main = print 1
+--- 1
+undecidable-superclass.hs:5:7: error: [UNDECIDABLE-SUPERCLASS]
+    The superclass c a is a type variable's constraint, which could be
+    the class itself.  The extension UndecidableSuperClasses allows it.
+  |
+5 | class (c a, c b) => D c a b
+  |       ^^^^^^^^^^^^^^^^^^^^^
+undecidable-superclass.hs:5:7: error: [UNDECIDABLE-SUPERCLASS]
+    The superclass c b is a type variable's constraint, which could be
+    the class itself.  The extension UndecidableSuperClasses allows it.
+  |
+5 | class (c a, c b) => D c a b
+  |       ^^^^^^^^^^^^^^^^^^^^^

@@ -34,8 +34,10 @@
 	  ((string=? what "extensions")
 	   (lisp:format lisp:nil "~{~A~^~%~}" 
 			(if parent
-			    (lisp:remove *kind-variables-extension* (module-extensions parent)
-					 :test (function equal?))
+			    ;; (the parser's own marks: type-parser.mumble's
+			    ;; note-kind-variable)
+			    (lisp:remove-if (lambda (e) (string-starts? *kind-variables-extension* e))
+					    (module-extensions parent))
 			    '())))
 	  ((or (string=? what "lookup-type") (string=? what "lookup-value"))
 	   (mlet (((qocc modname) (split-qualified-name (string->symbol arg))))
@@ -323,8 +325,7 @@
 		      (module-instances mod))
 	 (lisp:mapcan (lambda (dd)
 			(if (or (lisp:some named? (data-decl-deriving dd))
-				(lisp:some (lambda (d) (and (class-ref? (tuple-2-1 d))
-							    (funcall named? (tuple-2-1 d))))
+				(lisp:some (lambda (d) (funcall named? (tuple-2-1 d)))
 					   (data-decl-special-derivings dd)))
 			    (list (reify-instance
 				   class (list (reify-ast-type (data-decl-simple dd)))

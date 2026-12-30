@@ -523,6 +523,35 @@
 	     ((ts b2) (ast->ntype/bindings/l (cdr types) b1)))
 	(values (cons t1 ts) b2))))
 
+;;; The type variables of TYPE once its families are reduced, and those of
+;;; them that it decides.
+(define (reduced-type-tyvar-names type)
+  (mlet (((ntype bindings) (ast->ntype/bindings type '())))
+    (let* ((mentioned '())
+	   (found (injective-ntyvars ntype (lambda (v) (push v mentioned))))
+	   (names (lambda (vars)
+		    (lisp:mapcan (lambda (b)
+				   (if (memq (prune (tuple-2-2 b)) vars) (list (tuple-2-1 b)) '()))
+				 bindings))))
+      (values (funcall names (append mentioned found)) (funcall names found)))))
+
+;;; NOTE is called with each variable that only a family's argument has.
+(define (injective-ntyvars type note)
+  (let ((type (prune (if (ntycon? type) (expand-ntype-synonym type) type))))
+    (cond ((ntyvar? type) (list type))
+	  ((ntycon? type)
+	   (let ((args (ntycon-args type)))
+	     (when (family-app? type)
+	       (let ((n (min (length args) (family-arity (ntycon-tycon type)))))
+		 (dolist (a (list-head args n))
+		   (dolist (v (injective-ntyvars a note)) (funcall note v)))
+		 (setf args (list-tail args n))))
+	     (lisp:mapcan (lambda (a) (injective-ntyvars a note)) args)))
+	  ((ntyapp? type)
+	   (append (injective-ntyvars (ntyapp-fun type) note)
+		   (lisp:mapcan (lambda (a) (injective-ntyvars a note)) (ntyapp-args type))))
+	  (else '()))))
+
 ;;; The instance's head types at the non-determining positions, unified
 ;;; with TYPES (fundep improvement).  Returns the bindings.
 
@@ -1929,6 +1958,22 @@
   (lisp:some (lambda (r) (occurs-in-type v (prune (cdr r))))
 	     (dynamic *gadt-index-refinements*)))
 
+;;; Whether PT and WT are equal once the variables that WTS has bare are
+;;; the types of PTS there.
+(define (equal-once-tied? pt wt pts wts)
+  (let ((pt (prune pt)) (wt (prune wt)))
+    (cond ((ntyvar? wt)
+	   (let ((tied '#f))
+	     (dolist2 (p pts) (w wts)
+	       (when (eq? (prune w) wt) (setf tied p)))
+	     (mp-type-equal? pt (or tied wt))))
+	  ((and (ntycon? wt) (ntycon? pt))
+	   (and (eq? (ntycon-tycon wt) (ntycon-tycon pt))
+		(eqv? (length (ntycon-args wt)) (length (ntycon-args pt)))
+		(every (lambda (p w) (equal-once-tied? p w pts wts))
+		       (ntycon-args pt) (ntycon-args wt))))
+	  (else (mp-type-equal? pt wt)))))
+
 (define (find-only-mp-param params class types)
   (let ((candidates
 	 (lisp:remove-if-not
@@ -1939,14 +1984,31 @@
 			    (or (and (ntyvar? wt) (not (ntyvar-read-only? wt))
 				     (or (not (gadt-index-tyvar? wt))
 					 (gadt-equal-types? pt wt)))
+				;; (P (T f l) f l, T a family: equal once
+				;; f and l are)
+				(and (family-app? wt)
+				     (equal-once-tied? pt wt (mp-param-types param) types))
 				(mp-type-equal? pt wt))))
 			(mp-param-types param) types)))
 	  params)))
+    ;; (G f r a and G f s a given, G f1 r a wanted: the one with the most
+    ;; types the same)
+    (when (and (pair? candidates) (pair? (cdr candidates)))
+      (let* ((same (lambda (param)
+		     (lisp:count '#t (map (lambda (pt wt) (if (mp-type-equal? pt wt) '#t '#f))
+					  (mp-param-types param) types))))
+	     (most (lisp:reduce (function max) (map same candidates))))
+	(setf candidates
+	      (lisp:remove-if-not (lambda (param) (eqv? (funcall same param) most))
+				  candidates))))
     (and (not (null? candidates))
 	 (null? (cdr candidates))
 	 (find-mp-param-1/unify (car candidates) class types))))
 
 (define (find-mp-param-1/unify param class types)
+  (dolist2 (t1 (mp-param-types param)) (t2 types)
+    (when (ntyvar? (prune t2))
+      (type-unify t2 t1 '#f)))
   (dolist2 (t1 (mp-param-types param)) (t2 types)
     (type-unify t2 t1
       (type-error "The constraint ~A does not match the given ~A."

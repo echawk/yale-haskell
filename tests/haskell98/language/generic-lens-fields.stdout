@@ -1,0 +1,9 @@
+"seven"
+Row {ident = 8, label = "seven", tags = [Just 1,Nothing]}
+5
+Stats {total = Sum {getSum = 8}, best = Max' (Just 5), names = ["ab","b","ca"], sub = Inner {flag = Any {getAny = True}, seen = fromList [('a',Sum {getSum = 1}),('b',Sum {getSum = 1}),('c',Sum {getSum = 1})]}}
+Stats {total = Sum {getSum = 0}, best = Max' Nothing, names = [], sub = Inner {flag = Any {getAny = False}, seen = fromList []}}
+[("ident","int"),("label","text"),("tags","array of int?")]
+[1,0,1,1,0,255,255,255,253,0,0,1,17,112,0,1,1,1,1,0,1,1,0,0,0,1,1,0,0,0]
+Just True
+Just (Leaf,[1])

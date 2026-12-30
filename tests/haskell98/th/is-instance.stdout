@@ -6,3 +6,4 @@ Show (True,False,True)
 Monad (True,True,True,True)
 own (True,False)
 counts [5,3,1,0,0,1,0]
+E (True,False)
