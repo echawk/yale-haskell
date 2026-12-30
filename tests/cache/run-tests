@@ -5,6 +5,7 @@
 # usage: tests/cache/run-tests [DIR ...]
 cd "$(dirname "$0")" || exit 2
 yh=${YALE_HASKELL:-../../../bin/yale-haskell}
+bound=../../../tools/bound
 fail=0; pass=0
 [ $# -gt 0 ] || set -- */
 for t in "$@"; do
@@ -12,7 +13,7 @@ for t in "$@"; do
   cache=$(mktemp -d) && work=$(mktemp -d) || exit 2
   cp "$t"/*.hs "$work"
   # (a source of the same second as its unit counts as newer)
-  touch -d "1 hour ago" "$work"/*.hs
+  touch -t 202601010000 "$work"/*.hs
   ok=1
   for step in empty cached $(cat "$t/recompile"); do
     case $step in
@@ -20,7 +21,7 @@ for t in "$@"; do
       *) echo "-- changed" >> "$work/$step.hs"; sleep 1.1;;
     esac
     # an empty cache of its own holds the library's units too
-    (cd "$t" && YALE_HASKELL_CACHE_DIR="$cache" timeout "${TEST_TIMEOUT:-120}" "$yh" --modern-prelude "$work/Main.hs" </dev/null) > "$work/out" 2>&1
+    (cd "$t" && YALE_HASKELL_CACHE_DIR="$cache" "$bound" "${TEST_TIMEOUT:-120}" "$yh" --modern-prelude "$work/Main.hs" </dev/null) > "$work/out" 2>&1
     if ! cmp -s "$work/out" "$t/stdout"; then
       ok=0
       echo "FAIL  tests/cache/$t ($step)"

@@ -38,7 +38,7 @@ ocicl-lint/src/liquid 691?
 ocicl-lint/src/mumble ?
 ocicl-lint/tools/asdf ?
 ocicl-lint/tools/build ?
-ocicl-lint/tools/coverage 2	(YHS-1.9: a new directory, counted by CI)
+ocicl-lint/tools/coverage 0?
 
 # `mallet DIR' (Mallet v0.9.1).  Not measured: Mallet is on neither the
 # owner's machine nor the one YHS-0.4 was built on, and installing it is a
