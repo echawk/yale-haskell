@@ -27,6 +27,8 @@
 				       (module-extension? "Strict")))))
 	     (constr-defs
 	      (map (lambda (constr)
+		     (when (data-decl-newtype? data-decl)
+		       (check-newtype-constructor constr))
 		     (with-slots constr (constructor types exist-tyvars) constr
 		       (let ((constr-def (con-ref-con constructor))
 			     (c-arity (length types))
@@ -146,6 +148,21 @@
 	(when (not (eq? (module-type *module*) 'interface))
 	  (add-field-selectors def))
 	def))))
+
+;;; A newtype's constructor is only a name for its field: there is nowhere to
+;;; keep a dictionary, and no match that could tell a type.
+(define (check-newtype-constructor constr)
+  (let ((what (cond ((or (pair? (constr-exist-context constr))
+			 (pair? (constr-exist-mcontext constr)))
+		     "a context")
+		    ((constr-gadt-result constr) "a special case of its type as its result")
+		    ((pair? (constr-exist-tyvars constr)) "a hidden type")
+		    (else '#f))))
+    (when what
+      (remember-context constr
+	(phase-error 'bad-newtype
+	  "The constructor of a newtype cannot have ~A; that of a data type can."
+	  what)))))
 
 (define (gadt-last-tyvar result)
   (let ((arg  (car (or (lisp:last (tycon-args result)) '(#f)))))
@@ -458,6 +475,13 @@
 ;;; A module's family equations, after its types are defined: each is
 ;;; added to its family (which may be another module's), and kept on the
 ;;; module for its interface.
+(predefine (remember-family-instance def lhs rhs others))  ; in type/families.mumble
+
+(define (closed-family? def)
+  (lisp:some (lambda (d)
+	       (and (synonym-decl-closed? d) (eq? (tycon-def (synonym-decl-simple d)) def)))
+	     (module-synonyms *module*)))
+
 (define (process-family-equations)
   (let ((added '()))
     (dolist (e (module-type-equations *module*))
@@ -477,6 +501,8 @@
 		 (when (memq (def-name def) *constraint-families*)
 		   (setf rhs (class-applications-as-literals rhs)))
 		 (resolve-type-1 rhs (quote ()) (quote #t))   ; may be a partial application (= Maybe)
+		 (when (not (closed-family? def))
+		   (remember-family-instance def lhs rhs (synonym-equations def)))
 		 (add-family-equation def (tycon-args lhs) rhs)
 		 (when (and (eq? (synonym-family? def) 'data) (tycon? rhs)
 			    (algdata? (tycon-def rhs)))

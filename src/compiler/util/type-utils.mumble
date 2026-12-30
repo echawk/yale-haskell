@@ -369,7 +369,7 @@
 ;;; An argument still a type variable where a pattern has a constructor
 ;;; leaves the application stuck, and unify defers it (type/unify.mumble):
 ;;; it is tried again when dictionaries are resolved.  The equations are
-;;; not checked for overlap or termination, and a family is not assumed
+;;; not checked for termination (for overlap: type/family-instances.mumble), and a family is not assumed
 ;;; injective.
 
 (define (add-family-equation fam args rhs)

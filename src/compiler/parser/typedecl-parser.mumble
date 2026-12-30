@@ -991,6 +991,7 @@
     ;; a data family is injective: family? is data
     (push (make synonym-decl (simple head) (body '#f)
 		(family? (if (and (pair? data?) (car data?)) 'data '#t))
+		(closed? (eq-token? '|where|))
 		(injective (let ((i -1) (ps '()))
 			     (dolist (a (tycon-args head))
 			       (incf i)

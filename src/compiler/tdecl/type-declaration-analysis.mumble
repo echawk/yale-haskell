@@ -5,6 +5,7 @@
 
 (define *synonym-refs* '())
 
+(predefine (forget-family-instances))     ; in type/families.mumble
 (predefine (forget-via-derivings))        ; in type/coercions.mumble
 (predefine (check-module-kinds modules))  ; in kinds.mumble
 (predefine (add-derived-instances modules)) ; in derived/derived-instances.mumble
@@ -20,6 +21,7 @@
  (let ((interface? (eq? (module-type (car modules)) 'interface)))
   (setf *synonym-refs* '())
   (forget-via-derivings)
+  (forget-family-instances)
   (walk-modules modules
    (lambda ()
      ;; families before the other synonyms, whose bodies may apply one

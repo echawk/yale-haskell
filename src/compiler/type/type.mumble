@@ -42,6 +42,9 @@
   (unit coercions
 	(require type-macros)
 	(source-filename "coercions.mumble"))
+  (unit family-instances
+	(require type-macros)
+	(source-filename "family-instances.mumble"))
   (unit call-stacks
 	(require type-macros)
 	(source-filename "call-stacks.mumble"))

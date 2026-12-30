@@ -118,6 +118,8 @@
    ;; TypeFamilies: a type or data family (body #f); its equations are
    ;; the module's type-equations (type/families.mumble)
    (family? (type t) (default '#f))   ; #f, #t, or data
+   ;; a type family with its equations: tried in order
+   (closed? (type bool) (default '#f))
    ;; TypeFamilyDependencies: the positions of the parameters the result
    ;; determines (= r | r -> a)
    (injective (type list) (default '()))))
