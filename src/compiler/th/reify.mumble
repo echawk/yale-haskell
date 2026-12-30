@@ -34,8 +34,10 @@
 	  ((string=? what "extensions")
 	   (lisp:format lisp:nil "~{~A~^~%~}" 
 			(if parent
-			    (lisp:remove *kind-variables-extension* (module-extensions parent)
-					 :test (function equal?))
+			    ;; (the parser's own marks: type-parser.mumble's
+			    ;; note-kind-variable)
+			    (lisp:remove-if (lambda (e) (string-starts? *kind-variables-extension* e))
+					    (module-extensions parent))
 			    '())))
 	  ((or (string=? what "lookup-type") (string=? what "lookup-value"))
 	   (mlet (((qocc modname) (split-qualified-name (string->symbol arg))))

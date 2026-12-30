@@ -5,6 +5,9 @@
 ;;;  cyclic class structure
 ;;;  Non-class in context
 
+(predefine (capp-class? class))           ; in type/mp-classes.mumble
+(predefine (check-superclass-heads contexts))
+
 (define (compute-super-classes modules)
   (let ((all-classes '()))
     (walk-modules modules
@@ -79,6 +82,9 @@
 			     (list (tuple (class-ref-class (mp-context-class mc)) positions))
 			     '())))
 		     mp-super-classes)))
+	    (when (not (or (module-extension? "UndecidableSuperClasses")
+			   (module-library? *module*)))
+	      (check-superclass-heads mp-super-classes))
 	    (dolist (context super-classes)
               (with-slots context (class tyvar) context
 		(when (not (eq? class-var tyvar))
@@ -196,6 +202,20 @@
   (phase-error 'super-class-tyvar-error
     "The superclass ~A is at the type variable ~A; the class's is ~A."
     (class-ref-name class) tyvar class-var))
+
+;;; A superclass that is a class variable's constraint, or a type family's,
+;;; may be the class itself: GHC wants UndecidableSuperClasses.
+(define (check-superclass-heads contexts)
+  (dolist (mc contexts)
+    (resolve-class (mp-context-class mc))
+    (let ((class (class-ref-class (mp-context-class mc))))
+      (when (and (class? class)
+		 (or (class-constraint-family class) (capp-class? class)))
+	(phase-error 'undecidable-superclass
+	  "The superclass ~A is a ~A constraint, which could be~%~
+	   the class itself.  The extension UndecidableSuperClasses allows it."
+	  (if (capp-class? class) (car (mp-context-types mc)) mc)
+	  (if (capp-class? class) "type variable's" "type family's"))))))
 
 (define (signal-cyclic-class-structure classes)
   (remember-context (definition-decl (car classes))

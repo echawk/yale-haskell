@@ -855,6 +855,7 @@
       ;; dictionary's: the instance's become placeholders below)
       (dolist (tv vtyvars) (setf (ntyvar-context tv) '()))
       (type-unify vtype ntype '#f)
+      (tie-ambiguous-tyvars ntype ocontexts omps vcontexts vmps)
       (flet ((own-dict (class types)
 	       (or (find-own-dict class types own)
 		   (let ((d (create-temp-var "d_own")))
@@ -886,6 +887,45 @@
 			 (**lambda/pat (map (lambda (o) (**var-pat/def (car o))) own)
 				       body))
 		     ntype)))))
+
+;;; The two instances of an instance method's type (VCONTEXTS and VMPS are
+;;; the constraints of its own signature, OCONTEXTS and OMPS those at the
+;;; dictionary) share the variables that its type NTYPE mentions.  One that it
+;;; leaves out (f in class G f r where g :: Functor h => r -> h r, used as
+;;; g @f) is tied here by the constraints, or the instance's own constraint
+;;; G f r would look like one of the method's.
+(define (tie-ambiguous-tyvars ntype ocontexts omps vcontexts vmps)
+  (let* ((free (ntype-free-tyvars ntype))
+	 (ambiguous? (lambda (ty)
+		       (let ((ty (prune ty)))
+			 (and (ntyvar? ty) (not (memq ty free)))))))
+    (dolist (m vmps)
+      (when (lisp:some ambiguous? (tuple-2-2 m))
+	(let ((om (lisp:find-if
+		   (lambda (om)
+		     (and (eq? (tuple-2-1 om) (tuple-2-1 m))
+			  (eqv? (length (tuple-2-2 om)) (length (tuple-2-2 m)))
+			  (every (lambda (t1 t2)
+				   (or (mp-type-equal? t1 t2) (funcall ambiguous? t2)
+				       ;; (P (T f l) f l, T a family: equal
+				       ;; once the f's are)
+				       (family-app? (prune t2))))
+				 (tuple-2-2 om) (tuple-2-2 m))))
+		   omps)))
+	  (when om
+	    (dolist2 (t1 (tuple-2-2 om)) (t2 (tuple-2-2 m))
+	      (when (funcall ambiguous? t2)
+		(type-unify t1 t2 '#f)))))))
+    (dolist (vc vcontexts)
+      (let ((ty (prune (car vc))))
+	(when (and (pair? (cdr vc)) (funcall ambiguous? ty)
+		   (not (lisp:some (lambda (oc) (eq? (prune (car oc)) ty)) ocontexts)))
+	  (let ((oc (lisp:find-if
+		     (lambda (oc)
+		       (and (funcall ambiguous? (car oc))
+			    (every (lambda (c) (memq c (cdr oc))) (cdr vc))))
+		     ocontexts)))
+	    (when oc (type-unify (car oc) ty '#f))))))))
 
 ;;; The dictionaries the class's METHOD takes after the class's own, in
 ;;; order, as (var class types), its type at the instance being NTYPE.

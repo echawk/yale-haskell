@@ -424,7 +424,15 @@
 
 ;;; A module that writes a kind variable (k -> Type) says so
 ;;; (tdecl/kinds.mumble).
+;;; (and which: util/signature.mumble's kind-tyvars)
+(define (kind-variable-mark name)
+  (string-append *kind-variables-extension* (symbol->string name)))
+
 (define (note-kind-variable)
+  (when (eq-token? 'varid)
+    (let ((mark (kind-variable-mark (string->symbol (car *token-args*)))))
+      (when (not (mem-string mark *language-extensions*))
+	(push mark *language-extensions*))))
   (when (and (eq-token? 'varid)
 	     (not (mem-string *kind-variables-extension* *language-extensions*)))
     (push *kind-variables-extension* *language-extensions*)))

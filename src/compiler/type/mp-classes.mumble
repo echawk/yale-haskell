@@ -1939,14 +1939,32 @@
 			    (or (and (ntyvar? wt) (not (ntyvar-read-only? wt))
 				     (or (not (gadt-index-tyvar? wt))
 					 (gadt-equal-types? pt wt)))
+				;; (P (T f l) f l, T a family: equal once
+				;; f and l are)
+				(and (family-app? wt) (family-app? (prune pt))
+				     (eq? (ntycon-tycon wt) (ntycon-tycon (prune pt)))
+				     (not (null? (collect-tyvars wt))))
 				(mp-type-equal? pt wt))))
 			(mp-param-types param) types)))
 	  params)))
+    ;; (G f r a and G f s a given, G f1 r a wanted: the one with the most
+    ;; types the same)
+    (when (and (pair? candidates) (pair? (cdr candidates)))
+      (let* ((same (lambda (param)
+		     (lisp:count '#t (map (lambda (pt wt) (if (mp-type-equal? pt wt) '#t '#f))
+					  (mp-param-types param) types))))
+	     (most (lisp:reduce (function max) (map same candidates))))
+	(setf candidates
+	      (lisp:remove-if-not (lambda (param) (eqv? (funcall same param) most))
+				  candidates))))
     (and (not (null? candidates))
 	 (null? (cdr candidates))
 	 (find-mp-param-1/unify (car candidates) class types))))
 
 (define (find-mp-param-1/unify param class types)
+  (dolist2 (t1 (mp-param-types param)) (t2 types)
+    (when (ntyvar? (prune t2))
+      (type-unify t2 t1 '#f)))
   (dolist2 (t1 (mp-param-types param)) (t2 types)
     (type-unify t2 t1
       (type-error "The constraint ~A does not match the given ~A."

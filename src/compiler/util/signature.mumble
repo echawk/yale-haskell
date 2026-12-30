@@ -13,6 +13,9 @@
 (predefine (check-signature-kinds signature))  ; in tdecl/kinds.mumble
 (predefine (nullary-class-types))  ; in parser/typedecl-parser.mumble
 
+(predefine (family-template? template))   ; in tdecl/class.mumble
+(predefine (kind-variable-mark name))     ; in parser/type-parser.mumble
+
 (define (resolve-signature signature)
   (float-synonym-foralls signature)
   (expand-constraint-synonyms signature)
@@ -102,7 +105,10 @@
 	     (map (lambda (c)
 		    (tuple (class-ref-class (mp-context-class c)) (mp-context-types c)))
 		  (signature-mcontext signature))))
-	   (decided (decided-tyvars (append scoped (injective-tyvar-names type)) constraints))
+	   (decided (decided-tyvars (append scoped (injective-tyvar-names type)
+					    (equated-tyvars constraints)
+					    (kind-tyvars signature))
+				    constraints))
 	   (reduced '())
 	   (undecided? (lambda (v) (not (memq v decided)))))
      (when (lisp:some undecided? (signature-tyvar-names signature))
@@ -206,8 +212,14 @@
 	 (append (injective-tyvar-names (tyapp-fun type))
 		 (lisp:mapcan (function injective-tyvar-names) (tyapp-args type))))
 	((forall-type? type)
+	 ;; (a polymorphic argument's own constraints, (forall t. Transformer t a
+	 ;; => t -> b) with t -> a, are taken to decide what they mention)
 	 (lisp:remove-if (lambda (v) (memq v (forall-type-tyvars type)))
-			 (injective-tyvar-names (forall-type-type type))))
+			 (append (injective-tyvar-names (forall-type-type type))
+				 (lisp:mapcan (lambda (c)
+						(lisp:mapcan (function ast-tyvar-names)
+							     (mp-context-types c)))
+					      (forall-type-mcontext type)))))
 	(else '())))
 
 ;;; Those that only families' arguments in TYPE mention, but for a family
@@ -230,6 +242,26 @@
 	 (append (undecidable-family-tyvars (tyapp-fun type))
 		 (lisp:mapcan (function undecidable-family-tyvars) (tyapp-args type))))
 	(else '())))
+
+;;; What an equality at a type family mentions, (F a ~ a, F a ~ b) => G a b:
+;;; taken to be decided, as what the equalities say together is not looked
+;;; into here.
+(define (equated-tyvars constraints)
+  (lisp:mapcan (lambda (c)
+		 (if (and (class? (tuple-2-1 c))
+			  (eq? (def-name (tuple-2-1 c)) '|TypeEquality|)
+			  (lisp:some (lambda (ty) (pair? (undecidable-family-tyvars ty)))
+				     (tuple-2-2 c)))
+		     (lisp:mapcan (function ast-tyvar-names) (tuple-2-2 c))
+		     '()))
+	       constraints))
+
+;;; The variables of SIGNATURE that the module writes in a kind: the k of
+;;; forall k (a :: k). Typeable k => Proxy a, which a decides.
+(define (kind-tyvars signature)
+  (lisp:remove-if-not
+   (lambda (v) (module-extension? (kind-variable-mark v)))
+   (lisp:remove-duplicates (signature-tyvar-names signature))))
 
 ;;; DECIDED and what CONSTRAINTS, (class . types), decide from them.
 (define (decided-tyvars decided constraints)
@@ -265,12 +297,20 @@
 			   (when (< i (length types))
 			     (funcall decide (list-ref types i))))))
 		     ;; (class F a ~ b => C a b)
+		     ;; or (Repr Value i ~ Value ir)
 		     (dolist (e (class-equalities class))
-		       (when (and (integer? (car e)) (< (car e) (length types))
-				  (every (lambda (i)
-					   (funcall decided-type? (list-ref types i)))
-					 (template-positions (cdr e))))
-			 (funcall decide (list-ref types (car e))))))))))))
+		       (let ((value (template-positions (car e)))
+			     (other (template-positions (cdr e)))
+			     (known? (lambda (i)
+				       (and (< i (length types))
+					    (funcall decided-type? (list-ref types i)))))
+			     (known! (lambda (i)
+				       (when (< i (length types))
+					 (funcall decide (list-ref types i))))))
+			 (when (every known? other)
+			   (lisp:mapc known! value))
+			 (when (and (every known? value) (not (family-template? (cdr e))))
+			   (lisp:mapc known! other)))))))))))
     decided))
 
 (define (template-positions template)
