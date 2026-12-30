@@ -127,8 +127,9 @@ found through the constructor; `e.f` through a generated
 `HasField%f r a | r -> a` class, an update through `SetField%f`),
 NamedFieldPuns, RecordWildCards, StandaloneDeriving (same module),
 InstanceSigs, KindSignatures, StandaloneKindSignatures,
-PartialTypeSignatures and NamedWildCards (a signature with a wildcard is
-dropped and the type inferred), TypeApplications, TypeOperators,
+PartialTypeSignatures and NamedWildCards (what the signature says holds and
+the rest is inferred; without the extension the error names the type for each
+gap, YHS-1.18), TypeApplications, TypeOperators,
 DerivingStrategies, DerivingVia, DeriveAnyClass, DefaultSignatures,
 DeriveFunctor/Foldable/Traversable, GeneralizedNewtypeDeriving,
 FlexibleInstances, FlexibleContexts, TypeSynonymInstances,

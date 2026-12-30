@@ -74,6 +74,8 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-1.14 | Types that instances, matches and kinds decide; three extensions without the modern Prelude | YHS-1.13 | done | (2026-12-30) See `notes/YHS-1.14.md`, `notes/YHS-1.14.review.md`. |
 | YHS-1.15 | Right programs that were refused: GHC's `should_compile` | YHS-1.14 | done | (2026-12-30) See `notes/YHS-1.15.md`, `notes/YHS-1.15.review.md`. |
 | YHS-1.16 | An exception from another thread leaves nothing broken | YHS-1.15 | done | (2026-12-30) See `notes/YHS-1.16.md`, `notes/YHS-1.16.review.md`. |
+| YHS-1.17 | Compiles that never ended; wrong uses of type families, instances and `TypeError` | YHS-1.16 | done | (2026-12-30) See `notes/YHS-1.17.md`, `notes/YHS-1.17.review.md`. |
+| YHS-1.18 | Signatures with gaps (PartialTypeSignatures) | YHS-1.17 | done | (2026-12-30) See `notes/YHS-1.18.md`, `notes/YHS-1.18.review.md`. |
 | YHS-3.28 | The Bluespec compiler; text encodings and newline modes on handles; Unicode character tests as GHC's | YHS-3.27 | done | See `notes/YHS-3.28.md`, `notes/YHS-1.9.review.md`. |
 | GATE-1 | Milestone 1 gate | YHS-1.1–1.6 | todo | |
 
