@@ -43,7 +43,7 @@
 ;;; RHS-TYPE is the type of what the match gives, ARG-TYPES of all that is
 ;;; matched.
 (define (check-opened-tyvars rhs-type arg-types)
-  (dolist (o (dynamic *opened-tyvars*))
+  (dolist (o (if (rigid-checks-off?) '() (dynamic *opened-tyvars*)))
     (when (eqv? (caddr o) *gadt-match-count*)
       (let ((seen '()))
 	(dolist (tv (cadr o))

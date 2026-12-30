@@ -230,13 +230,15 @@
 				 ;; (kept, though not exported:
 				 ;; backend/usage.mumble)
 				 (if (eq? (cdr *main-is*) '|main|) '() *main-is*)))))
-    (lisp:format lisp:nil "~A-~@[safety~D-~]~36R"
+    (lisp:format lisp:nil "~A-~@[safety~D-~]~@[~A-~]~36R"
 	    (cond ((modern-prelude?) "modern")
 		  ((haskell2010?) "h2010")
 		  ((haskell98?) "h98")
 		  (else "h12"))
 	    (let ((level  (safety-level)))
 	      (if (eqv? level 0) '#f level))
+	    ;; (a unit that the checks would refuse is not theirs to load)
+	    (if (rigid-checks-off?) "norigid" '#f)
 	    (string-hash-fnv settings))))
 
 ;;; The same for --cpp, -D and -I, which only the program's own units

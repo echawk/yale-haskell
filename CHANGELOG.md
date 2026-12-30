@@ -51,6 +51,13 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   program's name, and shows the line of the source when the file can be
   read.  **Changed text:** `head{PreludeList}: head []` is now
   `Prelude.head: empty list`, and the like.
+- **Changed: programs refused** that GHC refuses too and that were let
+  through, though they could take a value of one type for another: an argument
+  that is not as polymorphic as a `forall` in its place asks
+  (`runST (newSTRef 0)`), a constructor's hidden type used as a known one or
+  outside of its match, and a local signature with a type variable for the
+  one type of a variable from outside.  `runSTArray` and `runSTUArray` have
+  their `forall s.`.  `YALE_HASKELL_RIGID=0` turns the checks off.
 - **Comparisons:** `compare` of lists, tuples and derived types looks at each
   part once.  It looked two or three times, and that at every level of
   nesting when a type's `==` is made of its `compare`.

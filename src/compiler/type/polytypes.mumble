@@ -434,7 +434,7 @@
   (let ((seen '()))
     ;; (a variable may stand for a polytype under ImpredicativeTypes, and has
     ;; one instance of it here)
-    (dolist (tv (if (impredicative-module?) '() tyvars))
+    (dolist (tv (if (or (rigid-checks-off?) (impredicative-module?)) '() tyvars))
       (let ((v (prune tv)))
 	(when (or (not (ntyvar? v))
 		  (memq v seen)
@@ -444,6 +444,13 @@
 	  (with-type-error-handler (argument-not-polymorphic arg poly) ()
 	    (type-error/conflict v poly)))
 	(push v seen)))))
+
+;;; YALE_HASKELL_RIGID=0 lets the programs through that the checks of rigid
+;;; type variables refuse (this one, existentials.mumble's
+;;; check-opened-tyvars and type-decl.mumble's check-var-signature), should
+;;; one be right all the same.
+(define (rigid-checks-off?)
+  (equal? (getenv "YALE_HASKELL_RIGID") "0"))
 
 ;;; Whether the module of the declaration being checked has ImpredicativeTypes.
 (define (impredicative-module?)

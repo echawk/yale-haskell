@@ -745,7 +745,7 @@
     ;; GADTs: right-hand sides that need no refinement (existentials.mumble)
     (gadt-soft-unify var)
     ;; f x = let { g :: a -> Int; g = x } in ..: x has one type
-    (dolist (tyvar sig-vars)
+    (dolist (tyvar (if (rigid-checks-off?) '() sig-vars))
       (let ((v (prune tyvar)))
 	(when (and (ntyvar? v) (occurs-in-type/l v (dynamic *non-generic-tyvars*)))
 	  (with-type-error-handler (signature-not-general var) ()
