@@ -291,6 +291,7 @@
 (define *type-decl-kind-given?* '#f)
 (define *deferred-gadt-constrs* '())
 (define *mp-context-constructors* '())
+(define *constrained-constructors* '())
 
 ;;; The family equations parsed, (tuple lhs rhs) each (typedecl-parser
 ;;; .mumble, decl-parser.mumble), and the variables of the class whose body

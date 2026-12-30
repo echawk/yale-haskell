@@ -1,6 +1,6 @@
 -- A type family application at a GADT-refined index reduces in the clause
 -- (Hoopl's project Closed: Fact x f is FactBase f where x is C).
-{-# LANGUAGE GADTs, TypeFamilies, RankNTypes, ScopedTypeVariables #-}
+{-# LANGUAGE GADTs, TypeFamilies, RankNTypes, ScopedTypeVariables, AllowAmbiguousTypes #-}
 data O
 data C
 

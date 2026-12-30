@@ -265,3 +265,52 @@ signature-variable-twice.hs:2:1: error: [TYPE-ERROR]
   |
 2 | f x y = [x, y]
   | ^
+### ambiguous-constraint --ghc2021
+class D a b where { d :: a -> b -> Int }
+f :: D a b => a -> Int
+f _ = 1
+main = print 1
+--- 1
+ambiguous-constraint.hs:2:1: error: [AMBIGUOUS-SIGNATURE]
+    The type variable b of this type is ambiguous.
+    The constraint D a b is at it, and no use of it could say what b is.
+    (The extension AllowAmbiguousTypes lets a use say it: f @Int.)
+  |
+2 | f :: D a b => a -> Int
+  | ^^^^^^^^^^^^^^^^^^^^^^
+### ambiguous-family-argument --ghc2021
+{-# LANGUAGE TypeFamilies #-}
+type family F a
+f :: F a -> Int
+f _ = 1
+main = print 1
+--- 1
+ambiguous-family-argument.hs:3:1: error: [AMBIGUOUS-SIGNATURE]
+    The type variable a of this type is ambiguous.
+    Only a type family's argument mentions it, and no use of it could say what a is.
+    (The extension AllowAmbiguousTypes lets a use say it: f @Int.)
+  |
+3 | f :: F a -> Int
+  | ^^^^^^^^^^^^^^^
+### ambiguous-constructor --ghc2021
+data T = forall a. Show a => T Int
+main = print 1
+--- 1
+ambiguous-constructor.hs:1:30: error: [AMBIGUOUS-SIGNATURE]
+    The type variable a of this type is ambiguous.
+    The constraint Show a is at it, and no use of it could say what a is.
+    (The extension AllowAmbiguousTypes lets a use say it: f @Int.)
+  |
+1 | data T = forall a. Show a => T Int
+  |                              ^^^^^
+### ambiguous-method --ghc2021
+class K a b where { k :: a -> Int }
+main = print 1
+--- 1
+ambiguous-method.hs:1:21: error: [AMBIGUOUS-SIGNATURE]
+    The type variable b of this type is ambiguous.
+    The constraint K a b is at it, and no use of it could say what b is.
+    (The extension AllowAmbiguousTypes lets a use say it: f @Int.)
+  |
+1 | class K a b where { k :: a -> Int }
+  |                     ^^^^^^^^^^^^^

@@ -1,5 +1,6 @@
 -- hlist.hs without its LANGUAGE pragma: --ghc2024 (.flags) turns on
--- what it needs.
+-- what it needs, but for HGet, whose n nothing at a use decides.
+{-# LANGUAGE AllowAmbiguousTypes #-}
 import Data.Kind (Type)
 
 -- 1. DataKinds: Promotes Nat to the type level

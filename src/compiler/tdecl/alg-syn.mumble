@@ -130,6 +130,7 @@
 					      con-type exist-mcontext order)))
 	      (setf (con-signature con) con-signature)
 	      (when (not (and (null? exist-context) (null? exist-mcontext)))
+		(push (list *module* constr exist-sig) *constrained-constructors*)
 		(add-existential-fields con exist-context con-signature))
 	      (when (not (null? exist-mcontext))
 		(push (list con exist-sig con-context order) *mp-context-constructors*))))
@@ -506,6 +507,23 @@
 ;;; context), whose superclasses are constraints of theirs too: LC l a
 ;;; gives Show (l a) in a match, as it does in a signature.  Added when the
 ;;; classes' superclasses are known.
+
+;;; Whether the module's constructors' types decide the types that their own
+;;; constraints are at, now that the classes' functional dependencies are
+;;; known.
+(define (check-constructor-ambiguities)
+  (dolist (c (reverse *constrained-constructors*))
+    (when (eq? (car c) *module*)
+      (check-signature-ambiguity
+       (caddr c)
+       ;; (a GADT constructor's place is its result type's)
+       (or (lisp:find-if (lambda (n) (and n (ast-node-line-number n)))
+			 (list (cadr c) (constr-constructor (cadr c))
+			       (constr-gadt-result (cadr c))))
+	   (cadr c))
+       '() '())))
+  (setf *constrained-constructors*
+	(lisp:remove-if (lambda (c) (eq? (car c) *module*)) *constrained-constructors*)))
 
 (define (add-constructor-mp-superclasses)
   (let ((cons (reverse *mp-context-constructors*)))

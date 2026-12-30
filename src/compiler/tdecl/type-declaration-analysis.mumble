@@ -20,6 +20,7 @@
 ;;; Convert data & type decls to definitions
  (let ((interface? (eq? (module-type (car modules)) 'interface)))
   (setf *synonym-refs* '())
+  (setf *constrained-constructors* '())
   (forget-via-derivings)
   (forget-family-instances)
   (walk-modules modules
@@ -55,6 +56,7 @@
   ;; Convert class declarations and instance declarations to definitions.
   (walk-modules modules
    (lambda ()
+     (check-constructor-ambiguities)
      (setf (module-class-defs *module*)
 	   (map (function class->def) (module-classes *module*)))))
   (walk-modules modules
