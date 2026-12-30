@@ -11,7 +11,6 @@
 
 (define (do-haskell-type-check object modules)
   (type-init modules)
-  (setf *type-checked-modules* modules)
   (walk-modules modules (function process-role-annotations))
   (when (is-type? 'let object) ; may be void
     (dynamic-let ((*non-generic-tyvars* '())
@@ -45,6 +44,7 @@
 
 (define (type-init modules)
   (setf *type-checked-modules* (map (function module-name) modules))
+  (setf *modules-in-check* modules)
   (lisp:clrhash *checked-signature-vars*)
   (forget-coercions)
   (setf *type-error-seen?* '#f)

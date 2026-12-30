@@ -217,7 +217,7 @@
 (cl:defun prim.make-arith-error (code)
   (cl:make-condition 'haskell-arith-error :code code))
 
-(cl:defun prim.throw-arith-error (code)
+(cl:defun throw-arith-error (code)
   (prim.throw-exc (prim.make-arith-error code)))
 
 ;;; The constructor number of an arithmetic error: the host's division by

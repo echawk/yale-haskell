@@ -308,9 +308,6 @@
 ;;; .mumble, decl-parser.mumble), and the variables of the class whose body
 ;;; is being parsed.
 (define *family-equations* '())
-
-;;; The modules being type checked (type/type-main.mumble).
-(define *type-checked-modules* '())
 (define *parsing-class-vars* '())
 
 ;;; Methods' definitions whose declared type had an equality that is not in

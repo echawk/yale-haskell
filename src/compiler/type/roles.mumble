@@ -61,7 +61,7 @@
 	      (setf todo (append (field-algdatas type) todo)))))))
     (dolist (def group)
       (setf (algdata-roles def)
-	    (annotated-roles def (map (lambda (_) 'phantom) (algdata-tyvars def)))))
+	    (annotated-roles def (phantom-roles def))))
     (do () ((not changed?))
       (setf changed? '#f)
       (dolist (def group)
@@ -69,6 +69,9 @@
 	  (when (not (equal? roles (algdata-roles def)))
 	    (setf changed? '#t)
 	    (setf (algdata-roles def) roles)))))))
+
+(define (phantom-roles def)
+  (lisp:make-list (length (algdata-tyvars def)) :initial-element 'phantom))
 
 (define (annotated-roles def roles)
   (if (null? (algdata-role-annotation def))
@@ -93,7 +96,7 @@
 ;;; The roles DEF's constructors give its parameters.
 
 (define (field-roles def)
-  (let ((roles (map (lambda (_) 'phantom) (algdata-tyvars def))))
+  (let ((roles (phantom-roles def)))
     (dolist (con (algdata-constrs def))
       (mlet (((ctype tyvars) (instantiate-gtype/newvars (con-signature con))))
 	(let* ((marks   (map (lambda (v) (cons v 'phantom)) tyvars))

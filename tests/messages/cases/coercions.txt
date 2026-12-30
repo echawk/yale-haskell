@@ -159,7 +159,7 @@ coerce-constructor-not-imported.hs:5:9: error: [TYPE-ERROR]
     `coerce' is for types that differ in newtypes only, and here goes
       from [Sum Int]
       to   [Int]
-    The constructor Sum of Sum is not imported, so it counts as a type of its own.
+    The constructor Sum of Sum is not in scope, so it counts as a type of its own.
   |
 5 | total = coerce
   |         ^^^^^^
@@ -167,6 +167,7 @@ coerce-constructor-not-imported.hs:7:7: error: [TYPE-ERROR]
     `coerce' is for types that differ in newtypes only, and here goes
       from IORef Int
       to   IORef Bool
+    The constructor IORef of IORef is not in scope, so it counts as a type of its own.
   |
 7 | ref = coerce
   |       ^^^^^^

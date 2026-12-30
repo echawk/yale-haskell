@@ -12,10 +12,14 @@
 
 (define *via-derivings* '())      ; (class place gtype), gtype VIA -> T
 
+;;; What types-apart? came across: (constructor . a newtype's that the module
+;;; does not import), or (nominal . a type constructor and a position in it, or #f).
+(define *apart-because* '#f)
+
 (define (forget-coercions)
   (setf *coercions* '()))
 
-(define *method-coercions* '())   ; (method class place type), type VIA's -> T's
+(define *method-coercions* '())   ; (method class place type T), type VIA's -> T's
 
 (define (forget-via-derivings)
   (setf *method-coercions* '())
@@ -37,6 +41,12 @@
 	     (tyvars (collect-tyvars type)))
 	(dolist (v tyvars) (setf (ntyvar-read-only? v) '#t))
 	(when (types-apart? via to '#t 16)
+	  ;; (its methods are not looked at then)
+	  (setf *method-coercions*
+		(lisp:remove-if (lambda (m)
+				  (and (eq? (cadr m) (car d))
+				       (eq? (list-ref m 4) (ntycon-tycon to))))
+				*method-coercions*))
 	  (recover-type-error (lambda (return) (funcall return '#f))
 	    (with-type-error-handler (wrong-via (car d) (cadr d) via to tyvars) ()
 	      (type-error/conflict via to))))))))
@@ -45,8 +55,8 @@
 ;;; methods are coerced, each at its own type.  A type of the method under a
 ;;; type family, a type variable or a nominal parameter (Set) must be the same.
 
-(define (remember-method-coercion method class place type)
-  (push (list method class place type) *method-coercions*))
+(define (remember-method-coercion method class place type def)
+  (push (list method class place type def) *method-coercions*))
 
 (define (check-method-coercions)
   (let ((all *method-coercions*))
@@ -121,14 +131,10 @@
       (format '#f "  to   ~A" to)
       (coercion-hint (list-ref c 4)))))
 
-;;; What types-apart? came across: (constructor . a newtype's that the module
-;;; does not import), or (nominal . a type constructor and a position in it, or #f).
-(define *apart-because* '#f)
-
 (define (coercion-hint why)
   (cond ((not why) '())
 	((eq? (car why) 'constructor)
-	 (list (format '#f "The constructor ~A of ~A is not imported, so it counts as a type of its own."
+	 (list (format '#f "The constructor ~A of ~A is not in scope, so it counts as a type of its own."
 		       (cdr why) (con-alg (cdr why)))))
 	((cdr why)
 	 (let ((def (cadr why)))
@@ -182,7 +188,7 @@
 ;;; coerce sees through a newtype whose constructor the module could use.
 (define (constructor-in-scope? con)
   (let ((found? (def-prelude? con)))
-    (dolist (m *type-checked-modules*)
+    (dolist (m *modules-in-check*)
       (when (eq? (def-module con) (module-name m))
 	(setf found? '#t))
       (when (not found?)
@@ -190,7 +196,7 @@
 			  (declare (ignore key))
 			  (when (eq? def con) (setf found? '#t)))
 			(module-symbol-table m))))
-    (when (and (not found?) (def-exported? con))
+    (when (not found?)
       (setf *apart-because* (cons 'constructor con)))
     found?))
 
