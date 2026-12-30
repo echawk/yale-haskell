@@ -1,0 +1,66 @@
+;;; family-instances.mumble -- instances of a type family that disagree
+;;;
+;;; type instance F Int = Bool and type instance F Int = Char would make
+;;; Bool and Char one type.  Two instances of an open family may overlap only
+;;; where they say the same, F a = [a] and F Int = [Int] (GHC).  A family with
+;;; its equations, closed, tries them in order.
+;;;
+;;; The type declaration phase remembers the module's instances, each with
+;;; the equations that were there before it; the type phase compares them.
+
+(define *family-instances* '())   ; (def lhs rhs others)
+
+(define (forget-family-instances)
+  (setf *family-instances* '()))
+
+(define (remember-family-instance def lhs rhs others)
+  (let ((near (lisp:remove-if-not
+	       (lambda (eq) (every (function heads-could-agree?)
+				   (tycon-args lhs) (tuple-2-1 eq)))
+	       others)))
+    (when (not (null? near))
+      (push (list def lhs rhs near) *family-instances*))))
+
+;;; #f where two arguments surely differ, cheaply: most do.
+(define (heads-could-agree? a b)
+  (not (and (tycon? a) (tycon? b)
+	    (not (eq? (tycon-def a) (tycon-def b)))
+	    (algdata? (tycon-def a)) (algdata? (tycon-def b)))))
+
+(define (check-family-instances)
+  (let ((all *family-instances*))
+    (setf *family-instances* '())
+    (dolist (i (reverse all))
+      (let* ((def (car i)) (lhs (cadr i)) (rhs (caddr i))
+	     (other (lisp:find-if
+		     (lambda (eq)
+		       (equations-disagree? (tycon-args lhs) rhs (tuple-2-1 eq) (tuple-2-2 eq)))
+		     (cadddr i))))
+	(when other
+	  (remember-context lhs
+	    (if (eq? (synonym-family? def) 'data)
+		(phase-error 'conflicting-family-instances
+		  "This instance of the data family ~A overlaps another:~%  ~A~%  ~A"
+		  def lhs (**tycon/def def (tuple-2-1 other)))
+		(phase-error 'conflicting-family-instances
+		  "This instance of ~A disagrees with another:~%  ~A = ~A~%  ~A = ~A"
+		  def lhs rhs
+		  (**tycon/def def (tuple-2-1 other)) (tuple-2-2 other)))))))))
+
+;;; Whether the left sides have an instance in common at which the right
+;;; sides differ.
+(define (equations-disagree? args1 rhs1 args2 rhs2)
+  (and (eqv? (length args1) (length args2))
+       (let ((t1 (equation-type args1 rhs1))
+	     (t2 (equation-type args2 rhs2)))
+	 (and (could-unify? (car (ntycon-args t1)) (car (ntycon-args t2)) 32)
+	      (begin
+		(type-unify (car (ntycon-args t1)) (car (ntycon-args t2)) '#f)
+		(not (mp-type-equal? (cadr (ntycon-args t1)) (cadr (ntycon-args t2)))))))))
+
+;;; (a1 -> .. -> ()) -> rhs, its type variables new.
+(define (equation-type args rhs)
+  (prune (instantiate-gtype
+	  (ast->gtype '() (**arrow-type
+			   (**arrow-type/l (append args (list (**tycon/def (core-symbol "UnitType") '()))))
+			   rhs)))))

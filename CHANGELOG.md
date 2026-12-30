@@ -66,6 +66,9 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
 - **`coerce`** and `deriving .. via` between types that are not the same but for
   newtypes are errors (`coerce (3 :: Int) :: Bool` compiled, and printed
   `True`).
+- **Type families:** two instances of an open family that say different things of
+  one type are an error, and so is a newtype whose constructor has a context or
+  hides a type.
 - **PolyKinds:** a class may have instances at `Maybe`, at `Maybe Char` and at
   `f a`.
 - **Comparisons:** `compare` of lists, tuples and derived types looks at each

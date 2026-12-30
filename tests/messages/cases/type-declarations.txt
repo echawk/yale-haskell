@@ -1,0 +1,60 @@
+### newtype-with-context --ghc2021
+newtype A = forall a. Show a => A [a]
+main = print 1
+--- 1
+newtype-with-context.hs:1:33: error: [BAD-NEWTYPE]
+    The constructor of a newtype cannot have a context; that of a data type can.
+  |
+1 | newtype A = forall a. Show a => A [a]
+  |                                 ^^^^^
+### newtype-hiding-a-type --ghc2021 -X GADTs
+newtype A = forall a. A [a]
+newtype E a where E :: Int -> E Int
+main = print 1
+--- 1
+newtype-hiding-a-type.hs:1:23: error: [BAD-NEWTYPE]
+    The constructor of a newtype cannot have a hidden type; that of a data type can.
+  |
+1 | newtype A = forall a. A [a]
+  |                       ^^^^^
+newtype-hiding-a-type.hs:2:9: error: [BAD-NEWTYPE]
+    The constructor of a newtype cannot have a special case of its type as its result; that of a data type can.
+  |
+2 | newtype E a where E :: Int -> E Int
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+### family-instances-that-disagree --ghc2021 -X TypeFamilies
+type family F a
+type instance F [a] = Maybe a
+type instance F [Int] = Bool
+type family G a b
+type instance G Int b = b
+type instance G a Bool = Char
+main = print 1
+--- 1
+family-instances-that-disagree.hs:3:15: error: [CONFLICTING-FAMILY-INSTANCES]
+    This instance of F disagrees with another:
+      F [Int] = Bool
+      F [a] = Maybe a
+  |
+3 | type instance F [Int] = Bool
+  |               ^
+family-instances-that-disagree.hs:6:15: error: [CONFLICTING-FAMILY-INSTANCES]
+    This instance of G disagrees with another:
+      G a Bool = Char
+      G Int b = b
+  |
+6 | type instance G a Bool = Char
+  |               ^
+### data-instances-that-overlap --ghc2021 -X TypeFamilies
+data family D a
+data instance D (Maybe a) = D1
+data instance D (Maybe Int) = D2
+main = print 1
+--- 1
+data-instances-that-overlap.hs:3:15: error: [CONFLICTING-FAMILY-INSTANCES]
+    This instance of the data family D overlaps another:
+      D (Maybe Int)
+      D (Maybe a)
+  |
+3 | data instance D (Maybe Int) = D2
+  |               ^
