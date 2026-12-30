@@ -240,6 +240,9 @@
 	  (if main-var
 	      (begin
 		(setf *program-running?* '#t)
+		(when (env-flag? "YALE_HASKELL_TIME")
+		  (push (lambda () (report-timing t0 t1 (timing-point)))
+			*exit-reports*))
 		(if (and (env-flag? "YALE_HASKELL_PROFILE")
 			 (not (equal? (getenv "YALE_HASKELL_PROFILE")
 				      "compile")))
@@ -264,12 +267,15 @@
     (lisp:funcall (lisp:intern "START-PROFILING" sprof)
 		  :mode (if (equal? (getenv "YALE_HASKELL_PROFILE") "alloc") :alloc :cpu)
 		  :sample-interval 0.001 :max-samples 200000)
-    (lisp:unwind-protect
-	(funcall thunk)
-      (lisp:funcall (lisp:intern "STOP-PROFILING" sprof))
-      (lisp:force-output)
-      (lisp:funcall (lisp:intern "REPORT" sprof) :type :flat :max 40
-		    :stream lisp:*error-output*)))
+    (let ((report
+	    (lambda ()
+	      (lisp:funcall (lisp:intern "STOP-PROFILING" sprof))
+	      (lisp:force-output)
+	      (lisp:funcall (lisp:intern "REPORT" sprof) :type :flat :max 40
+			    :stream lisp:*error-output*))))
+      (push report *exit-reports*)
+      (lisp:unwind-protect (funcall thunk)
+	(funcall report))))
   #-sbcl
   (funcall thunk))
 

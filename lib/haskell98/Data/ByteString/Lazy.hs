@@ -32,6 +32,7 @@ import Data.Maybe (isJust)
 import Data.Int (Int64)
 import Data.Word (Word8)
 import qualified Data.ByteString as S
+import Data.ByteString.Rep (packSome)
 import System.IO (Handle, IOMode(..), openBinaryFile, withBinaryFile, stdin, stdout)
 import Data.ByteString.Lazy.Internal
 
@@ -378,8 +379,7 @@ moduleError fun msg = error ("Data.ByteString.Lazy." ++ fun ++ ':' : ' ' : msg)
 pack :: [Word8] -> ByteString
 pack = go 32
   where go _ [] = Empty
-        go n xs = let (a, b) = P.splitAt n xs
-                  in Chunk (S.pack a) (go (min (n * 2) smallChunkSize) b)
+        go n xs = Chunk (packSome n xs) (go (min (n * 2) smallChunkSize) (P.drop n xs))
 
 -- | A cons onto the first chunk, when it is short.
 cons' :: Word8 -> ByteString -> ByteString

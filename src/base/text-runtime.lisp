@@ -51,6 +51,25 @@
 ;;; Conversions
 
 (cl:defun prim.text-pack (s) (text-from-string s))
+
+;;; The first N (or all, if fewer) of a list of bytes or characters, each
+;;; cut to its low byte: Data.ByteString's pack.
+(cl:defun prim.bytes-pack-some (n l)
+  (with-text-speed
+    (cl:let ((k 0) (first (force l)))
+      (cl:declare (cl:fixnum n k))
+      (cl:when (cl:> n 0)
+	(cl:do ((s first (force (cl:cdr s))))
+	       ((cl:null s))
+	  (cl:incf k)
+	  (cl:when (cl:= k n) (cl:return))))
+      (cl:let ((result (new-text k)) (s first))
+	(cl:declare (text result))
+	(cl:dotimes (i k)
+	  (cl:setf (cl:schar result i)
+		   (cl:code-char (cl:logand 255 (cl:the cl:fixnum (force (cl:car s))))))
+	  (cl:when (cl:< (cl:1+ i) k) (cl:setf s (force (cl:cdr s)))))
+	result))))
 (cl:defun prim.text-unpack (s) s)
 (cl:defun prim.text-singleton (c) (cl:make-string 1 :initial-element c))
 (cl:defun prim.text-empty () (new-text 0))

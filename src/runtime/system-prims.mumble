@@ -103,6 +103,10 @@
   (lisp:finish-output lisp:*standard-output*)
   (lisp:finish-output lisp:*error-output*))
 
+;;; What a batch run still has to say when the program ends with exitWith
+;;; (YALE_HASKELL_TIME, YALE_HASKELL_PROFILE): thunks, the last set first.
+(define *exit-reports* '())
+
 ;;; primExitWith :: Int -> IO a     (0 means ExitSuccess)
 (define (prim.exit-with code)
   ;; inside a catch, GHC's ExitCode exception (base-runtime.lisp's
@@ -111,7 +115,9 @@
     (lisp:error (prim.make-exit code)))
   (flush-standard-streams)
   (if *haskell-batch-mode*
-      (exit code)
+      (begin
+	(dolist (r *exit-reports*) (funcall r))
+	(exit code))
       (haskell-runtime-error
        (format '#f "Program exited with code ~a." code))))
 
