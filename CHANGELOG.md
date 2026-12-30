@@ -39,6 +39,9 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   with the module's own `>>=`, superclasses that decide a type, pattern synonyms
   with fields, arrow commands with arguments, implicit parameters in functions
   without a signature, type arguments of constructors.
+- **Threads:** two threads that throw exceptions at each other no longer hang
+  now and then, and a second exception on the way to a handler no longer passes
+  it over (YHS-1.16).
 - **Safe mode:** `YALE_HASKELL_SAFETY=1` or `3` compiles programs and
   library modules with type checks, and `make SAFE=1` builds a compiler
   whose Prelude and runtime have them too (README.md).

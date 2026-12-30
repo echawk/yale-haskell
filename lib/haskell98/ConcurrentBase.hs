@@ -5,7 +5,6 @@
 module ConcurrentBase (ThreadId(..), myThreadId, withMaskState) where
 
 import ConcurrentPrims (primMyThreadId, primGetMask, primSetMask)
-import BasePrims (primCatchAny, primThrowExc)
 
 newtype ThreadId = ThreadId Int deriving (Eq, Ord)
 
@@ -17,7 +16,8 @@ myThreadId = fmap ThreadId primMyThreadId
 
 -- the action in masking state M (0 unmasked, 1 masked, 2 uninterruptibly),
 -- then the state before (Control.Exception's mask, and base's
--- unsafeUnmask: withMaskState 0)
+-- unsafeUnmask: withMaskState 0).  An exception leaves the state to the
+-- handler that takes it, which goes back to its own (prim.catch-any).
 withMaskState :: Int -> IO a -> IO a
 withMaskState m act = do
   old <- primGetMask
@@ -25,6 +25,6 @@ withMaskState m act = do
     then act
     else do
       primSetMask m
-      r <- primCatchAny act (\e -> primSetMask old >> primThrowExc e)
+      r <- act
       primSetMask old
       return r

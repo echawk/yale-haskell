@@ -1229,3 +1229,10 @@ hand:
 | bsc.bsc_examples/Misc.bs | 8 min | 1.2 s |
 | bsc.bsc_examples/trafficlight/TL8.bs | more than 90 s | 0.8 s |
 | bsc.bsv_examples/MacTestBench, mkTbEnv | more than 90 s | 11 s |
+
+## mask without a handler (YHS-1.16, 2026-12-30)
+
+`mask`, and so `modifyMVar_`, `bracket` and `withMVar`, no longer sets up a
+handler to put the masking state back.  Four threads that fill maps, then
+`modifyMVar_` 200,000 times: 2.09 s before, 1.27 s after (three rounds in turn).
+Two threads that only evaluate lazy values: 0.98 and 1.01 s, within the spread.

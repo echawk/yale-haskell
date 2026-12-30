@@ -121,7 +121,36 @@
 (define *track-blackholes* '#f)
 (define *blackhole-trail* '())
 
+;;; An exception another thread throws arrives between any two instructions.
+;;; Between a thunk's claim and its entry on the trail, and between its
+;;; leaving the trail and its value, it would leave the thunk blackholed for
+;;; good, and every thread that wants it waiting.  So those moments are
+;;; marked (*settling*, which each forked thread and each protected action
+;;; binds with *track-blackholes*), and an interruption that finds one only
+;;; notes that it came (*missed-exception*); the exception is raised when
+;;; the moment is over (raise-missed-exception, concurrent-runtime.lisp).
+(define *settling* '#f)
+(define *missed-exception* '#f)
+
+(define-syntax (settling . body)
+  `(begin
+     (setf (dynamic *settling*) '#t)
+     (lisp:multiple-value-prog1
+       (begin ,@body)
+       (settled))))
+
+(define-syntax (settled)
+  '(begin
+     (setf (dynamic *settling*) '#f)
+     (when (dynamic *missed-exception*)
+       (lisp:funcall 'raise-missed-exception))))
+
 (define (restore-blackholes mark)
+  (if *parallel-active*
+      (settling (restore-blackholes-1 mark))
+      (restore-blackholes-1 mark)))
+
+(define (restore-blackholes-1 mark)
   (do ()
       ((or (lisp:eq (dynamic *blackhole-trail*) mark)
 	   (lisp:null (dynamic *blackhole-trail*))))
@@ -136,12 +165,15 @@
 	(setf (car th) '|%thunk-unevaluated%|)))))
 
 (define-syntax (with-blackhole-restore . body)
-  (let ((mark  (gensym)))
-    `(let ((,mark  (dynamic *blackhole-trail*)))
+  (let ((mark  (gensym)) (mask (gensym)))
+    `(let ((,mark  (dynamic *blackhole-trail*))
+	   (,mask (lisp:funcall 'prim.get-mask)))
        (lisp:unwind-protect
 	   (dynamic-let ((*track-blackholes* '#t))
 	     ,@body)
-	 (restore-blackholes ,mark)))))
+	 (restore-blackholes ,mark)
+	 ;; (an exception leaves the thread masked, for its handler)
+	 (lisp:funcall 'prim.set-mask ,mask)))))
 
 (define (haskell-loop-error)
   (haskell-runtime-error "<<loop>>"))

@@ -99,7 +99,7 @@
   (cl:let ((mask (prim.get-mask))
 	   (result
 	    (cl:let ((mark *blackhole-trail*))
-	      (cl:handler-case
+	      (handler-case-masked
 		  (cl:let ((*track-blackholes* cl:t)
 			   (*catch-runtime-errors* cl:t))
 		    ;; the action is forced here: it may itself be an error;
@@ -151,7 +151,7 @@
   ;; as GHC's does
   (cl:if (cl:and (cl:typep c 'haskell-exit) (cl:not *catch-runtime-errors*))
          (prim.exit-with (haskell-exit-code c))
-         (cl:error c)))
+         (throw-exception c)))
 
 ;;; 0 an IOError, 1 an ErrorCall, 2 an arithmetic error, 3 an exception
 ;;; of a program's own type, 4 an ExitCode
@@ -287,7 +287,7 @@
   (cl:when (cl:if (cl:find #\/ name)
 		  (cl:not (cl:ignore-errors (cl:probe-file name)))
 		  (cl:string= (prim.find-executable name) ""))
-    (cl:error (make-io-error 'does-not-exist "createProcess"
+    (throw-exception (make-io-error 'does-not-exist "createProcess"
 			     "No such file or directory" name cl:nil))))
 
 (cl:defun process-word (word)
@@ -315,7 +315,7 @@
 			     :directory (cl:if (cl:string= cwd "") cl:nil
 					       (uiop:ensure-directory-pathname cwd)))
       (cl:error (c)
-	(cl:error (make-io-error 'does-not-exist "createProcess"
+	(throw-exception (make-io-error 'does-not-exist "createProcess"
 				 (cl:princ-to-string c)
 				 (cl:first command) cl:nil))))))
 
@@ -393,10 +393,10 @@
 					     :directory (cl:if (cl:string= cwd "") cl:nil
 							       (uiop:ensure-directory-pathname cwd)))
 		      (cl:file-error (c)
-			(cl:error (make-io-error 'does-not-exist "readCreateProcessWithExitCode"
+			(throw-exception (make-io-error 'does-not-exist "readCreateProcessWithExitCode"
 						 (cl:princ-to-string c) (cl:first command) cl:nil)))
 		      (cl:simple-error (c)
-			(cl:error (make-io-error 'does-not-exist "readCreateProcessWithExitCode"
+			(throw-exception (make-io-error 'does-not-exist "readCreateProcessWithExitCode"
 						 (cl:princ-to-string c) (cl:first command) cl:nil)))))
 	   (cl:let ((out (read-rest-of-stream (uiop:process-info-output process))))
 	     (cl:setf *last-exit-code* (prim.wait-process process)
@@ -421,7 +421,7 @@
 
 ;;; A failed command: an IOError of no particular kind ("LOC: failed").
 (cl:defun prim.process-failed (location)
-  (cl:error (make-io-error 'other location "" cl:nil cl:nil)))
+  (throw-exception (make-io-error 'other location "" cl:nil cl:nil)))
 
 ;;; The platform, in GHC's spelling (System.Info).
 
@@ -579,7 +579,7 @@
 			       :case-insensitive-mode (cl:not case-sensitive?)
 			       :multi-line-mode multiline?)
     (cl-ppcre:ppcre-syntax-error (c)
-      (cl:error 'haskell-error-call
+      (throw-exception 'haskell-error-call
 		:message (cl:format cl:nil "Text.Regex.mkRegex: ~a" c)))))
 
 (cl:defun prim.regex-match (scanner string)
