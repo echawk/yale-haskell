@@ -1,0 +1,494 @@
+;;; kinds.mumble -- the kinds of types
+;;;
+;;; Haskell 98 4.1.1 and 4.6: `Maybe Int' has kind *, Maybe * -> *, and a
+;;; field, an argument or a result has a type of kind *.  The kinds of a
+;;; module's data types, synonyms and classes are inferred, those that
+;;; refer to each other together, when the type declaration phase has made
+;;; their definitions; then its declarations and, as the scope phase
+;;; resolves them, its signatures are checked against them.
+;;;
+;;; Only what no extension could make right is refused.  A kind is
+;;;
+;;;    *            of a type with values, or of an unlifted type
+;;;    (-> k1 k2)
+;;;    ?            nothing known: a parameter that nothing constrains (a
+;;;                 polymorphic kind for GHC), a type family, a promoted
+;;;                 constructor or literal, a constraint
+;;;    #(k)         while inferring: a kind variable, k #f or what it is
+;;;
+;;; and ? agrees with every kind.  The program's kind signatures were
+;;; skipped by the parser; a module that writes kind variables in them
+;;; (*kind-variables-extension*) may use a type polymorphically among the
+;;; declarations that define it, so a mismatch there makes its kind ?.
+;;;
+;;; A tycon-def's `kind' is its kind, ? for one of no Haskell module; a
+;;; class's `kinds' are its parameters', '() if they are not known.
+
+(define *kind-env* '())           ; ((tyvar . kind) ...) of what is checked
+(define *kinds-inferred* '())     ; the defs being inferred: (def . the kinds
+				  ; of its parameters and a synonym's body)
+(define *kind-mismatch-hook* '#f) ; called instead of an error
+
+;;; Kinds
+
+(define (new-kind-var) (make-vector 1 '#f))
+
+(define (new-kind-vars n)
+  (if (eqv? n 0) '() (cons (new-kind-var) (new-kind-vars (1- n)))))
+
+(define (prune-kind k)
+  (do () ((not (and (vector? k) (vector-ref k 0))) k)
+    (setf k (vector-ref k 0))))
+
+(define (kind-arrow k1 k2) (list '-> k1 k2))
+
+(define (kind-occurs? var k)
+  (let ((k (prune-kind k)))
+    (or (eq? var k)
+	(and (pair? k)
+	     (or (kind-occurs? var (cadr k)) (kind-occurs? var (caddr k)))))))
+
+;;; #t if the two may be the same kind.
+
+(define (unify-kinds k1 k2)
+  (let ((k1 (prune-kind k1))
+	(k2 (prune-kind k2)))
+    (cond ((eq? k1 k2) '#t)
+	  ((or (eq? k1 '?) (eq? k2 '?)) '#t)
+	  ((vector? k1)
+	   (if (kind-occurs? k1 k2)
+	       '#f
+	       (begin (setf (vector-ref k1 0) k2) '#t)))
+	  ((vector? k2) (unify-kinds k2 k1))
+	  ((and (pair? k1) (pair? k2))
+	   (and (unify-kinds (cadr k1) (cadr k2))
+		(unify-kinds (caddr k1) (caddr k2))))
+	  (else '#f))))
+
+;;; A kind as it is kept in a definition: no variables.
+
+(define (settled-kind k)
+  (let ((k (prune-kind k)))
+    (cond ((vector? k) '?)
+	  ((pair? k) (kind-arrow (settled-kind (cadr k)) (settled-kind (caddr k))))
+	  (else k))))
+
+;;; As the messages show it; a kind nothing is known of is k.
+
+(define (kind->string k)
+  (let ((k (prune-kind k)))
+    (cond ((pair? k)
+	   (let ((from (prune-kind (cadr k))))
+	     (string-append (if (pair? from)
+				(string-append "(" (kind->string from) ")")
+				(kind->string from))
+			    " -> " (kind->string (caddr k)))))
+	  ((eq? k '*) "*")
+	  (else "k"))))
+
+;;; The kind of a type constructor whose parameters have KINDS.
+
+(define (kinds->kind kinds result)
+  (if (null? kinds)
+      result
+      (kind-arrow (car kinds) (kinds->kind (cdr kinds) result))))
+
+(define (tycon-def-kind-now def)
+  (cond ((or (not (tycon-def? def)) (eq? def *undefined-def*)) '?)
+	((eq? def (core-symbol "Arrow")) '(-> * (-> * *)))
+	((eq? def (core-symbol "List")) '(-> * *))
+	((eq? def (core-symbol "UnitType")) '*)
+	((and (algdata? def) (algdata-real-tuple? def))
+	 (kinds->kind (lisp:make-list (length (algdata-tyvars def)) :initial-element '*) '*))
+	;; what type-level lists and literals, and a class applied to types
+	;; as a type (alg-syn.mumble), are made of
+	((or (eq? def (core-symbol "PromotedNil"))
+	     (eq? def (core-symbol "PromotedCons"))
+	     (eq? def (core-symbol "TypeSymbol"))
+	     (eq? def (core-symbol "TypeNat"))
+	     (eq? def (core-symbol "TypeChar")))
+	 '?)
+	(else
+	 (let ((own (assq def (dynamic *kinds-inferred*))))
+	   (if own
+	       (inferred-kind def (cdr own))
+	       (tycon-def-kind def))))))
+
+(define (inferred-kind def kinds)
+  (if (synonym? def)
+      (kinds->kind (lisp:butlast kinds) (car (lisp:last kinds)))
+      (kinds->kind kinds '*)))
+
+(define (class-parameter-kinds class-ref)
+  (let ((class (class-ref-class class-ref)))
+    (if (and class (class? class))
+	(let ((own (assq class (dynamic *kinds-inferred*))))
+	  (if own (cdr own) (class-kinds class)))
+	'())))
+
+;;; The kind of a type
+
+(define (tyvar-kind name)
+  (let ((b (assq name (dynamic *kind-env*))))
+    (if b
+	(cdr b)
+	(let ((k (new-kind-var)))
+	  (push (cons name k) (dynamic *kind-env*))
+	  k))))
+
+(define-local-syntax (with-tyvar-kinds tyvars . body)
+  `(let ((outer (dynamic *kind-env*)))
+     (dynamic-let ((*kind-env*
+		    (append (map (lambda (v) (cons v (new-kind-var))) ,tyvars) outer)))
+       ,@body)))
+
+(define (infer-kind type)
+  (cond ((tyvar? type) (tyvar-kind (tyvar-name type)))
+	((tyapp? type)
+	 (apply-kind type (infer-kind (tyapp-fun type)) (tyapp-args type)))
+	((forall-type? type)
+	 ;; (its own variables, then what it adds to the outer ones)
+	 (let ((names (forall-type-tyvars type)))
+	   (dolist (v (type-tyvar-names (forall-type-type type)))
+	     (when (not (memq v names)) (tyvar-kind v)))
+	   (with-tyvar-kinds names
+	     (check-context-kinds (forall-type-context type) (forall-type-mcontext type))
+	     (check-kind (forall-type-type type) '*)))
+	 '*)
+	((tycon? type)
+	 (let ((def (tycon-def type)))
+	   (cond ((and (tycon-def? def) (algdata? def) (tuple-of-any-kind? type def))
+		  (dolist (a (tycon-args type)) (infer-kind a))
+		  '?)
+		 (else (apply-kind type (tycon-def-kind-now def) (tycon-args type))))))
+	(else '?)))
+
+;;; A tuple with a constraint in it is one: type C a = (Show a, F a).  And
+;;; the parser drops the tick of a promoted one, '(Int, Maybe).
+(define (tuple-of-any-kind? type def)
+  (and (algdata-real-tuple? def)
+       (or (module-extension? "DataKinds")
+	   (some (lambda (a)
+		   (and (tycon? a)
+			(let ((d (tycon-def a)))
+			  (or (not (tycon-def? d))
+			      (and (synonym? d) (pair? (synonym-constraints d)))))))
+		 (tycon-args type)))))
+
+(define (apply-kind type kind args)
+  (let ((given 0))
+    (dolist (a args)
+      (let ((k (prune-kind kind)))
+	(incf given)
+	(cond ((eq? k '?) (infer-kind a))
+	      ((vector? k)
+	       (let ((ka (infer-kind a)) (kr (new-kind-var)))
+		 (when (not (unify-kinds k (kind-arrow ka kr)))
+		   (signal-self-applied type))
+		 (setf kind kr)))
+	      ((pair? k)
+	       (check-kind a (cadr k))
+	       (setf kind (caddr k)))
+	      (else
+	       (signal-over-applied type (1- given) (length args))
+	       (setf kind '?)))))
+    kind))
+
+(define (check-kind type expected)
+  (let ((actual (infer-kind type)))
+    (when (not (unify-kinds actual expected))
+      (signal-kind-mismatch type actual expected))))
+
+(define (check-context-kinds context mcontext)
+  (dolist (c context)
+    (let ((kinds (class-parameter-kinds (context-class c)))
+	  (k (tyvar-kind (context-tyvar c))))
+      (when (and (pair? kinds) (not (unify-kinds k (car kinds))))
+	(remember-context c
+	  (signal-kind-mismatch (**tyvar (context-tyvar c)) k (car kinds)
+				(context-class c))))))
+  (dolist (c mcontext)
+    (check-class-argument-kinds (mp-context-class c) (mp-context-types c))))
+
+(define (check-class-argument-kinds class-ref types)
+  (let ((kinds (class-parameter-kinds class-ref)))
+    (dolist (ty types)
+      (let ((k (infer-kind ty)))
+	(when (pair? kinds)
+	  (when (not (unify-kinds k (car kinds)))
+	    (signal-kind-mismatch ty k (car kinds) class-ref))
+	  (setf kinds (cdr kinds)))))))
+
+;;; Errors
+
+(define (signal-kind-mismatch type actual expected . class-ref)
+  (if (dynamic *kind-mismatch-hook*)
+      (funcall (dynamic *kind-mismatch-hook*))
+      (remember-context type
+	(phase-error 'kind-mismatch
+	  "~A has kind ~A, but ~A one of kind ~A.~A"
+	  type (kind->string actual)
+	  (if (pair? class-ref)
+	      (format '#f "the class ~A is for" (written-name (class-ref-name (car class-ref))))
+	      "its place here needs")
+	  (kind->string expected)
+	  (kind-hint type actual expected)))))
+
+(define (kind-hint type actual expected)
+  (let ((more (kind-arity actual))
+	(want (kind-arity expected)))
+    (cond ((and more want (> more want))
+	   (format '#f "~%~A needs ~A." type
+		   (if (eqv? (- more want) 1)
+		       "one more argument"
+		       (format '#f "~A more arguments" (- more want)))))
+	  ((and more want (< more want) (tyvar? type))
+	   (format '#f "~%~A is a type by itself where it stands elsewhere." type))
+	  (else ""))))
+
+(define (kind-arity k)
+  (let ((n 0))
+    (do () ((not (pair? (prune-kind k))))
+      (incf n)
+      (setf k (caddr (prune-kind k))))
+    (and (eq? (prune-kind k) '*) n)))
+
+(define (signal-over-applied type takes given)
+  (if (dynamic *kind-mismatch-hook*)
+      (funcall (dynamic *kind-mismatch-hook*))
+      (remember-context type
+	(phase-error 'kind-mismatch
+	  "~A gives ~A ~A, which takes ~A."
+	  type
+	  (if (tyapp? type) (tyapp-fun type) (written-name (tycon-name type)))
+	  (if (eqv? given 1) "an argument" (format '#f "~A arguments" given))
+	  (cond ((eqv? takes 0) "none")
+		((eqv? takes 1) "one")
+		(else takes))))))
+
+(define (signal-self-applied type)
+  (if (dynamic *kind-mismatch-hook*)
+      (funcall (dynamic *kind-mismatch-hook*))
+      (remember-context type
+	(phase-error 'kind-mismatch
+	  "~A has no kind: ~A would take itself, or what is made of it, as an argument."
+	  type (if (tyapp? type) (tyapp-fun type) type)))))
+
+;;; Free variables of a type
+
+(define (type-tyvar-names type)
+  (cond ((tyvar? type) (list (tyvar-name type)))
+	((tyapp? type)
+	 (append (type-tyvar-names (tyapp-fun type))
+		 (lisp:mapcan (function type-tyvar-names) (tyapp-args type))))
+	((tycon? type)
+	 (lisp:mapcan (function type-tyvar-names) (tycon-args type)))
+	((forall-type? type)
+	 (lisp:remove-if (lambda (v) (memq v (forall-type-tyvars type)))
+			 (type-tyvar-names (forall-type-type type))))
+	(else '())))
+
+;;; Declarations
+
+(define (declaration-def decl)
+  (cond ((is-type? 'data-decl decl) (tycon-def (data-decl-simple decl)))
+	((is-type? 'synonym-decl decl) (tycon-def (synonym-decl-simple decl)))
+	(else (class-ref-class (class-decl-class decl)))))
+
+(define (declaration-tyvars decl)
+  (cond ((is-type? 'data-decl decl)
+	 (map (function tyvar-name) (tycon-args (data-decl-simple decl))))
+	((is-type? 'synonym-decl decl)
+	 (map (function tyvar-name) (tycon-args (synonym-decl-simple decl))))
+	((null? (class-decl-class-vars decl)) (list (class-decl-class-var decl)))
+	(else (class-decl-class-vars decl))))
+
+;;; The declared kinds of DECL's parameters against how it uses them.
+
+(define (check-declaration-kinds decl)
+  (remember-context decl
+   (let* ((def   (declaration-def decl))
+	  (names (declaration-tyvars decl))
+	  (kinds (cdr (assq def (dynamic *kinds-inferred*)))))
+     (dynamic-let ((*kind-env* (map (function cons) names (list-head kinds (length names)))))
+       (cond ((is-type? 'data-decl decl)
+	      (check-context-kinds (data-decl-context decl) '())
+	      (dolist (c (data-decl-constrs decl))
+		(check-constructor-kinds c)))
+	     ((is-type? 'synonym-decl decl)
+	      (let ((k (infer-kind (synonym-decl-body decl))))
+		(when (not (unify-kinds k (car (lisp:last kinds))))
+		  (signal-kind-mismatch (synonym-decl-body decl) k (car (lisp:last kinds))))))
+	     (else
+	      (check-context-kinds (class-decl-super-classes decl)
+				   (class-decl-mp-super-classes decl))
+	      (dolist (d (class-decl-decls decl))
+		(when (is-type? 'signdecl d)
+		  (remember-context d
+		    (check-signature-in-class (signdecl-signature d)))))))))))
+
+(define (check-constructor-kinds c)
+  (remember-context c
+    (if (constr-gadt-result c)
+	;; its variables are its own
+	(dynamic-let ((*kind-env* '()))
+	  (check-field-kinds c)
+	  (check-kind (constr-gadt-result c) '*))
+	(with-tyvar-kinds (constr-exist-tyvars c)
+	  (check-field-kinds c)))))
+
+(define (check-field-kinds c)
+  (check-context-kinds (constr-exist-context c) (constr-exist-mcontext c))
+  (dolist (ty (constr-types c))
+    (check-kind (tuple-2-1 ty) '*)))
+
+(define (check-signature-in-class signature)
+  (with-tyvar-kinds (lisp:set-difference
+		     (type-tyvar-names (signature-type signature))
+		     (map (function car) (dynamic *kind-env*)))
+    (check-context-kinds (signature-context signature) (signature-mcontext signature))
+    (check-kind (signature-type signature) '*)))
+
+;;; A signature of the program, resolved.
+
+(define (check-signature-kinds signature)
+  (when (not (kind-checks-off?))
+    (dynamic-let ((*kind-env* '()))
+      (check-context-kinds (signature-context signature) (signature-mcontext signature))
+      (check-kind (signature-type signature) '*))))
+
+;;; YALE_HASKELL_KINDS=0 lets every program through: should a right one be
+;;; refused.
+(define (kind-checks-off?)
+  (equal? (getenv "YALE_HASKELL_KINDS") "0"))
+
+(define (check-instance-kinds decl)
+  (remember-context decl
+    (dynamic-let ((*kind-env* '()))
+      (check-class-argument-kinds
+       (instance-decl-class decl)
+       (if (null? (instance-decl-types decl))
+	   (list (instance-decl-simple decl))
+	   (instance-decl-types decl)))
+      (check-context-kinds (instance-decl-context decl) (instance-decl-mcontext decl)))))
+
+;;; The definitions a declaration refers to, among those in TABLE.
+
+(define (declaration-references decl table)
+  (let ((refs '()))
+    (letrec ((add (lambda (def)
+		    (when (and def (table-entry table def) (not (memq def refs)))
+		      (push def refs))))
+	     (class-refs (lambda (context mcontext)
+			   (dolist (c context) (funcall add (class-ref-class (context-class c))))
+			   (dolist (c mcontext)
+			     (funcall add (class-ref-class (mp-context-class c)))
+			     (dolist (ty (mp-context-types c)) (funcall walk ty)))))
+	     (walk (lambda (ty)
+		     (cond ((tycon? ty)
+			    (funcall add (tycon-def ty))
+			    (dolist (a (tycon-args ty)) (funcall walk a)))
+			   ((tyapp? ty)
+			    (funcall walk (tyapp-fun ty))
+			    (dolist (a (tyapp-args ty)) (funcall walk a)))
+			   ((forall-type? ty)
+			    (funcall class-refs (forall-type-context ty) (forall-type-mcontext ty))
+			    (funcall walk (forall-type-type ty)))))))
+      (cond ((is-type? 'data-decl decl)
+	     (funcall class-refs (data-decl-context decl) '())
+	     (dolist (c (data-decl-constrs decl))
+	       (funcall class-refs (constr-exist-context c) (constr-exist-mcontext c))
+	       (dolist (ty (constr-types c)) (funcall walk (tuple-2-1 ty)))
+	       (when (constr-gadt-result c) (funcall walk (constr-gadt-result c)))))
+	    ((is-type? 'synonym-decl decl)
+	     (funcall walk (synonym-decl-body decl)))
+	    (else
+	     (funcall class-refs (class-decl-super-classes decl) (class-decl-mp-super-classes decl))
+	     (dolist (d (class-decl-decls decl))
+	       (when (is-type? 'signdecl d)
+		 (let ((s (signdecl-signature d)))
+		   (funcall class-refs (signature-context s) (signature-mcontext s))
+		   (funcall walk (signature-type s))))))))
+    refs))
+
+;;; The declarations of MODULES in groups that refer to each other, each
+;;; after those it refers to (Tarjan's).
+
+(define (declaration-groups decls)
+  (let ((table (make-table)) (index (make-table)) (low (make-table))
+	(on-stack (make-table)) (stack '()) (n 0) (groups '()))
+    (dolist (d decls) (setf (table-entry table (declaration-def d)) d))
+    (letrec ((visit (lambda (def)
+	       (setf (table-entry index def) n)
+	       (setf (table-entry low def) n)
+	       (setf (table-entry on-stack def) '#t)
+	       (push def stack)
+	       (incf n)
+	       (dolist (r (declaration-references (table-entry table def) table))
+		 (cond ((not (table-entry index r))
+			(funcall visit r)
+			(setf (table-entry low def)
+			      (min (table-entry low def) (table-entry low r))))
+		       ((table-entry on-stack r)
+			(setf (table-entry low def)
+			      (min (table-entry low def) (table-entry index r))))))
+	       (when (eqv? (table-entry low def) (table-entry index def))
+		 (let ((group '()) (last '#f))
+		   (do () ((eq? last def))
+		     (setf last (pop stack))
+		     (setf (table-entry on-stack last) '#f)
+		     (push (table-entry table last) group))
+		   (push group groups))))))
+      (dolist (d decls)
+	(when (not (table-entry index (declaration-def d)))
+	  (funcall visit (declaration-def d)))))
+    (reverse groups)))
+
+(define (infer-group-kinds group)
+  (let ((mismatch? '#f))
+    (dynamic-let ((*kinds-inferred* (new-group-kinds group)))
+      (dynamic-let ((*kind-mismatch-hook* (lambda () (setf mismatch? '#t))))
+	(dolist (d group) (check-declaration-kinds d)))
+      (when (not mismatch?)
+	(dolist (d (dynamic *kinds-inferred*))
+	  (if (class? (car d))
+	      (setf (class-kinds (car d)) (map (function settled-kind) (cdr d)))
+	      (setf (tycon-def-kind (car d))
+		    (settled-kind (inferred-kind (car d) (cdr d))))))))
+    (when (and mismatch? (not (module-extension? *kind-variables-extension*)))
+      (dynamic-let ((*kinds-inferred* (new-group-kinds group)))
+	(dolist (d group) (check-declaration-kinds d))))))
+
+(define (new-group-kinds group)
+  (map (lambda (d)
+	 (cons (declaration-def d)
+	       (append (new-kind-vars (length (declaration-tyvars d)))
+		       (if (is-type? 'synonym-decl d) (list (new-kind-var)) '()))))
+       group))
+
+;;; The declarations whose kinds are inferred: not families', nor
+;;; constraint synonyms'.
+(define (kinded-declarations module)
+  (append (lisp:remove-if-not
+	   (lambda (d) (is-type? 'data-decl d)) (module-algdatas module))
+	  (lisp:remove-if
+	   (lambda (d)
+	     (or (synonym-decl-family? d)
+		 (not (synonym-body (tycon-def (synonym-decl-simple d))))))
+	   (module-synonyms module))
+	  (module-classes module)))
+
+(define (check-module-kinds modules)
+  (when (not (kind-checks-off?))
+    (let ((home (make-table)) (decls '()))
+      (dolist (m modules)
+	(dolist (d (kinded-declarations m))
+	  (setf (table-entry home (declaration-def d)) m)
+	  (push d decls)))
+      (dolist (group (declaration-groups (reverse decls)))
+	(walk-modules (list (table-entry home (declaration-def (car group))))
+	  (lambda () (infer-group-kinds group)))))
+    (walk-modules modules
+      (lambda ()
+	(dolist (d (module-instances *module*))
+	  (check-instance-kinds d))))))

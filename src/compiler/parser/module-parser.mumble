@@ -195,7 +195,7 @@
 	  (else (advance-token) (parse-type-equation)))
     (terminate-topdecl mod-ast in-layout? 'topdecl))
    ;; RoleAnnotations (GHC): type role T nominal representational;
-   ;; roles only restrict coerce, which is not checked here
+   ;; roles only restrict coerce, whose check does without them
    ((no-advance satisfies at-role-annotation?)
     (skip-to-decl-end)
     (terminate-topdecl mod-ast in-layout? 'topdecl))

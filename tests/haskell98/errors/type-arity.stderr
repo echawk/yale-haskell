@@ -1,3 +1,9 @@
+tests/haskell98/errors/type-arity.hs:3:6: error: [KIND-MISMATCH]
+    Maybe has kind * -> *, but its place here needs one of kind *.
+    Maybe needs one more argument.
+  |
+3 | f :: Maybe -> Int
+  |      ^^^^^
 tests/haskell98/errors/type-arity.hs:6:6: error: [TYCON-ARITY]
     The type constructor Either takes 2 arguments, but Either Int gives it 1.
   |

@@ -239,6 +239,9 @@
 ;;; Whether the current module's LANGUAGE pragmas name extension NAME
 ;;; (parser/lexer.mumble records them).
 
+;;; Among a module's extensions if its kind signatures name a variable.
+(define *kind-variables-extension* "%KindVariables")
+
 (define (module-extension? name)
   (and (dynamic *module*)
        (mem-string name (module-extensions (dynamic *module*)))))

@@ -2,6 +2,10 @@
 ;;; This is the main entry point to the type checker.
 
 
+(predefine (forget-coercions))
+(predefine (check-via-derivings))
+(predefine (check-coercions var tyvars))  ; in coercions.mumble
+
 (define (do-haskell-type-check object modules)
   (type-init modules)
   (when (is-type? 'let object) ; may be void
@@ -10,7 +14,9 @@
 		  (*enclosing-decls* '()))
       (type-check/decls let decls
 	 (setf (dynamic *non-generic-tyvars*) '())
-         (process-placeholders (dynamic *placeholders*) '() '()))))
+         (process-placeholders (dynamic *placeholders*) '() '())
+	 (check-coercions '#f '()))))
+  (check-via-derivings)
   'done)
 
 ;;; This is the main recursive entry to the type checker.
@@ -33,6 +39,7 @@
 (define (type-init modules)
   (setf *type-checked-modules* (map (function module-name) modules))
   (lisp:clrhash *checked-signature-vars*)
+  (forget-coercions)
   (setf *type-error-seen?* '#f)
   (setf *deferrable-errors*
 	(if (lisp:some (lambda (m) (mem-string "DeferTypeErrors" (module-extensions m)))

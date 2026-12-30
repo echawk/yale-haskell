@@ -39,6 +39,9 @@
   (unit existentials
 	(require type-macros)
 	(source-filename "existentials.mumble"))
+  (unit coercions
+	(require type-macros)
+	(source-filename "coercions.mumble"))
   (unit call-stacks
 	(require type-macros)
 	(source-filename "call-stacks.mumble"))

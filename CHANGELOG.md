@@ -58,6 +58,16 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   outside of its match, and a local signature with a type variable for the
   one type of a variable from outside.  `runSTArray` and `runSTUArray` have
   their `forall s.`.  `YALE_HASKELL_RIGID=0` turns the checks off.
+- **Kinds:** a type used with the wrong number of arguments is an error that
+  names it, in declarations and signatures: `Maybe Maybe`, `Monad Int =>`,
+  `Functor a => a`, `P Int` for `data P f = P (f Int)`.  Such types were let
+  through, or came out as another error at some use.  `YALE_HASKELL_KINDS=0`
+  turns the check off.
+- **`coerce`** and `deriving .. via` between types that are not the same but for
+  newtypes are errors (`coerce (3 :: Int) :: Bool` compiled, and printed
+  `True`).
+- **PolyKinds:** a class may have instances at `Maybe`, at `Maybe Char` and at
+  `f a`.
 - **Comparisons:** `compare` of lists, tuples and derived types looks at each
   part once.  It looked two or three times, and that at every level of
   nesting when a type's `==` is made of its `compare`.

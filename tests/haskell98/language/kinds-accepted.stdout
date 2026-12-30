@@ -1,0 +1,12 @@
+"iml"
+3
+(Just 'x',Just 3)
+3
+13'c'
+Wrap Just 4
+Just 'q'
+Just 'r'
+Maybe Int, 'True, Perhaps Char
+(Just 1,Just True)
+("ab",'s')
+(3,('p',2),5)

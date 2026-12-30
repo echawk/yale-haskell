@@ -372,6 +372,8 @@
 ;;; head, so another instance of C for T at another head is no conflict.
 (define *standalone-head-args* '())
 
+(predefine (remember-via-deriving class node type))  ; in type/coercions.mumble
+
 (define (add-special-derived-instance alg class strategy)
   (if (and (lookup-instance alg class)
 	   (null? (dynamic *standalone-head-args*)))
@@ -393,6 +395,10 @@
 			   (drop-trailing-type-args
 			    (car (con-types (car (algdata-constrs alg)))) dropped))
 			  (else (drop-trailing-type-args strategy dropped)))))
+	(when (and via (not (eq? strategy 'newtype)) (eqv? n 0)
+		   (every (lambda (v) (memq v (algdata-tyvars alg))) (ast-type-tyvars via)))
+	  (remember-via-deriving class strategy
+				 (ast->gtype '() (**arrow-type via (**tycon/def alg (map (function **tyvar) tyvars))))))
 	(setf (instance-ok? inst) '#t)
 	(setf (instance-suppress-readers? inst) '#f)
 	;; the class's associated types: its defaults

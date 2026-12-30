@@ -5,7 +5,7 @@
 {-# LANGUAGE MultiParamTypeClasses, FunctionalDependencies, FlexibleInstances, FlexibleContexts, UndecidableInstances, KindSignatures #-}
 module Main where
 
-newtype St s m a = St (s -> m (a, s))
+newtype St s m a = St (s (St s m) -> m (a, s (St s m)))
 data SelectFix (t :: (* -> *) -> *) (m :: * -> *) a = SelectFix (m a)
 
 class Embedded label s t | label s -> t, t -> label where

@@ -110,7 +110,7 @@
 	 pat)
 	((is-type? 'sig-pat pat)
 	 (when (not (dynamic *scoping-quote?*))
-	   (resolve-signature (sig-pat-signature pat)))
+	   (resolve-program-signature (sig-pat-signature pat) pat))
 	 (setf (sig-pat-pattern pat) (massage-pattern (sig-pat-pattern pat)))
 	 pat)
 	((is-type? 'plus-pat pat)

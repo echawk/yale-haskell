@@ -428,7 +428,9 @@
 	    (when (and (not (eq? old-inst '#f))
 		       (not (instance-special? old-inst))
 		       (not flexible?)
-		       (null? (instance-head-args old-inst)))
+		       (null? (instance-head-args old-inst))
+		       ;; (Maybe and Maybe a are two types, PolyKinds)
+		       (eqv? (length tyvars) (length (instance-tyvars old-inst))))
 	    (signal-multiple-instance class-def alg-def))
 	    (let ((inst (new-instance class-def alg-def tyvars)))
 	      (when flexible?

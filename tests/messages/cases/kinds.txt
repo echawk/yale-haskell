@@ -1,0 +1,158 @@
+### kind-of-field --ghc2021
+data T = T Int Maybe
+data U f = U (f Int) f
+main = print 1
+--- 1
+kind-of-field.hs:1:16: error: [TYCON-ARITY]
+    The type constructor Maybe takes one argument, but Maybe gives it none.
+  |
+1 | data T = T Int Maybe
+  |                ^^^^^
+### kind-of-field-through-parameter --ghc2021
+data P f = P (f Int)
+data Q = Q (P Bool) (P Maybe) (P Either)
+main = print 1
+--- 1
+kind-of-field-through-parameter.hs:2:15: error: [KIND-MISMATCH]
+    Bool has kind *, but its place here needs one of kind * -> *.
+  |
+2 | data Q = Q (P Bool) (P Maybe) (P Either)
+  |               ^^^^
+kind-of-field-through-parameter.hs:2:34: error: [KIND-MISMATCH]
+    Either has kind * -> * -> *, but its place here needs one of kind * -> *.
+    Either needs one more argument.
+  |
+2 | data Q = Q (P Bool) (P Maybe) (P Either)
+  |                                  ^^^^^^
+### kind-of-signature --ghc2021
+f :: Maybe Maybe
+f = undefined
+g :: Maybe -> Int
+g _ = 1
+h x = (undefined :: [IO])
+main = print 1
+--- 1
+kind-of-signature.hs:1:12: error: [KIND-MISMATCH]
+    Maybe has kind * -> *, but its place here needs one of kind *.
+    Maybe needs one more argument.
+  |
+1 | f :: Maybe Maybe
+  |            ^^^^^
+kind-of-signature.hs:3:6: error: [KIND-MISMATCH]
+    Maybe has kind * -> *, but its place here needs one of kind *.
+    Maybe needs one more argument.
+  |
+3 | g :: Maybe -> Int
+  |      ^^^^^
+kind-of-signature.hs:5:22: error: [KIND-MISMATCH]
+    IO has kind * -> *, but its place here needs one of kind *.
+    IO needs one more argument.
+  |
+5 | h x = (undefined :: [IO])
+  |                      ^^
+### kind-of-class-argument --ghc2021
+f :: Monad Int => Int
+f = 1
+g :: Functor a => a -> a
+g = id
+main = print 1
+--- 1
+kind-of-class-argument.hs:1:12: error: [KIND-MISMATCH]
+    Int has kind *, but the class Monad is for one of kind * -> *.
+  |
+1 | f :: Monad Int => Int
+  |            ^^^
+kind-of-class-argument.hs:3:19: error: [KIND-MISMATCH]
+    a has kind * -> *, but its place here needs one of kind *.
+    a needs one more argument.
+  |
+3 | g :: Functor a => a -> a
+  |                   ^
+kind-of-class-argument.hs:3:24: error: [KIND-MISMATCH]
+    a has kind * -> *, but its place here needs one of kind *.
+    a needs one more argument.
+  |
+3 | g :: Functor a => a -> a
+  |                        ^
+### kind-of-instance --ghc2021
+instance Functor Int where fmap = undefined
+instance Eq Maybe where _ == _ = True
+main = print 1
+--- 1
+kind-of-instance.hs:1:18: error: [KIND-MISMATCH]
+    Int has kind *, but the class Functor is for one of kind * -> *.
+  |
+1 | instance Functor Int where fmap = undefined
+  |                  ^^^
+kind-of-instance.hs:2:13: error: [KIND-MISMATCH]
+    Maybe has kind * -> *, but the class Eq is for one of kind *.
+    Maybe needs one more argument.
+  |
+2 | instance Eq Maybe where _ == _ = True
+  |             ^^^^^
+### kind-of-method --ghc2021
+class C c where
+  m :: c Int -> c
+main = print 1
+--- 1
+kind-of-method.hs:2:17: error: [KIND-MISMATCH]
+    c has kind * -> *, but its place here needs one of kind *.
+    c needs one more argument.
+  |
+2 |   m :: c Int -> c
+  |                 ^
+### kind-of-variable-applied-to-itself --ghc2021
+f :: a a -> Int
+f _ = 1
+main = print 1
+--- 1
+kind-of-variable-applied-to-itself.hs:1:1: error: [KIND-MISMATCH]
+    a a has no kind: a would take itself, or what is made of it, as an argument.
+  |
+1 | f :: a a -> Int
+  | ^^^^^^^^^^^^^^^
+### kind-of-mutual-declarations --ghc2021
+data A f = A (B f)
+data B f = B (f Int) (A Int)
+main = print 1
+--- 1
+kind-of-mutual-declarations.hs:2:25: error: [KIND-MISMATCH]
+    Int has kind *, but its place here needs one of kind * -> *.
+  |
+2 | data B f = B (f Int) (A Int)
+  |                         ^^^
+### kind-of-synonym --ghc2021
+type S = Either Int
+f :: S -> Int
+f _ = 1
+type U = Maybe Maybe
+main = print 1
+--- 1
+kind-of-synonym.hs:4:16: error: [KIND-MISMATCH]
+    Maybe has kind * -> *, but its place here needs one of kind *.
+    Maybe needs one more argument.
+  |
+4 | type U = Maybe Maybe
+  |                ^^^^^
+### kind-of-pattern-signature --ghc2021
+f (x :: [Maybe]) = 1
+main = print 1
+--- 1
+kind-of-pattern-signature.hs:1:10: error: [KIND-MISMATCH]
+    Maybe has kind * -> *, but its place here needs one of kind *.
+    Maybe needs one more argument.
+  |
+1 | f (x :: [Maybe]) = 1
+  |          ^^^^^
+### kind-given-too-many --haskell98
+class C f where m :: f a -> f
+f :: (Monad m) => m Int Int
+f = undefined
+main = print 1
+--- 1
+kind-given-too-many.hs:1:29: error: [KIND-MISMATCH]
+    f has kind k -> *, but its place here needs one of kind *.
+    f needs one more argument.
+  |
+1 | class C f where m :: f a -> f
+  |                             ^

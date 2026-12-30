@@ -63,7 +63,7 @@
   (remember-context fi
     (let* ((signature  (foreign-import-signature fi))
 	   (var        (var-ref-var (foreign-import-var fi))))
-      (resolve-signature signature)
+      (resolve-program-signature signature fi)
       (let ((gtype  (ast->gtype (signature-context signature)
 				(signature-type signature))))
 	(setf (var-signature var) gtype)
@@ -516,7 +516,7 @@
     ;; (a quote's signature is quoted as written: it may name types the
     ;; quote itself, or the module whose splice runs, defines)
     (when (not (dynamic *scoping-quote?*))
-      (resolve-signature signature))
+      (resolve-program-signature signature object))
     (let ((gtype (if (dynamic *scoping-quote?*) '#f (signature->gtype signature))))
       (dolist (v (signdecl-vars object))
 	(when (eq? (var-ref-var v) *undefined-def*)
@@ -573,7 +573,7 @@
 
 (define-walker-method scope exp-sign (object env)
   (when (not (dynamic *scoping-quote?*))
-    (resolve-signature (exp-sign-signature object)))
+    (resolve-program-signature (exp-sign-signature object) object))
   (setf (exp-sign-exp object) (scope-ast-1 (exp-sign-exp object) env))
   object)
 
