@@ -4,6 +4,11 @@
 ;;;  b. Expand the context of each potential instance.
 ;;;  c. Once b. reaches a fixpoint, fill in the ast for the generated instances
 
+(predefine (remember-via-deriving class node type))  ; in type/coercions.mumble
+(predefine (remember-method-coercion method class place type def))
+(predefine (forget-method-coercions class def))
+(predefine (node-place node))    ; in type/type-error-handlers.mumble
+
 (define *di-context-changed* '#f)
 
 (predefine (lookup-toplevel-name name))   ; in prec/scope.mumble
@@ -213,6 +218,10 @@
 		    mctx)))
   (setf (instance-context inst) ctx)
   (setf (instance-mcontext inst) mctx)
+  ;; (forall p q. Coercible p q => Coercible (m p) (m q)) => .. says what the
+  ;; methods' types need
+  (when (pair? mctx)
+    (forget-method-coercions (instance-class inst) (instance-algdata inst)))
   (setf (instance-declared-context? inst) '#t))
 
 ;;; Whether a standalone deriving of CLASS for the newtype ALG at ARGS is
@@ -434,9 +443,6 @@
 ;;; head, so another instance of C for T at another head is no conflict.
 (define *standalone-head-args* '())
 
-(predefine (remember-via-deriving class node type))  ; in type/coercions.mumble
-(predefine (remember-method-coercion method class place type def))
-(predefine (node-place node))    ; in type/type-error-handlers.mumble
 
 (define (add-special-derived-instance alg class strategy)
   (if (and (lookup-instance alg class)

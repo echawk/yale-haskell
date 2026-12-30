@@ -420,7 +420,7 @@
 	  (let ((d (create-temp-var
 		    (string-append "d_" (symbol->string (def-name class))))))
 	    (setf (var-type d) (**ntyvar))
-	    (setf (var-force-strict? d) '#t)
+	    (mark-dictionary-variable d class)
 	    (push (**var-pat/def d) dict-pats)
 	    (push (tuple class d) params)))
 	(when (not (null? params))
@@ -437,7 +437,7 @@
 				       (string-append "d_" (symbol->string
 							    (def-name (tuple-2-1 c)))))))
 			       (setf (var-type d) (**ntyvar))
-			       (setf (var-force-strict? d) '#t)
+			       (mark-dictionary-variable d (tuple-2-1 c))
 			       (push (**var-pat/def d) dict-pats)
 			       (list (tuple-2-1 c) (tuple-2-2 c) d)))
 			   (polytype-mcontext-instance poly (reverse tyvars)))))

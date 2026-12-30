@@ -1023,6 +1023,34 @@
 
 ;;; These utils are used in dictionary conversion.
 
+;;; VAR is a parameter for a dictionary of CLASS.  Dictionaries are passed
+;;; evaluated.  But that of a class with one method and no superclass is the
+;;; method, and where it is no function (class Default a where def :: a;
+;;; ImplicitParams' ?x), its evaluation may fail, never end, or need the
+;;; dictionary that is being made.
+
+(define (mark-dictionary-variable var class)
+  (setf (var-force-strict? var) '#t)
+  (when (value-dictionary-class? class)
+    (setf (var-lazy-dictionary? var) '#t)))
+
+(define (value-dictionary-class? class)
+  (and (class? class)
+       (eqv? (class-dict-size class) 1)
+       (if (null? (class-method-vars class))
+	   (value-dictionary-class? (car (class-super* class)))
+	   (let* ((sig  (method-var-method-signature (car (class-method-vars class))))
+		  (type (signature-type sig)))
+	     (and (null? (signature-context sig))
+		  (null? (signature-mcontext sig))
+		  (not (forall-type? type))
+		  (let ((type (if (and (tycon? type) (synonym? (tycon-def type))
+				       (not (synonym-family? (tycon-def type))))
+				  (expand-synonym type)
+				  type)))
+		    (not (and (tycon? type)
+			      (eq? (tycon-def type) (core-symbol "Arrow"))))))))))
+
 (define (**dsel/method class method dict-code)
   (let ((pos (locate-in-list method (class-method-vars class) 0)))
     (**tuple-sel (class-dict-size class) pos dict-code)))

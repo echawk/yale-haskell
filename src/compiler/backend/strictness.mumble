@@ -630,7 +630,7 @@
 (define (munge-strictness-terms term vars)
   (map (lambda (v)
 	 (setf (var-strict? v)
-	       (cond ((var-force-strict? v)
+	       (cond ((and (var-force-strict? v) (not (var-lazy-dictionary? v)))
 		      '#t)
 		     ((eq? term '#t)
 		      '#t)

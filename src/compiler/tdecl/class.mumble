@@ -561,7 +561,7 @@
 
 (define (create-selector-code c m)
   (let ((var (create-local-definition '|d|)))
-    (setf (var-force-strict? var) '#t)
+    (mark-dictionary-variable var c)
     (let ((body (create-selector-code-1 c m (**var/def var))))
       (**lambda/pat (list (**var-pat/def var)) body))))
 

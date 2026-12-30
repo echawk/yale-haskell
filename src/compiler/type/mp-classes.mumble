@@ -38,7 +38,7 @@
   (map (lambda (c)
 	 (let ((var (create-temp-var
 		     (string-append "d_" (symbol->string (def-name (tuple-2-1 c)))))))
-	   (setf (var-force-strict? var) '#t)
+	   (mark-dictionary-variable var (tuple-2-1 c))
 	   (list (tuple-2-1 c)
 		 (map (lambda (g) (copy-gtype g tyvars)) (tuple-2-2 c))
 		 var)))

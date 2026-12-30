@@ -102,7 +102,7 @@
 	       (d (create-temp-var
 		   (string-append "d_" (symbol->string (def-name (tuple-2-1 e))))))
 	       (entry (and tv (assq tv by-tyvar))))
-	  (setf (var-force-strict? d) '#t)
+	  (mark-dictionary-variable d (tuple-2-1 e))
 	  (setf (var-type d) (**ntyvar))
 	  (push (**var-pat/def d) pats)
 	  (cond ((not tv)

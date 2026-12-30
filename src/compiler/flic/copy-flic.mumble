@@ -27,7 +27,8 @@
 			  (let ((new  (copy-temp-var (def-name v))))
 			    (push (cons v new) var-renamings)
 			    (when (var-force-strict? v)
-			      (setf (var-force-strict? new) '#t))
+			      (setf (var-force-strict? new) '#t)
+			      (setf (var-lazy-dictionary? new) (var-lazy-dictionary? v)))
 			    (init-flic-var new '#f '#f)))
 			(flic-lambda-vars object))))
     (make-flic-lambda
