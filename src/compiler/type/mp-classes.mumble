@@ -858,12 +858,22 @@
     (dolist (p placeholders)
       (when (and (mp-placeholder? p)
 		 (eq? (mp-placeholder-exp p) '#f)
-		 (not (qc-class? (mp-placeholder-class p))))
+		 (not (qc-class? (mp-placeholder-class p)))
+		 (not (mp-instance-settles? p)))
 	(dolist (ty (mp-placeholder-types p))
 	  (dolist (v (ntype-free-tyvars ty))
 	    (when (and (not (memq v res)) (mp-type-generic? v))
 	      (push v res))))))
     res))
+
+;;; Whether there is an instance for the multi-parameter placeholder P that
+;;; has no context, so that nothing of it is left on its type variables
+;;; (MArray (STArray s) e (ST s)).
+(define (mp-instance-settles? p)
+  (let ((found (find-mp-instance (mp-placeholder-class p) (mp-placeholder-types p))))
+    (and found
+	 (null? (instance-context (tuple-2-1 found)))
+	 (null? (instance-mcontext (tuple-2-1 found))))))
 
 (define (local-instance-mp-tyvars placeholders)
   (let ((res '()))

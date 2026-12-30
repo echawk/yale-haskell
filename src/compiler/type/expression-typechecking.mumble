@@ -423,13 +423,15 @@
 		     (if expected
 			 (append (lambda-polytype-vars (app-arg object) expected)
 				 (dynamic *polytype-vars*))
-			 (dynamic *polytype-vars*)))))
+			 (dynamic *polytype-vars*))))
+		  (*app-argument-matches* *gadt-match-count*))
     (type-check app arg arg-type
      (if (let ((expected (known-argument-type fn-type)))
 	   (and expected (polytype? (prune expected))))
       ;; a polytype without a context
       (begin
-	(check-polytype-argument object arg-type (prune (known-argument-type fn-type)) fn-type)
+	(check-polytype-argument object arg-type (prune (known-argument-type fn-type)) fn-type
+				 (dynamic *app-argument-matches*))
 	(return-type object (cadr (ntycon-args (prune fn-type)))))
       (fresh-type res-type
         (fresh-type arg-type-1

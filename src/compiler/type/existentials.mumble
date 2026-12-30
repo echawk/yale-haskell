@@ -19,9 +19,17 @@
 ;;; checked once the match's right-hand side is typed (check-opened-tyvars).
 
 ;;; The constructor patterns of the clause, alternative or lambda being
-;;; checked that open an existential: (pcon . type variables) ...
+;;; checked that open an existential: (pcon type-variables *gadt-match-count*)
+;;; ...
 (define *opened-tyvars* '())
 (define *opened-scope* '())     ; *non-generic-tyvars* outside of it
+
+;;; How many GADT constructors have been matched.  A match inside of what is
+;;; checked may refine an outer variable to be the rigid one (EJ t2 e <- ..;
+;;; EqProof <- match t1 t2), which the types here do not tell from its being
+;;; the rigid one: nothing is said then.
+(define *gadt-match-count* 0)
+(define *app-argument-matches* 0)   ; as the application's argument began
 
 (define (remember-opened-tyvars object con-type)
   (when (not (lisp:some (lambda (e) (type-equality-class? (tuple-2-1 e)))
@@ -30,15 +38,15 @@
 	   (tyvars (lisp:remove-if (lambda (v) (memq v universal))
 				   (collect-tyvars con-type))))
       (when (not (null? tyvars))
-	(push (cons object tyvars) (dynamic *opened-tyvars*))))))
+	(push (list object tyvars *gadt-match-count*) (dynamic *opened-tyvars*))))))
 
 ;;; RHS-TYPE is the type of what the match gives, ARG-TYPES of all that is
 ;;; matched.
 (define (check-opened-tyvars rhs-type arg-types)
-  (when (not (dynamic *gadt-match*))
-    (dolist (o (dynamic *opened-tyvars*))
+  (dolist (o (dynamic *opened-tyvars*))
+    (when (eqv? (caddr o) *gadt-match-count*)
       (let ((seen '()))
-	(dolist (tv (cdr o))
+	(dolist (tv (cadr o))
 	  (let ((v (prune tv)))
 	    (when (or (not (ntyvar? v))
 		      (memq v seen)
@@ -334,6 +342,7 @@
 			    (values (instantiate-gtype (con-signature con)) '())
 			    (existential-pcon con))))
     (setf (dynamic *gadt-match*) '#t)
+    (incf *gadt-match-count*)
     (let* ((alg  (con-alg con))
 	   (scrutinee (**ntycon alg (map (lambda (v) (declare (ignore v)) (**ntyvar))
 					 (algdata-tyvars alg)))))

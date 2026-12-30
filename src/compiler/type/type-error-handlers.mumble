@@ -215,8 +215,9 @@
 		     name (join-words (map (lambda (c) (format '#f "~A" (def-name c)))
 					   (ntyvar-context v)))))
 	    ((occurs-in-type v rhs-type)
-	     (format '#f "The type that ~A hides gets out of this match, whose result has type ~A."
-		     name (type->string rhs-type)))
+	     (format '#f "The type that ~A hides gets out of this match: the type of the result~%~
+			  has it."
+		     name))
 	    (else
 	     (format '#f "The type that ~A hides may be any type, and is used here as one~%~
 			  from outside this match."
@@ -227,7 +228,21 @@
 (define (argument-not-polymorphic arg poly)
   (describe-type-error (node-place arg) '(all)
     "This argument is not as polymorphic as its type requires."
-    (labelled-line "Required" (type->string poly) 8)))
+    (labelled-line "Required" (polytype->string poly) 8)))
+
+;;; forall a b. t: POLY's variables, which are in scope nowhere, by names
+;;; that the message has for nothing else.
+(define (polytype->string poly)
+  (let* ((names (lisp:subseq '("a" "b" "c" "d" "e" "f" "g" "h")
+			     0 (min 8 (length (gtype-context poly)))))
+	 (tyvars (map (lambda (c) (begin c (**ntyvar))) (gtype-context poly))))
+    (dolist2 (tv tyvars) (c (gtype-context poly))
+      (setf (ntyvar-context tv) c))
+    (dynamic-let ((*printed-tyvar-names*
+		   (append (lisp:mapcar (function cons) tyvars names)
+			   (dynamic *printed-tyvar-names*))))
+      (lisp:format '#f "forall~{ ~A~}. ~A" names
+		   (type->string (copy-polytype-body (gtype-type poly) tyvars))))))
 
 ;;; OBJECT applies something that is not a function, of type FN-TYPE.
 

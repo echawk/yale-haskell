@@ -1,0 +1,156 @@
+### poly-arg-lambda-variable --ghc2021
+ap :: (forall a. Show a => a -> String) -> (Int, Bool) -> String
+ap f (a, b) = f a ++ f b
+h k = ap k (1, True)
+main = putStrLn (h show)
+--- 1
+poly-arg-lambda-variable.hs:3:10: error: [TYPE-ERROR]
+    This argument is not as polymorphic as its type requires.
+      Required: forall a. a -> String
+  |
+3 | h k = ap k (1, True)
+  |          ^
+### poly-arg-own-recursion --ghc2021
+ap :: (forall a. Show a => a -> String) -> (Int, Bool) -> String
+ap f (a, b) = f a ++ f b
+g x = ap g (1, True) ++ show x
+main = putStrLn (take 20 (g 'c'))
+--- 1
+poly-arg-own-recursion.hs:3:10: error: [TYPE-ERROR]
+    This argument is not as polymorphic as its type requires.
+      Required: forall a. a -> String
+  |
+3 | g x = ap g (1, True) ++ show x
+  |          ^
+### poly-arg-one-type --ghc2021
+both :: (forall a. a -> a) -> (Int, Bool)
+both f = (f 1, f True)
+main = print (both (+ 1))
+--- 1
+poly-arg-one-type.hs:3:21: error: [TYPE-ERROR]
+    This argument is not as polymorphic as its type requires.
+      Required: forall a. a -> a
+  |
+3 | main = print (both (+ 1))
+  |                     ^^^
+### poly-arg-two-variables-one --ghc2021
+newtype Fn a b = Fn (a -> b)
+at :: (forall x y. Fn x y -> Fn x y) -> Int
+at _ = 1
+main = print (at (\(Fn f) -> Fn (f . f)))
+--- 1
+poly-arg-two-variables-one.hs:4:18: error: [TYPE-ERROR]
+    This argument is not as polymorphic as its type requires.
+      Required: forall a b. Fn a b -> Fn a b
+  |
+4 | main = print (at (\(Fn f) -> Fn (f . f)))
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^
+### runst-reference-escapes --ghc2021
+import Control.Monad.ST
+import Data.STRef
+main = print (runST (readSTRef (runST (newSTRef 'a'))))
+--- 1
+runst-reference-escapes.hs:3:39: error: [TYPE-ERROR]
+    This argument is not as polymorphic as its type requires.
+      Required: forall a. ST a (STRef t1 Char)
+  |
+3 | main = print (runST (readSTRef (runST (newSTRef 'a'))))
+  |                                       ^^^^^^^^^^^^^^
+### hidden-type-in-result --ghc2021
+data T = forall a. Show a => T a
+get (T a) = a
+main = putStrLn (show (get (T 'c')))
+--- 1
+hidden-type-in-result.hs:2:5: error: [TYPE-ERROR]
+    The type that T hides gets out of this match: the type of the result
+    has it.
+  |
+2 | get (T a) = a
+  |     ^^^^^
+### hidden-type-from-argument --ghc2021
+data D = forall a. D (a -> Int)
+call (D f) arg = f arg
+main = print (call (D (+ 1)) 'c')
+--- 1
+hidden-type-from-argument.hs:2:6: error: [TYPE-ERROR]
+    The type that D hides may be any type, and is used here as one
+    from outside this match.
+  |
+2 | call (D f) arg = f arg
+  |      ^^^^^
+### hidden-type-used-as-one --ghc2021
+data D = forall a. D a (a -> Int)
+f d = case d of D a g -> g 'c'
+main = print (f (D 1 (+ 1)))
+--- 1
+hidden-type-used-as-one.hs:2:17: error: [TYPE-ERROR]
+    The type that D hides may be any type, and is used here as Char.
+  |
+2 | f d = case d of D a g -> g 'c'
+  |                 ^^^^^
+### hidden-type-needs-instance --ghc2021
+data C = forall a. C a
+test (C x) = toInteger x
+main = print (test (C 'c'))
+--- 1
+hidden-type-needs-instance.hs:2:6: error: [TYPE-ERROR]
+    The type that C hides may be any type, and its use here needs an
+    instance of Integral.
+  |
+2 | test (C x) = toInteger x
+  |      ^^^^^
+### signature-of-a-lambda-variable
+f x = let { g :: a -> Int; g = x } in g
+main = print (f (+ 1) 'c')
+--- 1
+signature-of-a-lambda-variable.hs:1:28: error: [TYPE-ERROR]
+    The definition of `g' is not as polymorphic as its signature declares:
+    it uses a variable from outside that has one type.
+      Declared: a -> Int
+  |
+1 | f x = let { g :: a -> Int; g = x } in g
+  |                            ^
+### signature-of-a-lambda-variable-expression
+f x = (x :: a -> Int)
+main = print (f (+ 1) 'c')
+--- 1
+signature-of-a-lambda-variable-expression.hs:1:7: error: [TYPE-ERROR]
+    This expression is not as polymorphic as its signature declares:
+    it uses a variable from outside that has one type.
+      Declared: a -> Int
+  |
+1 | f x = (x :: a -> Int)
+  |       ^^^^^^^^^^^^^^^
+### signature-of-a-restricted-binding
+f = (*)
+g :: Num b => b -> b
+g x = f x x
+main = print (g 1.5)
+--- 1
+signature-of-a-restricted-binding.hs:3:1: error: [TYPE-ERROR]
+    The definition of `g' is not as polymorphic as its signature declares:
+    it uses a variable from outside that has one type.
+      Declared: Num b => b -> b
+  |
+3 | g x = f x x
+  | ^
+### class-without-its-argument
+f :: Num => Int -> Int
+f x = x
+main = print (f 1)
+--- 1
+class-without-its-argument.hs:1:6: error: [CLASS-ARITY]
+    The class Num takes one argument, but the constraint gives it none.
+  |
+1 | f :: Num => Int -> Int
+  |      ^^^
+### class-with-two-arguments
+f :: Show a b => a -> b
+f x = undefined
+main = print 1
+--- 1
+class-with-two-arguments.hs:1:6: error: [CLASS-ARITY]
+    The class Show takes one argument, but the constraint gives it 2.
+  |
+1 | f :: Show a b => a -> b
+  |      ^^^^

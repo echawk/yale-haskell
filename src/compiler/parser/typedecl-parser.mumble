@@ -1070,6 +1070,7 @@
 
 ;;; type instance F t1 ... tn = t, or in an instance body type F ... = t
 (define (parse-type-equation)
+  (skip-explicit-forall)     ; type instance forall a. F [a] = a
   (let ((lhs (parse-infix-family-lhs (parse-btype))))
     (require-token = (signal-missing-token "`='" "type family equation"))
     (let ((rhs (parse-type)))
@@ -1098,6 +1099,7 @@
 ;;; data instance F t1 ... tn = constrs [deriving], newtype instance ...
 (define (parse-data-instance newtype?)
   (when (eq-token? '|instance|) (advance-token))
+  (skip-explicit-forall)
   (let* ((lhs (let ((lhs (parse-btype)))
 		;; data instance F Int :: Type -> Type where ..
 		(when (eq-token? '\:\:)

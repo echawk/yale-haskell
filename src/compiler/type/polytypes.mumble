@@ -362,6 +362,7 @@
 
 (define (type-check-polytype-argument arg poly fn-type)
   (let ((env (dynamic *non-generic-tyvars*))
+	(matches *gadt-match-count*)
 	(tyvars '())
 	(dict-pats '()))
     (dolist (classes (gtype-context poly))
@@ -410,18 +411,20 @@
 	    (type-mismatch arg
 	      "The argument is not as polymorphic as its type requires."
 	      "Expected" type "Actual" arg-type))
-	  (when (not (polytype-has-equality? poly))
+	  (when (and (not (polytype-has-equality? poly))
+		     (eqv? matches *gadt-match-count*))
 	    (check-rigid-tyvars arg tyvars poly fn-type env))
 	  (**lambda/pat (reverse dict-pats) arg1))))))
 
 ;;; OBJECT's argument, of type ARG-TYPE, for a polytype without a context.
-(define (check-polytype-argument object arg-type poly fn-type)
+(define (check-polytype-argument object arg-type poly fn-type matches)
   (let* ((tyvars (map (lambda (c) (begin c (**ntyvar))) (gtype-context poly)))
 	 (type (copy-polytype-body (gtype-type poly) tyvars)))
     (type-unify type arg-type
       (argument-mismatch object type arg-type))
-    (check-rigid-tyvars (app-arg object) tyvars poly fn-type
-			(dynamic *non-generic-tyvars*))))
+    (when (eqv? matches *gadt-match-count*)
+      (check-rigid-tyvars (app-arg object) tyvars poly fn-type
+			  (dynamic *non-generic-tyvars*)))))
 
 ;;; ARG has been checked against POLY's instance at TYVARS, which must be
 ;;; variables still, each its own, and occur neither in the types ENV of the
@@ -429,7 +432,9 @@
 ;;; all of them) nor in the function's (runST (newSTRef 0)).
 (define (check-rigid-tyvars arg tyvars poly fn-type env)
   (let ((seen '()))
-    (dolist (tv tyvars)
+    ;; (a variable may stand for a polytype under ImpredicativeTypes, and has
+    ;; one instance of it here)
+    (dolist (tv (if (impredicative-module?) '() tyvars))
       (let ((v (prune tv)))
 	(when (or (not (ntyvar? v))
 		  (memq v seen)
@@ -439,6 +444,12 @@
 	  (with-type-error-handler (argument-not-polymorphic arg poly) ()
 	    (type-error/conflict v poly)))
 	(push v seen)))))
+
+;;; Whether the module of the declaration being checked has ImpredicativeTypes.
+(define (impredicative-module?)
+  (and (not (null? (dynamic *enclosing-decls*)))
+       (let ((m (valdef-module (car (dynamic *enclosing-decls*)))))
+	 (and (symbol? m) (extension-of-module? m "ImpredicativeTypes")))))
 
 ;;; Whether the type that the variable V stands for needs an instance that
 ;;; nothing gives: \x -> x + 1 for forall a. a -> a.
