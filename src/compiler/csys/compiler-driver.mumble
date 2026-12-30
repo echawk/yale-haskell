@@ -1128,10 +1128,6 @@
 
 (define *unit-cache* '())
 
-(define (reset-unit-cache)
-  (setf *unit-cache* '()))
-
-
 ;;; This checks to make sure that the compilation unit it finds
 ;;; in the cache has not been made out-of-date by updates to the unit file.
 ;;; A unit named by a source (or interface) file has no unit file to

@@ -701,15 +701,6 @@
 	    (search-inherited-tables name (module-inherited-env mod))
 	    res))))
 
-;;; Con-ref's are special in that the naming convention (;Name) ensures
-;;; that if a def is found it must be a con.
-
-(define (resolve-con con-ref)
-  (when (eq? (con-ref-con con-ref) *undefined-def*)
-    (remember-context con-ref
-      (let ((def (fetch-top-def (con-ref-name con-ref) 'con)))
-	(setf (con-ref-con con-ref) def)))))
-
 (define (resolve-class class-ref)
   (when (eq? (class-ref-class class-ref) *undefined-def*)
     (remember-context class-ref

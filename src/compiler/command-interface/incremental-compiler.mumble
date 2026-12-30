@@ -151,12 +151,6 @@
 	    (ntycon? a2)
 	    (eq? (ntycon-tycon a2) (core-symbol "IOResult"))))))))
 
-(define (is-list-of? type con)
-  (and (ntycon? type)
-       (eq? (ntycon-tycon type) (core-symbol "List"))
-       (let ((arg (expand-ntype-synonym (car (ntycon-args type)))))
-	 (and (ntycon? arg) (eq? (ntycon-tycon arg) con)))))
-
 (define (apply-exec var)
    (initialize-io-system)
    (mlet (((_ sec)

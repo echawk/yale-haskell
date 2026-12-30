@@ -281,7 +281,13 @@ unused-hiding.hs:1:8: warning: [UNUSED-HIDING]
 class C a where { m :: a -> Int }
 instance C [[a]] => C [a] where { m _ = 1 }
 main = print (m "a")
---- timeout
+--- 1
+instance-loop.hs:4:1: error: [INSTANCE-LOOP]
+    A constraint of the class C needs others of it without end:
+    the contexts of its instances lead to each other.
+  |
+4 | main = print (m "a")
+  | ^^^^
 ### constraint-on-application
 f :: Eq (m Int) => m Int -> Bool
 f x = x == x

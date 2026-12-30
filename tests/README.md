@@ -45,6 +45,11 @@ tests/<dialect>/<area>/<name>.repl      an interactive session instead of a prog
   byte.  The wording is ours, not GHC's, so these files are written from
   what the compiler prints, once a person has checked that the message
   names the mistake and that the text underlined is where it is.
+  `tests/messages/run-tests` checks many more: its `cases/*.txt` hold small
+  wrong programs, each with all that the compiler prints for it.  A new
+  message gets a case there: write the program, run it with `--update`, and
+  read what was filled in.  `tools/coverage/run` lists the messages (and the
+  compiler's other functions) that no test reaches.
 - **Compiler options.**  A `.flags` file holds options for
   `bin/yale-haskell` on its first line, e.g. `--haskell2010`.
 - `.hs` files with neither `.stdout` nor `.exit` are not tests (e.g.

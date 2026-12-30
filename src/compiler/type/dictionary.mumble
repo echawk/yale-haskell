@@ -564,14 +564,6 @@
 		       code)))
       def1)))
 
-(define (instance-for-placeholder? tycon p)
-  (let ((class (if (dict-placeholder? p)
-		   (dict-placeholder-class p)
-		   (method-var-class (method-placeholder-method p)))))
-    (and (algdata? (ntycon-tycon tycon))
-	 (lookup-instance (ntycon-tycon tycon) class)
-	 '#t)))
-
 (define (process-instantiated-tyvar-1 tycon p deferred decls)
   (let* ((alg (ntycon-tycon tycon))
 	 (edecls (placeholder-enclosing-decls p))

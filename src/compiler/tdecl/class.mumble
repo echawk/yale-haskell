@@ -183,11 +183,6 @@
 (define (forall-super-template? s)
   (lisp:some (lambda (p) (and (pair? p) (eq? (car p) '%forall))) (tuple-2-2 s)))
 
-(define (signal-mp-superclasses-unsupported class)
-  (phase-error 'mp-superclasses
-    "Superclasses of a multi-parameter class (~A) are not supported yet."
-    (class-ref-name class)))
-
 (define (signal-super-class-tyvar-error class class-var tyvar)
   (phase-error 'super-class-tyvar-error
     "The superclass ~A is at the type variable ~A; the class's is ~A."
@@ -481,16 +476,6 @@
   (phase-error 'class-sig-ignores-type
     "The method signature ~a does not reference the overloaded type."
     signature))
-
-
-;;; *** I don't understand this message.
-
-(define (signal-method-constrains-class-tyvar context)
-  (phase-error 'method-constrains-class-tyvar
-    "Individual methods may not further constrain a class: ~A" context))
-
-
-;;; *** I don't understand this message.
 
 (define (signal-multiple-definition-of-default method-name)
   (phase-error 'multiple-definition-of-default

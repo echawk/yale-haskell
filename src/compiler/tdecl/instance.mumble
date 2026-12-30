@@ -260,10 +260,6 @@
 			       (identical-head-type (tyapp-fun t1) (tyapp-fun t2) pairs)))
 	(else 'no)))
 
-(define (same-instance-heads? types1 types2)
-  (every (lambda (t1 t2) (instance-types-may-overlap? t1 t2 8))
-	 types1 types2))
-
 (define (instance-types-may-overlap? t1 t2 depth)
   (let ((t1 (expand-head-synonym t1 depth))
 	(t2 (expand-head-synonym t2 depth)))

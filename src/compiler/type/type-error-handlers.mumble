@@ -56,8 +56,6 @@
 	(continue-from-type-error))))
 
 
-(define (reason-kind reason) (car reason))
-
 (define (reason-text reason)
   (case (car reason)
     ((conflict)

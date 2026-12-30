@@ -757,26 +757,13 @@
 
 ;;; Here are some helper functions for handing boxing and unboxing
 ;;; of values.
-;;; maybe-make-box-delay is used to box forms that are "expensive" to
-;;; compute; maybe-make-box-value is used to box forms like constants
-;;; or functions that are "cheap" to compute eagerly.
-;;; Maybe-unbox is used to unbox a form that returns a boxed result.
-
-(define (maybe-make-box-delay form unboxed?)
-  (if unboxed?
-      form
-      `(delay ,form)))
+;;; maybe-make-box-value is used to box forms like constants or functions
+;;; that are "cheap" to compute eagerly.
 
 (define (maybe-make-box-value form unboxed?)
   (if unboxed?
       form
       `(box ,form)))
-
-(define (maybe-unbox form unboxed?)
-  (if unboxed?
-      `(force ,form)
-      form))
-
 
 ;;; These two var slots are filled in lazily by the code generator,
 ;;; since most vars generated don't need them.  You should always
