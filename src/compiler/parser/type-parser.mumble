@@ -228,6 +228,14 @@
 
 (define *partial-signature?* '#f)   ; in parse-partial-signature
 
+;;; * as a type: Proxy *
+
+(define (at-star-type?)
+  (and (haskell98?)
+       (eq? *token* 'varsym)
+       (string=? (car *token-args*) "*")
+       (not (language-extension? "NoStarIsType"))))
+
 (define (at-type-wildcard?)
   (and (haskell98?) (eq-token? '\_)))
 
@@ -250,6 +258,9 @@
     (@ (parse-atype)
        (parse-atype-list))
     ((atype-start satisfies at-type-wildcard?)
+     (let ((atype (parse-atype)))
+       (cons atype (parse-atype-list))))
+    ((no-advance satisfies at-star-type?)
      (let ((atype (parse-atype)))
        (cons atype (parse-atype-list))))
     (else '())))
@@ -279,6 +290,10 @@
 		(make tyvar (name (string->symbol (format '#f "_%~A" *wildcard-count*)))))
 	 (make tyvar (name '|_wildcard|))))
     (tycon (tycon->ast))
+    ;; StarIsType: *, the kind Type
+    ((no-advance satisfies at-star-type?)
+     (advance-token)
+     (make tycon (name '|%Star|) (def *undefined-def*) (args '())))
     ;; UnboxedSums: (# t1 | t2 #) is Either t1 t2 (exp-parser.mumble)
     (open-usum
      (let ((types (parse-usum-types)))

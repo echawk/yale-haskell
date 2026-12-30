@@ -1,0 +1,8 @@
+f_0 :: Int -> Int f_0 x_1 = g_2 x_1 + 1 data T_3 a_4 = MkT_5 a_4 | N_6 {fld_7 :: Int} g_2 :: Int -> Int g_2 y_8 = y_8 * 2 class C_9 a_10 where {type A_11 a_10; type A_11 a_12 = Int; op_13 :: a_10 -> T_3 a_10} instance C_9 Int where {type A_11 Int = Bool; op_13 = MkT_5} newtype W_14 = W_15 {unW_16 :: Int} type S_17 b_18 = T_3 b_18 infixl 6 <+>_19 (<+>_19) :: Int -> Int -> Int (<+>_19) a_20 b_21 = a_20 - b_21
+data G_0 where G1_1 :: G_0 G2_2 :: Int -> G_0
+data R_0 a_1 b_2 type role R_0 nominal phantom
+class E_0 a_1 where {data D_2 a_1; e_3 :: a_1 -> D_2 a_1} instance E_0 Int where {data D_2 Int = D1_4 Int | D2_5; e_3 = D1_4}
+do {let {y_0 = 5}; z_1 <- getLine; putStrLn z_1; return y_0}
+(, 'a', , True)
+\r_0 -> r_0.inner.qy
+map (.inner.qy)

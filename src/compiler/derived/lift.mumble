@@ -138,6 +138,43 @@
 	(setf (table-entry *ghc-name-table* (string->symbol o)) (car m)))))
   (table-entry *ghc-name-table* (string->symbol occ)))
 
+;;; The modules of base whose own names are in GHC's module GHC.Internal.M,
+;;; and M.
+(define *ghc-internal-modules*
+  '(("Control.Arrow" "Control.Arrow") ("Control.Category" "Control.Category")
+    ("Control.Monad.Fix" "Control.Monad.Fix")
+    ("Control.Monad.Zip" "Control.Monad.Zip")
+    ("Data.Bits" "Data.Bits") ("Data.Data" "Data.Data")
+    ("Data.Dynamic" "Data.Dynamic") ("Data.Function" "Data.Function")
+    ("Data.Functor.Const" "Data.Functor.Const")
+    ("Data.Functor.Identity" "Data.Functor.Identity")
+    ("Data.Int" "Int") ("Data.IORef" "Data.IORef")
+    ("Data.List" "Data.OldList") ("Data.Monoid" "Data.Monoid")
+    ("Data.Ord" "Data.Ord") ("Data.Proxy" "Data.Proxy")
+    ("Data.String" "Data.String")
+    ("Data.Type.Bool" "Data.Type.Bool")
+    ("Data.Type.Equality" "Data.Type.Equality")
+    ("Data.Typeable" "Data.Typeable") ("Data.Unique" "Data.Unique")
+    ("Data.Version" "Data.Version") ("Data.Word" "Word")
+    ("GHC.Generics" "Generics") ("GHC.Records" "Records")
+    ("GHC.TypeLits" "TypeLits") ("GHC.TypeNats" "TypeNats")
+    ("Numeric" "Numeric") ("Text.Read.Lex" "Text.Read.Lex")))
+
+;;; What MODNAME.OCC, a global name's text, is (OCC a symbol, with the
+;;; constructor prefix if it has one), or #f.
+(define (th-global-name-def modname occ)
+  (if (string-starts? "GHC.Internal." modname)
+      (let* ((plain (substring modname 13 (string-length modname)))
+	     (base  (lisp:find plain *ghc-internal-modules*
+			       :key (function cadr) :test (function string=?))))
+	(or (and base (module-table-def (string->symbol (car base)) occ))
+	    (ghc-internal-def occ)))
+      (module-table-def (string->symbol modname) occ)))
+
+(define (module-table-def modname occ)
+  (let ((m (table-entry *modules* modname)))
+    (and m (table-entry (module-symbol-table m) occ))))
+
 ;;; The definition that GHC.Internal.M.OCC, printed by th-global-name, is
 ;;; (OCC a symbol, with the constructor prefix if it has one), or #f.
 (define (ghc-internal-def occ)
@@ -177,4 +214,8 @@
 		(eq? (ghc-internal-def (def-name def)) def))
 	   (values (ghc-name-module name) name))
 	  (else
-	   (values (symbol->string (def-module def)) name)))))
+	   (let ((own (assoc (symbol->string (def-module def)) *ghc-internal-modules*)))
+	     (values (if own
+			 (string-append "GHC.Internal." (cadr own))
+			 (symbol->string (def-module def)))
+		     name))))))

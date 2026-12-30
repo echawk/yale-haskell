@@ -20,6 +20,8 @@
 
 ;;; Where an AST node's text is.  Columns count from 0; END-COL is the
 ;;; column after its last character.  All but LINE and FILE may be #f.
+;;; INNER is that of what is between a node's parentheses, where a failed
+;;; match in it is reported (the node's own place has them).
 
 (define-struct source-pointer
   (slots
@@ -27,7 +29,8 @@
    (file (type string))
    (col (type (maybe int)) (default '#f))
    (end-line (type (maybe int)) (default '#f))
-   (end-col (type (maybe int)) (default '#f))))
+   (end-col (type (maybe int)) (default '#f))
+   (inner (type (maybe source-pointer)) (default '#f))))
 
 ;;; <module> -> module <modid> [<exports>] where <body>
 ;;;          -> <body>
@@ -86,6 +89,9 @@
     (imports (type (list import-decl)) (default '()))
     ;; <fixdecls>, local fixity decls
     (fixities (type (list fixity-decl)) (default '()))
+    ;; type role T r1 .. rn: (T r1 .. rn), T a tycon of its place, a role
+    ;; one of nominal representational phantom #f (_)
+    (role-annotations (type list) (default '()))
     ;; <synonym-decl>, local type synonym decls
     (synonyms (type (list synonym-decl)) (default '()))
     ;; <algdata-decl>, local data decls

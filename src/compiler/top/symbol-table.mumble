@@ -813,6 +813,8 @@
 		     (ticked-tycon-def (tycon-name tycon))
 		     (case (tycon-name tycon)
 		       ((|%IP|) (prelude-modern-def '|IP|))
+		       ((|%Star|) (or (prelude-modern-def '|Type|)
+				      (core-symbol "UnitType")))
 		       ((|%equality|) (prelude-modern-def '|TypeEquality|))
 		       (else (fetch-top-def (tycon-name tycon) 'algdata))))))
 	(cond ((and (class? def) (haskell98?)

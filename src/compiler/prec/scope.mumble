@@ -233,16 +233,30 @@
 			      (class-decl-decls cd)))
 		 (module-classes mod))))
 
+;;; A name as written, without the prefix of a constructor.
+(define (plain-occ sym)
+  (let ((s (symbol->string sym)))
+    (cond ((has-con-prefix? s) (remove-con-prefix s))
+	  (else (plain-type-operator s)))))
+
+;;; The name of a type operator, which the parser keeps as type%+, plain.
+(define (plain-type-operator s)
+  (let ((i (lisp:search "type%" s)))
+    (if i
+	(string-append (substring s 0 i) (substring s (+ i 5) (string-length s)))
+	s)))
+
 ;;; Does MOD define NAME, a type or class (KIND #\t), a constructor (#\d)
 ;;; or a variable?
 (define (parent-defines? kind name mod)
   (cond ((char=? kind #\t)
-	 (let ((c (add-con-prefix/symbol name)))
-	   (or (lisp:some (lambda (dd) (memq (tycon-name (data-decl-simple dd)) (list name c)))
+	 (let* ((occ  (plain-occ name))
+		(own? (lambda (n) (string=? (plain-occ n) occ))))
+	   (or (lisp:some (lambda (dd) (funcall own? (tycon-name (data-decl-simple dd))))
 			  (module-algdatas mod))
-	       (lisp:some (lambda (sd) (memq (tycon-name (synonym-decl-simple sd)) (list name c)))
+	       (lisp:some (lambda (sd) (funcall own? (tycon-name (synonym-decl-simple sd))))
 			  (module-synonyms mod))
-	       (lisp:some (lambda (cd) (memq (class-ref-name (class-decl-class cd)) (list name c)))
+	       (lisp:some (lambda (cd) (funcall own? (class-ref-name (class-decl-class cd))))
 			  (module-classes mod)))))
 	;; (a constructor's name has its prefix already: parse-name-quote's
 	;; con->symbol)
@@ -283,12 +297,7 @@
 
 (define (resolve-th-global-name name)
   (mlet (((occ modname) (split-qualified-name name)))
-    (cond ((eq? modname '#f) '#f)
-	  ((string-starts? "GHC.Internal." (symbol->string modname))
-	   (ghc-internal-def occ))
-	  (else
-	   (let ((m (table-entry *modules* modname)))
-	     (and m (table-entry (module-symbol-table m) occ)))))))
+    (and modname (th-global-name-def (symbol->string modname) occ))))
 
 ;;; Some kinds of lookups (e.g., matching a signature declaration)
 ;;; require that the name be defined in the current scope and not
@@ -965,7 +974,10 @@
     (setf (var-ref-var object) (prelude-modern-def '|ip|)))
   (when (and (eq? (var-ref-var object) *undefined-def*)
 	     (string-starts? "%dot." (symbol->string (var-ref-name object))))
-    ;; OverloadedRecordDot's field (parser/exp-parser.mumble)
+    ;; OverloadedRecordDot's field (parser/exp-parser.mumble); a quote
+    ;; keeps it
+    (when (dynamic *scoping-quote?*)
+      (return-from scope-var-ref object))
     (return-from scope-var-ref
       (scope-ast-1 (field-getter (substring (symbol->string (var-ref-name object)) 5
 					    (string-length (symbol->string (var-ref-name object)))))
@@ -1038,12 +1050,43 @@
 ;;; `fail' is a method of Monad in Haskell 98; before that the failure
 ;;; case is `zero' of class MonadZero (feature monad-fail).
 
+;;; A quote keeps it, scoped (th/quote.mumble).
+
 (define-walker-method scope do-exp (object env)
-  (scope-ast-1 (or (and (module-extension? "ApplicativeDo")
-			(not (do-exp-qualifier object))
-			(applicative-do (do-exp-stmts object)))
-		   (desugar-do (do-exp-stmts object) (do-exp-qualifier object)))
-	       env))
+  (if (and (dynamic *scoping-quote?*) (quotable-do? (do-exp-stmts object)))
+      (scope-quoted-do object env)
+      (scope-ast-1 (or (and (module-extension? "ApplicativeDo")
+			    (not (do-exp-qualifier object))
+			    (applicative-do (do-exp-stmts object)))
+		       (desugar-do (do-exp-stmts object) (do-exp-qualifier object)))
+		   env)))
+
+;;; Whether STMTS are statements of the plain kinds, the last one an
+;;; expression, without a pattern synonym's view pattern.
+(define (quotable-do? stmts)
+  (and (pair? stmts)
+       (is-type? 'qual-filter (car (lisp:last stmts)))
+       (lisp:every (lambda (s)
+		     (cond ((is-type? 'qual-generator s)
+			    (setf (qual-generator-pat s)
+				  (massage-pattern (qual-generator-pat s)))
+			    (null? (cdr (lift-view-pats (list (qual-generator-pat s))))))
+			   ((is-type? 'qual-let s)
+			    (lisp:notany (function ip-binding?) (qual-let-decls s)))
+			   (else (is-type? 'qual-filter s))))
+		   stmts)))
+
+(define (scope-quoted-do object env)
+  (dolist (s (do-exp-stmts object))
+    (cond ((is-type? 'qual-generator s)
+	   (setf (qual-generator-exp s) (scope-ast-1 (qual-generator-exp s) env))
+	   (setf env (add-pattern-variables (list (qual-generator-pat s)) env)))
+	  ((is-type? 'qual-let s)
+	   (setf env (add-local-declarations (qual-let-decls s) env))
+	   (setf (qual-let-decls s) (scope-ast/decl-list (qual-let-decls s) env)))
+	  (else
+	   (setf (qual-filter-exp s) (scope-ast-1 (qual-filter-exp s) env)))))
+  object)
 
 ;;; ApplicativeDo (GHC): statements that do not depend on each other are
 ;;; combined with <$> and <*>, and >>= is for the rest.  The statements are

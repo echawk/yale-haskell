@@ -2,5 +2,5 @@
 (Red,Green)
 Ada
 36
-f :: GHC.Internal.Types.Int -> GHC.Internal.Types.Int
-f x_0 = x_0 GHC.Internal.Num.+ 1
+f_0 :: GHC.Internal.Types.Int -> GHC.Internal.Types.Int
+f_0 x_1 = x_1 GHC.Internal.Num.+ 1

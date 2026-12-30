@@ -187,7 +187,12 @@ showsTypeRep :: TypeRep -> ShowS
 showsTypeRep = shows
 
 showsTypeRepPrec :: Int -> TypeRep -> ShowS
-showsTypeRepPrec d (TypeRep (TyCon n _) as) = case (n, as) of
+showsTypeRepPrec d (TypeRep (TyCon n m) as) = case (n, as) of
+  ("Type", []) | m == "PreludeModern" -> showChar '*'
+  -- type-level literals (src/compiler/parser/type-parser.mumble)
+  ("TypeNat", [a]) -> shows (typeBits a)
+  ("TypeSymbol", [a]) -> shows (map typeCharOf (typeElements a))
+  ("TypeChar", [_]) -> shows (typeCharOf (TypeRep (TyCon n m) as))
   ("[]", [a]) -> showChar '[' . showsTypeRepPrec 0 a . showChar ']'
   ("->", [a, r]) -> showParen (d > 8) (showsTypeRepPrec 9 a . showString " -> "
                                        . showsTypeRepPrec 8 r)
@@ -198,6 +203,20 @@ showsTypeRepPrec d (TypeRep (TyCon n _) as) = case (n, as) of
   where commas [] = id
         commas [s] = s
         commas (s : ss) = s . showChar ',' . commas ss
+
+-- a type-level list's elements, a number's value (its bits, the lowest
+-- first) and a character
+typeElements :: TypeRep -> [TypeRep]
+typeElements (TypeRep _ [x, xs]) = x : typeElements xs
+typeElements _ = []
+
+typeBits :: TypeRep -> Integer
+typeBits r = foldr (\(TypeRep (TyCon b _) _) n -> 2 * n + (if b == "TypeB1" then 1 else 0)) 0
+                   (typeElements r)
+
+typeCharOf :: TypeRep -> Char
+typeCharOf (TypeRep _ [a]) = toEnum (fromInteger (typeBits a))
+typeCharOf _ = '?'
 
 -- the representation of a type constructor, by a value of it applied
 typeOf1 :: Typeable t => t a -> TypeRep

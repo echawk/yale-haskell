@@ -13,8 +13,8 @@ module Language.Haskell.TH.YaleSplice (
 
 import Data.Data
 import Data.IORef
-import Data.Char (isAlpha)
-import Data.List (nub)
+import Data.Char (isAlpha, ord)
+import Data.List (isInfixOf, nub)
 import Control.Monad (filterM)
 import THPrims (primTHQuery)
 import System.IO.Unsafe (unsafePerformIO)
@@ -62,16 +62,17 @@ spliceTypeText q = unsafePerformIO (fmap (pprint . yaleNames) (unQ q >>= finaliz
 
 spliceDecsText :: Q [Dec] -> String
 spliceDecsText q = unsafePerformIO
-  (fmap (pprint . yaleNames) (unQ q >>= finalized >>= visibleBinders))
+  (fmap (pprint . yaleNames) (unQ q >>= finalized >>= visibleBinders (const True)))
 
 -- A declaration's newName'd name is in scope in the rest of the module by
 -- its own name, as in GHC, unless the module has that name already.
-visibleBinders :: [Dec] -> IO [Dec]
-visibleBinders ds = do
-  let us = nub [ (occString o, u) | Name o (NameU u) <- concatMap decBinders ds ]
-      single = [ p | p <- us, length (filter ((== fst p) . fst) us) == 1 ]
-  free <- filterM (\p -> fmap null (primTHQuery "own-name" (fst p))) single
-  return (if null free then ds else everywhere (plainName free) ds)
+visibleBinders :: (Name -> Bool) -> [Dec] -> IO [Dec]
+visibleBinders wanted ds = do
+  let us = nub [ (ns, occString o, u)
+               | (ns, n@(Name o (NameU u))) <- concatMap decBinders ds, wanted n ]
+      single = [ p | p@(ns, o, _) <- us, length [ () | (ns', o', _) <- us, (ns', o') == (ns, o) ] == 1 ]
+  free <- filterM (\(ns, o, _) -> fmap null (primTHQuery "own-name" (ns : ' ' : o))) single
+  return (if null free then ds else everywhere (plainName [ (o, u) | (_, o, u) <- free ]) ds)
 
 plainName :: forall a. Data a => [(String, Uniq)] -> a -> a
 plainName free x = case cast x of
@@ -81,16 +82,33 @@ plainName free x = case cast x of
       Nothing -> x
   _ -> x
 
-decBinders :: Dec -> [Name]
+-- What a declaration declares: types and classes (t), constructors (d) and
+-- variables (v).
+decBinders :: Dec -> [(Char, Name)]
 decBinders d = case d of
-  FunD n _             -> [n]
-  ValD p _ _           -> patBinders p
-  SigD n _             -> [n]
-  DataD _ n _ _ cs _   -> n : concatMap conBinders cs
-  NewtypeD _ n _ _ c _ -> n : conBinders c
-  TySynD n _ _         -> [n]
-  ClassD _ n _ _ ds    -> n : concatMap decBinders ds
-  _                    -> []
+  FunD n _                -> [('v', n)]
+  ValD p _ _              -> [ ('v', n) | n <- patBinders p ]
+  SigD n _                -> [('v', n)]
+  ForeignD (ImportF _ _ _ n _) -> [('v', n)]
+  DataD _ n _ _ cs _      -> ('t', n) : concatMap conBinders cs
+  NewtypeD _ n _ _ c _    -> ('t', n) : conBinders c
+  TypeDataD n _ _ cs      -> ('t', n) : concatMap conBinders cs
+  DataInstD _ _ _ _ cs _  -> concatMap conBinders cs
+  NewtypeInstD _ _ _ _ c _ -> conBinders c
+  TySynD n _ _            -> [('t', n)]
+  KiSigD n _              -> [('t', n)]
+  DataFamilyD n _ _       -> [('t', n)]
+  OpenTypeFamilyD h       -> familyBinder h
+  ClosedTypeFamilyD h _   -> familyBinder h
+  ClassD _ n _ _ ds       -> ('t', n) : concatMap decBinders ds
+  InstanceD _ _ _ ds      -> concatMap instanceBinders ds
+  PatSynD n _ _ _         -> [('d', n)]
+  _                       -> []
+  where familyBinder (TypeFamilyHead n _ _ _) = [('t', n)]
+        instanceBinders i = case i of
+          DataInstD _ _ _ _ _ _    -> decBinders i
+          NewtypeInstD _ _ _ _ _ _ -> decBinders i
+          _                        -> []
 
 patBinders :: Pat -> [Name]
 patBinders p = case p of
@@ -103,14 +121,14 @@ patBinders p = case p of
   AsP n q    -> n : patBinders q
   _          -> []
 
-conBinders :: Con -> [Name]
+conBinders :: Con -> [(Char, Name)]
 conBinders c = case c of
-  NormalC n _     -> [n]
-  RecC n fs       -> n : [f | (f, _, _) <- fs]
-  InfixC _ n _    -> [n]
-  ForallC _ _ k   -> conBinders k
-  GadtC ns _ _    -> ns
-  RecGadtC ns fs _ -> ns ++ [f | (f, _, _) <- fs]
+  NormalC n _      -> [('d', n)]
+  RecC n fs        -> ('d', n) : [('v', f) | (f, _, _) <- fs]
+  InfixC _ n _     -> [('d', n)]
+  ForallC _ _ k    -> conBinders k
+  GadtC ns _ _     -> [('d', n) | n <- ns]
+  RecGadtC ns fs _ -> [('d', n) | n <- ns] ++ [('v', f) | (f, _, _) <- fs]
 
 -- the finalizers addModFinalizer left, run once the splice has (and any
 -- they leave in turn)
@@ -124,7 +142,12 @@ finalized x = do
 -- they join the module
 spliceTopDeclsText :: String -> String
 spliceTopDeclsText text = unsafePerformIO $ do
-  ds <- atomicModifyIORef' yaleTopDecls (\ds -> (length text `seq` [], ds))
+  added <- atomicModifyIORef' yaleTopDecls (\ds -> (length text `seq` [], ds))
+  -- a name that the splice does not mention is the module's, as those of a
+  -- splice of declarations
+  ds <- visibleBinders (\(Name o f) -> case f of
+                          NameU u -> not ((occString o ++ '_' : show u) `isInfixOf` text)
+                          _       -> False) added
   return (if null ds then "" else pprint (yaleNames ds))
 
 yaleNames :: Data a => a -> a
@@ -197,7 +220,10 @@ unqualifyBuiltin n@(Name occ (NameG _ _ m))
 unqualifyBuiltin (Name occ (NameU u))
   | take 1 s /= "" && (isAlpha (head s) || head s == '_')
   = Name (mkOccName (s ++ "_" ++ show u)) NameS
+  | otherwise = Name (mkOccName (s ++ '%' : map symbol (show u))) NameS
   where s = occString occ
+        -- (an operator's digits as symbols)
+        symbol c = "!#$&*+./<=" !! (ord c - ord '0')
 unqualifyBuiltin n = n
 
 builtinSyntax :: String -> Bool

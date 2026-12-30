@@ -231,6 +231,8 @@
    (mcontext (type (list mp-context)) (default '()))
    ;; the associated types its body gives (TypeFamilies), by name
    (families (type (list symbol)) (default '()))
+   ;; and their equations (*family-equations*'), as written
+   (equations (type list) (default '()))
    ;; StandaloneDeriving of a multi-parameter class at a newtype (deriving
    ;; instance C i (N f)): its methods are the field type's, coerced
    ;; (tdecl/instance.mumble's mp-newtype-method-decls)

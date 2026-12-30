@@ -1498,7 +1498,10 @@ nameModule _                      = Nothing
 -- >>> namePackage (mkName "Module.foo")
 -- Nothing
 namePackage :: Name -> Maybe String
-namePackage (Name _ (NameG _ p _)) = Just (pkgString p)
+namePackage (Name _ (NameG _ p m))
+  -- (Yale Haskell's: base's names are GHC's ghc-internal's)
+  | take 13 (modString m) == "GHC.Internal." = Just "ghc-internal"
+  | otherwise                                = Just (pkgString p)
 namePackage _                      = Nothing
 
 -- | Returns whether a name represents an occurrence of a top-level variable
@@ -3178,12 +3181,12 @@ trueName  = mkNameG_d "main" "GHC.Internal.Types" "True"
 falseName = mkNameG_d "main" "GHC.Internal.Types" "False"
 
 nothingName, justName :: Name
-nothingName = mkNameG_d "main" "PreludeCore" "Nothing"
-justName    = mkNameG_d "main" "PreludeCore" "Just"
+nothingName = mkNameG_d "main" "GHC.Internal.Maybe" "Nothing"
+justName    = mkNameG_d "main" "GHC.Internal.Maybe" "Just"
 
 leftName, rightName :: Name
-leftName  = mkNameG_d "main" "PreludeCore" "Left"
-rightName = mkNameG_d "main" "PreludeCore" "Right"
+leftName  = mkNameG_d "main" "GHC.Internal.Data.Either" "Left"
+rightName = mkNameG_d "main" "GHC.Internal.Data.Either" "Right"
 
 nonemptyName :: Name
 nonemptyName = mkNameG_d "main" "Data.List.NonEmpty" ":|"
