@@ -29,7 +29,9 @@
 	      (map (lambda (constr)
 		     (when (data-decl-newtype? data-decl)
 		       (check-newtype-constructor constr))
-		     (apply-constr-equalities constr simple)
+		     (apply-constr-equalities
+		      constr simple
+		      (folds-derived? (tycon-name simple) deriving))
 		     (with-slots constr (constructor types exist-tyvars) constr
 		       (let ((constr-def (con-ref-con constructor))
 			     (c-arity (length types))
@@ -178,7 +180,25 @@
 ;;; variable and a type without type family applications are substituted,
 ;;; which makes a GADT constructor (as parser/typedecl-parser.mumble's
 ;;; make-gadt-constr-1).  Others are dropped.
-(define (apply-constr-equalities constr simple)
+;;; A type with a derived Functor, Foldable or Traversable keeps its
+;;; constructors' equalities
+;;; (A5 :: a ~ Int => a -> A a): whether a field is written as the type's
+;;; last variable says whether it is folded (derived/functor.mumble).
+(define (folds-derived? name deriving)
+  (let ((folding '(|Functor| |Foldable| |Traversable|)))
+    (or (lisp:some (lambda (c) (memq (unqualified-class-name (class-ref-name c)) folding))
+		   deriving)
+	(lisp:some (lambda (d)
+		     (and (memq (unqualified-class-name (class-ref-name (tuple-2-1 d))) folding)
+			  (pair? (tuple-2-2 d))
+			  (eq? (cadr (tuple-2-2 d)) name)))
+		   (module-standalone-derivings *module*)))))
+
+(define (unqualified-class-name name)
+  (mlet (((base _) (split-qualified-name name)))
+    (or base name)))
+
+(define (apply-constr-equalities constr simple keep?)
   (let ((equalities (constr-equalities constr))
 	(result  (or (constr-gadt-result constr) simple))
 	(context (constr-exist-context constr))
@@ -196,6 +216,7 @@
 	  (let ((l left)) (setf left right) (setf right l)))
 	(when (and (tyvar? left)
 		   (not (memq (tyvar-name left) (ast-tyvar-names right)))
+		   (not keep?)
 		   (not (holds-family-app? right)))
 	  (let ((v (tyvar-name left)) (moved '()))
 	    (push (cons v right) done)
