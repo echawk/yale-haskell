@@ -11,8 +11,39 @@
 
 (define *coercions* '())          ; (object inner outer givens?) of the module
 
+(define *via-derivings* '())      ; (class place gtype), gtype VIA -> T
+
 (define (forget-coercions)
   (setf *coercions* '()))
+
+(define (forget-via-derivings)
+  (setf *via-derivings* '()))
+
+;;; deriving C via VIA of a type T, VIA the type NODE: C's methods are
+;;; coerced.
+(define (remember-via-deriving class node gtype)
+  (push (list class (or (node-place node) (context-place (dynamic *context*))) gtype)
+	*via-derivings*))
+
+(define (check-via-derivings)
+  (let ((all *via-derivings*))
+    (setf *via-derivings* '())
+    (dolist (d (reverse all))
+      (let* ((type (prune (instantiate-gtype (caddr d))))
+	     (via  (car (ntycon-args type)))
+	     (to   (cadr (ntycon-args type)))
+	     (tyvars (collect-tyvars type)))
+	(dolist (v tyvars) (setf (ntyvar-read-only? v) '#t))
+	(when (types-apart? via to '#t 16)
+	  (recover-type-error (lambda (return) (funcall return '#f))
+	    (with-type-error-handler (wrong-via (car d) (cadr d) via to tyvars) ()
+	      (type-error/conflict via to))))))))
+
+(define (wrong-via class place via to tyvars)
+  (name-signature-tyvars (reverse tyvars))
+  (describe-type-error place '(all)
+    (format '#f "~A cannot be derived via ~A for ~A:" class (type->string via) (type->string to))
+    "the two are not the same but for newtypes."))
 
 (define (remember-coercion object inner outer)
   (push (list object inner outer (coercion-givens?)) *coercions*))

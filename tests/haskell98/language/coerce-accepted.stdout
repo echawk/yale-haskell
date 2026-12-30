@@ -1,0 +1,22 @@
+(6,Age 3,2)
+1
+(Age 3,4,Years (Age 5))
+Box 1 [2]
+(Under P2 3,Tagged 'a')
+Rose 1 [Rose 2 []]
+([1],5,Age 3)
+(9,Age 8)
+(Just (Age 3),9,Just ('x',2))
+(Box (Just 'b') [],Tagged 'c')
+(6,fromList [('a',1)])
+(Just 3,"a")
+(Const 'x',[Just 1])
+((True,False),Sum {getSum = 2})
+(('a','b'),Just 'f')
+(Age 2,"x")
+([Age 1],True)
+(3,1.5,1 :| [2])
+3
+()
+(Left 'l',('w',"log"))
+Just 'a'

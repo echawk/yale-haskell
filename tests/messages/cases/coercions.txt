@@ -1,0 +1,83 @@
+### coerce-to-another-type --ghc2021
+import Data.Coerce
+newtype Age = Age Int
+data T a = T a
+b = coerce (Age 3) :: Bool
+f :: [T (Maybe Age)] -> [T (Maybe Char)]
+f = coerce
+main = print 1
+--- 1
+coerce-to-another-type.hs:4:5: error: [TYPE-ERROR]
+    `coerce' is for types that differ in newtypes only, and here goes
+      from Age
+      to   Bool
+  |
+4 | b = coerce (Age 3) :: Bool
+  |     ^^^^^^
+coerce-to-another-type.hs:6:5: error: [TYPE-ERROR]
+    `coerce' is for types that differ in newtypes only, and here goes
+      from [T (Maybe Age)]
+      to   [T (Maybe Char)]
+  |
+6 | f = coerce
+  |     ^^^^^^
+### coerce-any-to-any --ghc2021
+import Data.Coerce
+f :: a -> b
+f = coerce
+g :: a -> Maybe a
+g x = coerce x
+main = print 1
+--- 1
+coerce-any-to-any.hs:3:5: error: [TYPE-ERROR]
+    `coerce' is for types that differ in newtypes only, and here goes
+      from a
+      to   b
+  |
+3 | f = coerce
+  |     ^^^^^^
+coerce-any-to-any.hs:5:7: error: [TYPE-ERROR]
+    `coerce' is for types that differ in newtypes only, and here goes
+      from a
+      to   Maybe a
+  |
+5 | g x = coerce x
+  |       ^^^^^^
+### coerce-function-result --ghc2021
+import Data.Coerce
+import Data.Monoid
+f :: (Int -> Sum Int) -> Int -> String
+f h = coerce h
+main = print 1
+--- 1
+coerce-function-result.hs:4:7: error: [TYPE-ERROR]
+    `coerce' is for types that differ in newtypes only, and here goes
+      from Int -> Sum Int
+      to   Int -> String
+  |
+4 | f h = coerce h
+  |       ^^^^^^
+### derive-via-another-type --ghc2021 -X DerivingVia
+newtype Age = Age Int deriving (Eq, Ord) via Char
+newtype P a = P [a]
+deriving via (Maybe a) instance Show a => Show (P a)
+main = print 1
+--- 1
+derive-via-another-type.hs:1:46: error: [TYPE-ERROR]
+    Eq cannot be derived via Char for Age:
+    the two are not the same but for newtypes.
+  |
+1 | newtype Age = Age Int deriving (Eq, Ord) via Char
+  |                                              ^^^^
+derive-via-another-type.hs:1:46: error: [TYPE-ERROR]
+    Ord cannot be derived via Char for Age:
+    the two are not the same but for newtypes.
+  |
+1 | newtype Age = Age Int deriving (Eq, Ord) via Char
+  |                                              ^^^^
+derive-via-another-type.hs:3:43: error: [TYPE-ERROR]
+    Show cannot be derived via Maybe a for P a:
+    the two are not the same but for newtypes.
+  |
+3 | deriving via (Maybe a) instance Show a => Show (P a)
+  |                                           ^^^^

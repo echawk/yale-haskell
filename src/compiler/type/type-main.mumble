@@ -3,6 +3,7 @@
 
 
 (predefine (forget-coercions))
+(predefine (check-via-derivings))
 (predefine (check-coercions var tyvars))  ; in coercions.mumble
 
 (define (do-haskell-type-check object modules)
@@ -15,6 +16,7 @@
 	 (setf (dynamic *non-generic-tyvars*) '())
          (process-placeholders (dynamic *placeholders*) '() '())
 	 (check-coercions '#f '()))))
+  (check-via-derivings)
   'done)
 
 ;;; This is the main recursive entry to the type checker.
