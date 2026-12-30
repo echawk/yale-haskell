@@ -288,20 +288,7 @@
    (else '())))
 
 (define (parse-decl-list)
-  (if (empty-layout-block?)
-      '()
-      (start-layout (function parse-decl-list-1))))
-
-;;; Haskell 98 (report 10.3): a block opened by layout whose first token
-;;; is not indented more than the enclosing block is empty, as in
-;;;   instance C T where
-;;;   f :: Int     -- f is the next top-level declaration
-;;; (async's instance whose methods CPP removed).
-(define (empty-layout-block?)
-  (and (haskell98?)
-       (not (eq-token? '\{))
-       (not (null? *layout-stack*))
-       (<= *current-col* (layout-col (car *layout-stack*)))))
+  (start-layout/empty (function parse-decl-list-1)))
 
 (define (parse-decl-list-1 in-layout?)
   (token-case
@@ -431,9 +418,10 @@
 (define (parse-associated-type)
   (if (associated-default-follows?)
       (begin (skip-type-instance-keyword)
+	     (skip-explicit-forall)     ; type forall a. F [a] = ..
 	     (let ((lhs (parse-infix-family-lhs (parse-btype))))
 	       (require-token = (signal-missing-token "`='" "type default"))
-	       (let ((rhs (parse-type)))
+	       (let ((rhs (parse-type/kind)))
 		 (when (not (tycon? lhs))
 		   (signal-invalid-syntax "an associated type's default"))
 		 (push (tuple lhs (list rhs *parsing-class-vars*)) *family-equations*))))
@@ -448,6 +436,7 @@
 (define (associated-default-follows?)
   (let* ((saved (save-scanner-state))
 	 (res (begin (skip-type-instance-keyword)
+		     (skip-explicit-forall)
 		     (parse-infix-family-lhs (parse-btype))
 		     ;; (not = r | r -> a: TypeFamilyDependencies' result,
 		     ;; nonempty-containers' type NE s = t | t -> s)

@@ -721,7 +721,7 @@
 (define (constraint-argument ty)
   (if (and (tycon? ty) (pair? (tycon-args ty))
 	   (eq? (tycon-def ty) *undefined-def*)
-	   (or (eq? (tycon-name ty) '|%IP|)
+	   (or (memq (tycon-name ty) '(|%IP| |%equality|))
 	       (class? (resolve-toplevel-name (tycon-name ty)))))
       (class-applications-as-literals ty)
       ty))
@@ -950,8 +950,10 @@
 	  (dolist (c multi)
 	    (let ((syn (class-ref-constraint-synonym (mp-context-class c))))
 	      (cond
-	       ;; C with no arguments naming a synonym of (): no constraint
-	       ((and (null? (mp-context-types c))
+	       ;; C, or C t .., naming a synonym of (): no constraint
+	       ;; (GHC.TypeLits' n <= m, which is not checked)
+	       ((and (or (null? (mp-context-types c))
+			 (eq? (class-ref-class (mp-context-class c)) *undefined-def*))
 		     (trivial-constraint? (class-ref-name (mp-context-class c)) 10))
 		(setf changed '#t))
 	       ;; a class with no parameters (parse-class-decl)
@@ -1018,7 +1020,6 @@
 
 (define (trivial-constraint-def? def depth)
   (and (synonym? def) (> depth 0)
-       (null? (synonym-args def))
        (let ((body (synonym-body def)))
 	 (and (tycon? body)
 	      (null? (tycon-args body))

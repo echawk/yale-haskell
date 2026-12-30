@@ -28,7 +28,7 @@
       ;; GADTSyntax (GHC): data T a where C :: t -> T a
       ((no-advance satisfies at-gadt-where?)
        (advance-token)
-       (setf constrs (start-layout
+       (setf constrs (start-layout/empty
 		      (lambda (in-layout?) (parse-gadt-constrs simple in-layout?))))
        (setf deriving (parse-optional-deriving)))
       (else
@@ -70,7 +70,7 @@
 		     (tycon (list (class->ast)))
 		     (else (signal-invalid-syntax "a deriving clause"))))
 	   (strategy (if (at-varid-named? "via")
-			 (begin (advance-token) (parse-type))
+			 (begin (advance-token) (parse-type/kind))
 			 strategy))
 	   (rest (parse-optional-deriving)))
       (if (or (eq? strategy 'stock) (eq? strategy '#f))
@@ -487,6 +487,7 @@
     (make constr (constructor con) (types (list t+a1 t+a2)))))
 
 (define (parse-class-list)
+  (skip-explicit-forall)     ; deriving (forall a. C a, ..)
   (token-case
    (tycon (let* ((class (class->ast))
 		 ;; a multi-parameter class, its other arguments first:
@@ -495,6 +496,7 @@
 		 (classes (if (null? args) (list class) '())))
 	    (when (not (null? args))
 	      (push (tuple class args) *mp-derivings*))
+	    (skip-kind-annotation)
 	    (token-case
 	     (\, (append classes (parse-class-list)))
 	     (\) classes)
@@ -585,11 +587,7 @@
     (when (not (null? contexts))
       (signal-no-context-in-synonym))
     (require-token = (signal-missing-token "`='" "type synonym declaration"))
-    (let ((body (parse-type)))
-      ;; KindSignatures (GHC): type Splice = Code :: kind, ignored
-      ;; (kinds are inferred)
-      (when (and (haskell98?) (eq-token? '\:\:))
-	(skip-to-decl-end))
+    (let ((body (parse-type/kind)))
       (make synonym-decl (simple simple) (body body))))))
 
 (define (signal-no-context-in-synonym)
@@ -616,21 +614,17 @@
     (token-case
      (tycon
       (let* ((class (class->ast))
-	     ;; KindSignatures (GHC): class C (f :: * -> *)
-	     (kinded? (and (haskell98?) (eq-token? '\()
-			   (begin (advance-token) '#t))))
-	(token-case
-	 (tyvar
-	  (let* ((class-var (token->symbol))
-		 (_ (when kinded?
-		      (require-token \:\:
-			(signal-missing-token "`::'" "kind signature"))
-		      (skip-kind)))
+	     (vars (parse-class-tyvars)))
+	(cond
+	 ((not (null? vars))
+	  (let* ((class-var (car vars))
 		 ;; a multi-parameter class: C a b [| a -> b]
-		 (more-vars (parse-more-class-tyvars))
-		 (fundeps (if (and (not (null? more-vars)) (eq-token? '\|))
-			      (begin (advance-token) (parse-fundeps))
-			      '()))
+		 (more-vars (cdr vars))
+		 ;; (class C a | -> a says that C has one instance)
+		 (fundeps (let ((deps (if (and (haskell98?) (eq-token? '\|))
+					  (begin (advance-token) (parse-fundeps))
+					  '())))
+			    (if (null? more-vars) '() deps)))
 		 (families-before (length *family-decls*))
 		 (decls (dynamic-let ((*parsing-class-vars* (cons class-var more-vars)))
 			  (remove-inline-annotations (parse-where-decls))))
@@ -648,7 +642,7 @@
 			     (fundeps fundeps)
 			     (mp-super-classes mp-supers)
 			     (equalities *class-context-equalities*))))
-	 ((no-advance satisfies nullary-class-end?)
+	 ((nullary-class-end?)
 	  ;; a class with no parameters (GHC's MultiParamTypeClasses): two
 	  ;; hidden ones, which the class alone decides (| -> a b), () in
 	  ;; its instance and wherever it is a constraint
@@ -721,7 +715,7 @@
 	       (setf rest (cdr rest))
 	       (cond ((eq? type 'col))
 		     ((and (not op) (eqv? depth 0) (memq type '(varsym consym))
-			   (not (mem-string (cadr tok) '("~" "." "!" ":" "=>"))))
+			   (not (mem-string (cadr tok) '("~" "." ":" "=>"))))
 		      (setf op tok)
 		      (setf left (reverse toks))
 		      (setf toks '()))
@@ -763,18 +757,30 @@
 		    (not (null? (cdddr l))))
 	       (setf found i)))))))
 
-;;; A class's further parameters, each a tyvar or (tyvar :: kind).
-(define (parse-more-class-tyvars)
+;;; A class's parameters, each a tyvar, (tyvar :: kind) or @k (skipped).
+(define (parse-class-tyvars)
   (cond ((eq-token? 'varid)
 	 (let ((tyvar (token->symbol)))
-	   (cons tyvar (parse-more-class-tyvars))))
-	((and (eq-token? '\() (eq? (peek-1-type) 'varid))
+	   (cons tyvar (parse-class-tyvars))))
+	((not (haskell98?)) '())
+	((eq-token? '\()
+	 (let ((tyvar (parse-parenthesized-tyvar)))
+	   (cons tyvar (parse-class-tyvars))))
+	((eq-token? '@)
 	 (advance-token)
-	 (let ((tyvar (token->symbol)))
-	   (require-token \:\: (signal-missing-token "`::'" "kind signature"))
-	   (skip-kind)
-	   (cons tyvar (parse-more-class-tyvars))))
+	 (parse-atype)
+	 (parse-class-tyvars))
 	(else '())))
+
+;;; (a), (a :: k) or ((a :: k))
+(define (parse-parenthesized-tyvar)
+  (advance-token)
+  (let ((tyvar (cond ((eq-token? '\() (parse-parenthesized-tyvar))
+		     ((eq-token? 'varid) (token->symbol))
+		     (else (signal-missing-token "<tyvar>" "class declaration")))))
+    (skip-kind-annotation)
+    (require-token \) (signal-missing-token "`)'" "class declaration"))
+    tyvar))
 
 ;;; Class bodies cannot hold annotations (later phases expect only
 ;;; signatures and valdefs there), but H98 allows {-# INLINE m #-} on a
@@ -831,7 +837,8 @@
 
 (define (parse-instance-decl interface?)
  (save-parser-context
-  (mlet (((assertions equalities) (split-equalities (parse-optional-context)))
+  (mlet ((_ (skip-explicit-forall))   ; instance forall a. C a => ..
+	 ((assertions equalities) (split-equalities (parse-optional-context)))
 	 ((contexts mcontexts) (split-contexts assertions))
 	 (equations-before *family-equations*)
 	 (decls '())
@@ -1007,7 +1014,7 @@
     ;; a closed family's equations
     (when (eq-token? '|where|)
       (advance-token)
-      (start-layout (function parse-family-equations)))))
+      (start-layout/empty (function parse-family-equations)))))
 
 ;;; An infix family head or equation's left side, a || b (Data.Type.Bool):
 ;;; the operator applied to the two.
@@ -1037,7 +1044,7 @@
 			    (require-token \) (signal-missing-token "`)'" "a type family result"))
 			    n))
 		   (begin (advance-token) 0))))
-    (require-token \| (signal-missing-token "`|'" "a type family injectivity annotation"))
+    (when (eq-token? '\|) (advance-token))
     (setf *family-injective-names* '())
     (do () ((memq *token* '(\; \} $\} eof |where|)))
       (when (and (eq? *token* 'varid) (not (eq? (peek-1-type) '->)))
@@ -1049,12 +1056,13 @@
 
 (define (parse-kind-arrows)
   (let ((n 0) (depth 0) (last '#f))
-    (do () ((or (memq *token* '(\; \} $\} eof |where| = close-quote))
-		(and (eqv? depth 0) (eq-token? '\))))
+    (do () ((or (memq *token* '(\; $\} eof |where| = close-quote))
+		(and (eqv? depth 0) (memq *token* '(\) \}))))
 	    (setf *kind-result-constraint?* (equal? last "Constraint"))
 	    n)
-      (cond ((eq-token? '\() (incf depth))
-	    ((eq-token? '\)) (decf depth))
+      ;; (forall {k}. .. too)
+      (cond ((memq *token* '(\( \{)) (incf depth))
+	    ((memq *token* '(\) \})) (decf depth))
 	    ((and (eqv? depth 0) (eq-token? '->)) (incf n))
 	    (else (note-kind-variable)))
       (setf last (and (eq-token? 'conid)
@@ -1095,10 +1103,11 @@
 
 ;;; type instance F t1 ... tn = t, or in an instance body type F ... = t
 (define (parse-type-equation)
+  (skip-type-instance-keyword)   ; (and in an instance: type instance F a = t)
   (skip-explicit-forall)     ; type instance forall a. F [a] = a
   (let ((lhs (parse-infix-family-lhs (parse-btype))))
     (require-token = (signal-missing-token "`='" "type family equation"))
-    (let ((rhs (parse-type)))
+    (let ((rhs (parse-type/kind)))
       (when (not (tycon? lhs))
 	(signal-invalid-syntax "a type family equation"))
       (qualify-associated-type lhs)
@@ -1153,7 +1162,7 @@
 			(begin
 			  (advance-token)
 			  (dynamic-let ((*gadt-instance-lhs* lhs))
-			    (start-layout
+			    (start-layout/empty
 			     (lambda (in-layout?) (parse-gadt-constrs simple in-layout?)))))
 			(token-case
 			 (= (parse-constrs))

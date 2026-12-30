@@ -65,7 +65,7 @@ before CPP and the base libraries).  real + gc + shootout: 40 pass.
 ## GHC's testsuite: what still fails (2026-12-30)
 
 YHS-3.2, YHS-3.11 to YHS-3.28.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
-`compile_and_run` tests: 875 of 1,054 pass (599 before YHS-3.3, 720 before YHS-3.11, 775 before YHS-3.15, 794 before YHS-3.16, 802 before YHS-3.17, 842 before YHS-3.18;
+`compile_and_run` tests: 879 of 1,054 pass (875 before YHS-1.14, 599 before YHS-3.3, 720 before YHS-3.11, 775 before YHS-3.15, 794 before YHS-3.16, 802 before YHS-3.17, 842 before YHS-3.18;
 doc/harness/baselines.md).  Of the other 179:
 
 | Tests, about | Cause | Example | Where |

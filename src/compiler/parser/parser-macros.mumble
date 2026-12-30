@@ -28,6 +28,7 @@
     (small #\a - #\z (:pred uni-small-char?))
     (large #\A - #\Z (:pred uni-large-char?))
     (digit #\0 - #\9)
+    (name-mark (:pred uni-name-char?))
     (symbol #\! #\# #\$ #\% #\& #\* #\+ #\. #\/ #\< #\= #\> #\? #\@
       #\\ #\^ #\| (:pred uni-symbol-char?))
     (presymbol #\- #\~)

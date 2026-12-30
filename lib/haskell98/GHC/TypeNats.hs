@@ -114,5 +114,5 @@ sameNat x y
   | natVal x == natVal y = Just (unsafeCoerce Refl)
   | otherwise            = Nothing
 
--- (n <= m constraints are parsed and dropped, parser/type-parser.mumble)
+-- (n <= m is a synonym of (): not checked, util/signature.mumble)
 type a <= b = ()

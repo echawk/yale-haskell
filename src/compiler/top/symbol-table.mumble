@@ -769,9 +769,10 @@
     (remember-context tycon
       (let ((def (or (promoted-tycon-def (tycon-name tycon))
 		     (ticked-tycon-def (tycon-name tycon))
-		     (if (eq? (tycon-name tycon) '|%IP|)
-			 (prelude-modern-def '|IP|)
-			 (fetch-top-def (tycon-name tycon) 'algdata)))))
+		     (case (tycon-name tycon)
+		       ((|%IP|) (prelude-modern-def '|IP|))
+		       ((|%equality|) (prelude-modern-def '|TypeEquality|))
+		       (else (fetch-top-def (tycon-name tycon) 'algdata))))))
 	(cond ((and (class? def) (haskell98?) (null? (tycon-args tycon)))
 	       ;; ConstraintKinds: a class as a type argument (generic-data's
 	       ;; AssertNoSum Semigroup a): a type-level literal of its name

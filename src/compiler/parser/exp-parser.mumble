@@ -164,7 +164,7 @@
 
 (define (parse-lambda-case)
   (advance-token)
-  (let ((alts (start-layout (function parse-alts))))
+  (let ((alts (start-layout/empty (function parse-alts))))
     (make lambda
 	  (pats (list (make var-pat (var (generated-var-ref '|lambda-case-v|)))))
 	  (body (make case (exp (generated-var-ref '|lambda-case-v|))
@@ -332,7 +332,7 @@
    (save-parser-context/keyword
     (let ((exp (parse-exp)))
       (require-token |of| (signal-missing-token "`of'" "case expression"))
-      (let ((alts (start-layout (function parse-alts))))
+      (let ((alts (start-layout/empty (function parse-alts))))
 	(make case (exp exp) (alts alts)))))))
 
 (define (parse-alts in-layout?)
@@ -862,7 +862,7 @@
 ;;; variables the qualifiers before bind,
 ;;;   then f              vs <- f [vs | Q]
 ;;;   then f by e         vs <- f (\vs -> e) [vs | Q]
-;;;   then group using f  g <- f [vs | Q], then each v is map (\vs -> v) g
+;;;   then group using f  g <- f [vs | Q], then each v is fmap (\vs -> v) g
 ;;;   then group by e using f   likewise with f (\vs -> e)
 (define *then-clause?* '#f)   ; by and using end an expression there
 
@@ -915,7 +915,7 @@
 		(map (lambda (v)
 		       (cons 'let-qual
 			     (list (**define v '()
-					     (**app (generated-var-ref '|map|)
+					     (**app (generated-var-ref '|fmap|)
 						    (make lambda
 							  (pats (list (names->tuple-pat names)))
 							  (body (generated-var-ref v)))
@@ -1003,9 +1003,15 @@
 (define (quals-bound-names quals)
   (let ((names '()))
     (dolist (q quals)
-      (when (is-type? 'qual-generator q)
-	(setf names (append names (pattern-bound-names (qual-generator-pat q))))))
-    names))
+      (cond ((is-type? 'qual-generator q)
+	     (setf names (append names (pattern-bound-names (qual-generator-pat q)))))
+	    ((and (pair? q) (eq? (car q) 'let-qual))
+	     (dolist (d (cdr q))
+	       (when (is-type? 'valdef d)
+		 (setf names (append names (pattern-bound-names (valdef-lhs d)))))))))
+    ;; (a name bound twice is the later one; transform-quals' own is not
+    ;; the program's)
+    (lisp:remove '|transform-group| (lisp:remove-duplicates names))))
 
 (define (pattern-bound-names p)
   (cond ((is-type? 'var-pat p) (list (var-ref-name (var-pat-var p))))

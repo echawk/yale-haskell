@@ -9,6 +9,25 @@
     (make tycon (name '|%IP|) (def *undefined-def*)
 	  (args (list (ip-name-type name) (parse-type))))))
 
+;;; A type that may have a kind after it, t :: kind (KindSignatures), which
+;;; is not checked.
+(define (parse-type/kind)
+  (let ((type (parse-type)))
+    (skip-kind-annotation)
+    type))
+
+(define (skip-kind-annotation)
+  (when (and (haskell98?) (eq-token? '\:\:))
+    (advance-token)
+    (let ((depth 0))
+      (do () ((or (memq *token* '(\; $\} eof |where| |=| |=>| \| |deriving| |instance|
+				  close-quote))
+		  (and (eqv? depth 0) (memq *token* '(\, \) \] \})))))
+	(cond ((memq *token* '(\( \[ \{)) (incf depth))
+	      ((memq *token* '(\) \] \})) (decf depth))
+	      (else (note-kind-variable)))
+	(advance-token)))))
+
 (define (parse-type)
   (if (eq-token? 'ipvar)
       (parse-implicit-parameter-type)
@@ -68,15 +87,19 @@
 		     (list left (parse-type-operators (parse-btype)))))
       (parse-type-operators-1 left)))
 
+;;; Whether a ~ ends the type being parsed, an equality's side.
+(define *type-stops-at-tilde?* '#f)
+
 (define (parse-type-operators-1 left)
-  (cond ((and (haskell98?) (tilde-here?)
+  (cond ((and (haskell98?) (tilde-here?) (not (dynamic *type-stops-at-tilde?*))
 	      (or (language-extension? "TypeOperators") (language-extension? "TypeFamilies")
 		  (language-extension? "GADTs")))
 	 ;; an equality as a type, in a constraint synonym's body (type C a
 	 ;; = (F a ~ '())): %equality, which constraint-synonym-body drops
 	 (advance-token)
 	 (make tycon (name '|%equality|) (def *undefined-def*)
-	       (args (list left (parse-btype)))))
+	       (args (list left (dynamic-let ((*type-stops-at-tilde?* '#t))
+				  (parse-type-operators (parse-btype)))))))
 	(else (parse-type-operators-2 left))))
 
 ;;; a `m` b, m a type variable: m a b
@@ -142,7 +165,9 @@
 
 (define (type-operator-here?)
   (or (and (memq *token* '(consym varsym))
-	   (not (mem-string (car *token-args*) '("." "!" "~" ":")))
+	   (not (mem-string (car *token-args*) '("~" ":")))
+	   ;; (a prefix ! is a strictness flag: lexer.mumble's bang-shaped?)
+	   (not (and (string=? (car *token-args*) "!") (pair? (cdr *token-args*))))
 	   ;; (NoStarIsType: GHC.TypeLits' multiplication)
 	   (or (not (string=? (car *token-args*) "*"))
 	       (language-extension? "NoStarIsType"))
@@ -171,7 +196,7 @@
 (define (parse-promoted-list-elements)
   (token-case
    (\] '())
-   (else (let ((type (parse-type)))
+   (else (let ((type (parse-type/kind)))
 	   (token-case
 	    (\, (cons type (parse-promoted-list-elements)))
 	    (\] (list type))
@@ -260,15 +285,19 @@
 	   (let ((name (type-operator-name)))
 	     (advance-token)
 	     (make tycon (name name) (def *undefined-def*) (args '()))))
+	  ;; DataKinds: (:) as a prefix type constructor
+	  ((no-advance satisfies prefix-cons-here?)
+	   (advance-token)
+	   (advance-token)
+	   (**tycon/def (core-symbol "PromotedCons") '()))
 	  (else
 	    (let ((type (parse-type)))
+	      ;; KindSignatures (GHC): (t :: kind); the kind is inferred
+	      (when (and (tyvar? type) (eq-token? '\:\:) (eq? (peek-2-type) '\)))
+		(setf (tyvar-kind-name type) (kind-name-ahead)))
+	      (skip-kind-annotation)
 	      (token-case
 	       (\) type)
-	       ;; KindSignatures (GHC): (t :: kind); the kind is inferred
-	       (\:\: (when (and (tyvar? type) (eq? (peek-1-type) '\)))
-		       (setf (tyvar-kind-name type) (kind-name-here)))
-		     (skip-kind)
-		     type)
 	       (\, (let ((types  (cons type (parse-type-list))))
 		     (**tycon/def (tuple-tycon (length types)) types)))
 	       (else
@@ -276,7 +305,7 @@
     (\[ (token-case
 	  (\] (**tycon/def (core-symbol "List") '()))
 	  (else
-	   (let ((type (parse-type)))
+	   (let ((type (parse-type/kind)))
 	     (token-case
 	      (\] (**tycon/def (core-symbol "List") (list type)))
 	      ;; DataKinds: [t1, t2, ...] is a type-level list
@@ -352,10 +381,14 @@
   (**tycon/def (core-symbol "TypeChar")
 	       (list (type-literal-bits (char->integer c)))))
 
-;;; The kind that the next token names, of those that tell one instance of a
+;;; (:) after its `('.
+(define (prefix-cons-here?)
+  (and (promoted-cons-here?) (eq? (peek-1-type) '\))))
+
+;;; The kind that the token after `::' names, of those that tell one instance of a
 ;;; type family from another (util/type-utils.mumble's kind-allows?), or #f.
-(define (kind-name-here)
-  (let ((name (if (eq-token? 'conid) (car *token-args*) "")))
+(define (kind-name-ahead)
+  (let ((name (if (eq? (peek-1-type) 'conid) (peek-1-text) "")))
     (cond ((string=? name "Symbol") '|Symbol|)
 	  ((or (string=? name "Nat") (string=? name "Natural")) '|Nat|)
 	  ((string=? name "Char") '|Char|)
@@ -391,7 +424,7 @@
     (else (signal-missing-token "`)' or `,'" "type expression"))))
 
 (define (parse-type-list)
-  (let ((type (parse-type)))
+  (let ((type (parse-type/kind)))
     (token-case (\, (cons type (parse-type-list)))
 		(\) (list type))
 		(else (signal-missing-token "`)' or `,'" "type expression")))))
@@ -418,10 +451,13 @@
    ;; ImplicitParams' ?x :: t
    (ipvar (when (eq-token? '\:\:) (advance-token)) (scan-for-context-arrow depth))
    ((\) \]) (and (> depth 0) (scan-for-context-arrow (1- depth))))
+   (\, (and (> depth 0) (scan-for-context-arrow depth)))
    ;; (an arrow inside brackets is a class argument's: MonadReader
    ;; (MetaId -> Maybe Nat) m => ..)
    (-> (and (> depth 0) (scan-for-context-arrow depth)))
-   ((= \| \; \} |where| \:\: <- eof) '#f)
+   ;; (a kind's, in parentheses: C (a :: k) => ..)
+   (\:\: (and (> depth 0) (scan-for-context-arrow depth)))
+   ((= \| \; \} |where| <- eof) '#f)
    (else (advance-token) (scan-for-context-arrow depth))))
 
 (define (has-optional-context-1.2?)
@@ -462,21 +498,7 @@
     (else (eq-token? '=>))))
 
 (define (parse-context)
- (let ((contexts (cond
-		  ((equality-assertion-ahead?)
-		   (list (parse-equality-assertion)))
-		  (else
-		   (token-case
-		    (tycon
-		     (list (parse-single-context)))
-		    (\( (parse-contexts))
-		    ((no-advance satisfies at-type-wildcard?)
-		     (parse-context-wildcard)
-		     '())
-		    ((no-advance satisfies constraint-variable-ahead?)
-		     (list (parse-constraint-variable-assertion)))
-		    (else
-		     (signal-invalid-syntax "a context")))))))
+ (let ((contexts (parse-assertion)))
    (require-token => (signal-missing-token "`=>'" "context"))
    contexts))
 
@@ -534,7 +556,7 @@
 	    (else (push c single))))
     (values (nreverse single) (nreverse multi))))
 
-;;; Whether an operator (but ~ and <=, above and below) is at the top level
+;;; Whether an operator (but ~, above) is at the top level
 ;;; of the assertion that begins here.
 (define (operator-assertion-ahead?)
   (and (language-extension? "TypeOperators")
@@ -548,8 +570,13 @@
 		    (setf done? '#t))
 		   ((memq type '(\( \[)) (incf depth))
 		   ((memq type '(\) \])) (decf depth))
+		   ;; a `C` b (not a `m` b, m a variable)
+		   ((and (eqv? depth 0) (eq? type '\`))
+		    (when (and (pair? (cdr rest)) (eq? (car (cadr rest)) 'conid))
+		      (setf op '#t))
+		    (setf done? '#t))
 		   ((and (eqv? depth 0) (memq type '(varsym consym)))
-		    (if (mem-string (cadr (car rest)) '("~" "<=" "." "!" ":" "*"))
+		    (if (mem-string (cadr (car rest)) '("~" "." ":" "*"))
 			(begin (setf op '#f) (setf done? '#t))
 			(setf op '#t))))
 	     (setf rest (cdr rest))))
@@ -561,79 +588,65 @@
   (advance-token)
   (setf *signature-wildcard?* '#t))
 
+;;; The assertions of a context after its `(', through its `)'.
 (define (parse-contexts)
+  (if (eq-token? '\))
+      (begin (advance-token) '())
+      (let ((contexts (parse-assertion)))
+	;; QuantifiedConstraints: a ~ 'True => Show b, without a forall
+	(when (eq-token? '=>)
+	  (advance-token)
+	  (setf contexts (parse-quantified-assertion '() contexts)))
+	(token-case
+	 (\, (append contexts (parse-contexts)))
+	 (\) contexts)
+	 (else (signal-missing-token "`)' or `,'" "context"))))))
+
+;;; One assertion among several: a list of contexts, as (C a, D a) in
+;;; parentheses is one too and some are dropped.
+(define (parse-assertion)
   (token-case
-    (\) '())
     ((no-advance satisfies at-type-wildcard?)
      (parse-context-wildcard)
-     (token-case
-      (\, (parse-contexts))
-      (\) '())
-      (else (signal-missing-token "`)' or `,'" "context"))))
-    ((no-advance satisfies equality-assertion-ahead?)
-     (let ((context (parse-equality-assertion)))
-       (token-case
-	(\, (cons context (parse-contexts)))
-	(\) (list context))
-	(else (signal-missing-token "`)' or `,'" "context")))))
-    ;; TypeOperators: a :=> b, a class's
-    ((no-advance satisfies operator-assertion-ahead?)
-     (let* ((left (parse-btype))
-	    (class (make class-ref (name (type-operator-name)) (class *undefined-def*)))
-	    (context (**mp-context class (list left (parse-btype)))))
-       (token-case
-	(\, (cons context (parse-contexts)))
-	(\) (list context))
-	(else (signal-missing-token "`)' or `,'" "context")))))
-    ;; GHC.TypeLits' n <= m: not checked, dropped
-    ((no-advance satisfies leq-assertion-ahead?)
-     (advance-token)
-     (advance-token)
-     (parse-btype)
-     (token-case
-      (\, (parse-contexts))
-      (\) '())
-      (else (signal-missing-token "`)' or `,'" "context"))))
+     '())
     ;; QuantifiedConstraints: forall x. C x => D (t x) is PreludeModern's
     ;; QuantifiedConstraint of the polytype forall x. C x => D (t x), D
     ;; (t x) a constraint type (a class literal applied)
     ((no-advance satisfies forall-here?)
-     (let* ((tyvars (skip-explicit-forall))
-	    (premises (parse-optional-context))
-	    (head (quantified-head (parse-btype))))
-       (mlet (((single mp) (split-contexts premises)))
-	 (let ((context (**mp-context (make class-ref (name '|%QC|) (class *undefined-def*))
-				      (list (make forall-type (tyvars tyvars) (context single)
-						  (mcontext mp) (type head))))))
-	   (token-case
-	    (\, (cons context (parse-contexts)))
-	    (\) (list context))
-	    (else (signal-missing-token "`)' or `,'" "context")))))))
+     (let ((tyvars (skip-explicit-forall)))
+       (parse-quantified-assertion tyvars (parse-optional-context))))
+    ((no-advance satisfies equality-assertion-ahead?)
+     (list (parse-equality-assertion)))
+    ;; TypeOperators: a :=> b, a class's
+    ((no-advance satisfies operator-assertion-ahead?)
+     (let* ((left (parse-btype))
+	    (class (make class-ref (name (type-operator-name)) (class *undefined-def*))))
+       (list (**mp-context class (list left (parse-btype))))))
     ;; ImplicitParams: ?x :: t is IP "x" t (PreludeModern's class)
     ((no-advance ipvar)
      (let ((name (car *token-args*)))
        (advance-token)
        (require-token \:\: (signal-missing-token "`::'" "implicit parameter"))
-       (let ((context (**mp-context (make class-ref (name '|%IP|) (class *undefined-def*))
-				    (list (ip-name-type name) (parse-type)))))
-	 (token-case
-	  (\, (cons context (parse-contexts)))
-	  (\) (list context))
-	  (else (signal-missing-token "`)' or `,'" "context"))))))
-    (tycon (let ((context (parse-single-context)))
-	      (token-case
-		(\, (cons context (parse-contexts)))
-		(\) (list context))
-		(else (signal-missing-token "`)' or `,'" "context")))))
+       (list (**mp-context (make class-ref (name '|%IP|) (class *undefined-def*))
+			   (list (ip-name-type name) (parse-type))))))
+    (tycon (list (parse-single-context)))
     ;; ConstraintKinds: c y, f (g x), an assertion whose class is a type
     ;; variable
     ((no-advance satisfies constraint-variable-ahead?)
-     (let ((context (parse-constraint-variable-assertion)))
-       (token-case
-	(\, (cons context (parse-contexts)))
-	(\) (list context))
-	(else (signal-missing-token "`)' or `,'" "context")))))
+     (list (parse-constraint-variable-assertion)))
+    (\( (parse-contexts))
     (else (signal-missing-token "<tycon>" "class assertion"))))
+
+;;; The rest of forall TYVARS. PREMISES => ..: its head.  One that is an
+;;; equality is dropped.
+(define (parse-quantified-assertion tyvars premises)
+  (if (equality-assertion-ahead?)
+      (begin (parse-equality-assertion) '())
+      (let ((head (quantified-head (parse-btype))))
+	(mlet (((single mp) (split-contexts/polytype premises)))
+	  (list (**mp-context (make class-ref (name '|%QC|) (class *undefined-def*))
+			      (list (make forall-type (tyvars tyvars) (context single)
+					  (mcontext mp) (type head)))))))))
 
 (define (constraint-variable-ahead?)
   (and (haskell98?) (eq-token? 'varid)))
@@ -714,7 +727,8 @@
 	  ((\) \]) (and (> depth 0) (scan-for-tilde (1- depth))))
 	  (\, (and (> depth 0) (scan-for-tilde depth)))
 	  (-> (and (> depth 0) (scan-for-tilde depth)))   ; F (a -> b) ~ c
-	  ((=> = \| \; \} |where| \:\: <- eof) '#f)
+	  (\:\: (and (> depth 0) (scan-for-tilde depth)))   ; (a :: k) ~ b
+	  ((=> = \| \; \} |where| <- eof) '#f)
 	  (else (advance-token) (scan-for-tilde depth))))))
 
 ;;; ~, or ~~ (heterogeneous equality, here the same), possibly qualified
@@ -722,17 +736,6 @@
 (define (tilde-here?)
   (or (eq? *token* '\~)
       (and (eq? *token* 'varsym) (equality-operator? (car *token-args*)))))
-
-(define (leq-assertion-ahead?)
-  (and (haskell98?)
-       ;; (n <= m, or a literal's: random's 1 <= SeedSize g)
-       (memq *token* '(varid integer))
-       (let ((saved (save-scanner-state)))
-	 (advance-token)
-	 (let ((res (and (eq? *token* 'varsym)
-			 (equal? (car *token-args*) "<="))))
-	   (restore-excursion saved)
-	   res))))
 
 (define (equality-operator? s)
   (let ((op (let ((i (lisp:position #\. s :from-end '#t)))
@@ -742,11 +745,12 @@
     (or (string=? op "~") (string=? op "~~"))))
 
 (define (parse-equality-assertion)
-  (let ((left (parse-btype)))
-    (if (tilde-here?)
-	(advance-token)
-	(signal-missing-token "`~'" "equality constraint"))
-    (list 'equality left (parse-btype))))
+  (dynamic-let ((*type-stops-at-tilde?* '#t))
+    (let ((left (parse-type-operators (parse-btype))))
+      (if (tilde-here?)
+	  (advance-token)
+	  (signal-missing-token "`~'" "equality constraint"))
+      (list 'equality left (parse-type-operators (parse-btype))))))
 
 (define (equality-assertion? c)
   (and (pair? c) (eq? (car c) 'equality)))

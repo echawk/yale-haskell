@@ -229,9 +229,11 @@
     (when (not (eq-token? '|instance|))
       (if (and (eq-token? 'varid) (string=? (car *token-args*) "via"))
 	  (begin (advance-token)
+		 (skip-explicit-forall)
 		 (setf *standalone-via* (parse-btype)))
 	  (setf *standalone-strategy* (parse-deriving-strategy))))
     (advance-token)
+    (skip-explicit-forall)     ; deriving instance forall a. C (T a)
     (mlet (((single mp) (split-contexts (parse-optional-context)))
 	   ;; the head may be in parentheses: deriving instance (Eq (T Int))
 	   (paren-head? (and (eq-token? '\() (memq (peek-1-type) '(conid qconid))
@@ -394,7 +396,7 @@
 
 (define (at-standalone-kind-signature?)
   (and (haskell98?) (eq-token? '|type|)
-       (or (and (eq? (peek-1-type) 'conid) (eq? (peek-2-type) '\:\:))
+       (or (and (eq? (peek-1-type) 'conid) (memq (peek-2-type) '(\:\: \,)))
 	   ;; type (:+:) :: kind
 	   (and (eq? (peek-1-type) '\() (memq (peek-2-type) '(consym varsym))
 		(eq? (peek-toks 3 *token-stream*) '\:\:)))))
@@ -402,8 +404,13 @@
 ;;; Skips the rest of a declaration: up to the `;' or `}' ending it.
 
 (define (skip-to-decl-end)
-  (do () ((memq *token* '(\; \} $\} eof)))
-    (advance-token)))
+  ;; (a } may close a brace of the declaration's own: forall {k}. ..)
+  (let ((depth 0))
+    (do () ((or (memq *token* '(\; $\} eof))
+		(and (eq? *token* '\}) (eqv? depth 0))))
+      (cond ((eq? *token* '\{) (incf depth))
+	    ((eq? *token* '\}) (decf depth)))
+      (advance-token))))
 
 (define (signal-misplaced-import)
   (phase-error 'misplaced-import
@@ -809,15 +816,9 @@
 	     (require-token \) (signal-missing-token "`)'" "type operator entity"))
 	     (make entity-var (name '|%equality|)))
 	    ((memq *token* '(consym varsym))
-	      ;; (token->symbol advances past the operator)
-	      (let ((name (if (eq? *token* 'varsym)
-			      (let ((n (string->symbol
-					(string-append "type%" (car *token-args*)))))
-				(advance-token)
-				n)
-			      (token->symbol))))
+	      (let ((name (type-operator-name)))
 		(require-token \) (signal-missing-token "`)'" "type operator entity"))
-		(make entity-con (name name))))
+		(parse-entity-tycon-rest name context)))
 	    (else (signal-invalid-syntax "an entity"))))
       (else (parse-entity context))))
     ;; Haskell 98: `module M' (Haskell 1.2 wrote M..), in an export list
@@ -846,7 +847,8 @@
 ;;; or nothing.
 (define (parse-entity-tycon-rest name context)
        (token-case
-	(\( (token-case
+	(\( (skip-entity-namespace)
+	    (token-case
 	     (\.\. (token-case
 		    ;; T (.., P, Q): T(..) and the pattern synonyms P, Q
 		    ;; bundled with it (PatternSynonyms)
@@ -866,6 +868,10 @@
 		  (signal-invalid-syntax "an entity")))
 	(else
 	 (make entity-con (name name)))))
+
+;;; C(type T): an associated type T
+(define (skip-entity-namespace)
+  (when (eq-token? '|type|) (advance-token)))
 
 (define (parse-entity-class class-name)
   (let ((vars (parse-var-list)))
@@ -890,7 +896,10 @@
 ;;; Constructors and (records) field names: T(C1, f, C2).
 
 (define (parse-con-list)
+  (skip-entity-namespace)
   (let ((name (token-case
+	       ;; T (P, .., Q): T(..) and pattern synonyms, as T (.., P, Q)
+	       (\.\. '|..|)
 	       (con (con->symbol))
 	       (else
 		(if (feature? 'records)
@@ -930,7 +939,9 @@
 
 (define (parse-foreign-callconv what)
   (setf *foreign-capi?* (at-varid-named? "capi"))
-  (if (or (at-varid-named? "ccall") (at-varid-named? "capi"))
+  ;; (stdcall is ccall where there is no such convention, as in GHC)
+  (if (or (at-varid-named? "ccall") (at-varid-named? "capi")
+	  (at-varid-named? "stdcall"))
       (advance-token)
       (parser-error 'foreign-callconv
 		    (format '#f "The calling convention of a foreign ~A must be ccall."
@@ -959,7 +970,12 @@
 	(parser-error 'foreign-vars
 		      "A foreign export declares exactly one name."))
       (let* ((name    (var-ref-name (car vars)))
-	     (hidden  (string->symbol (format '#f "~A%fexport" name)))
+	     ;; (f may be exported twice, at two types)
+	     (n       (lisp:count name (module-foreign-exports mod-ast)
+				  :key (function foreign-export-name)))
+	     (hidden  (string->symbol (if (eqv? n 0)
+					  (format '#f "~A%fexport" name)
+					  (format '#f "~A%fexport~A" name n))))
 	     (ref     (generated-var-ref hidden))
 	     (sign    (make signdecl (vars (list (generated-var-ref hidden)))
 			    (signature (signdecl-signature sd))))
