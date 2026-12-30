@@ -1,4 +1,4 @@
-{-# LANGUAGE MagicHash, FlexibleInstances, TypeFamilies, UndecidableInstances #-}
+{-# LANGUAGE MagicHash, PolyKinds, KindSignatures, FlexibleInstances, TypeFamilies, UndecidableInstances #-}
 -- instance a ~ T => C a: an unknown type in C is T; and a literal with #s
 -- has the type they say
 module Main where
@@ -10,10 +10,10 @@ instance (a ~ Int) => S a where s x = "Int " ++ show (x + 1)
 class P a where p :: a -> String
 instance (a ~ [b], Show b) => P (Maybe a) where p = show
 
-class T a where t :: a -> String
-instance T Int where t _ = "Int"
-instance T Float where t _ = "Float"
-instance T Double where t _ = "Double"
+class T (a :: TYPE r) where t :: a -> String
+instance T Int# where t _ = "Int"
+instance T Float# where t _ = "Float"
+instance T Double# where t _ = "Double"
 
 main :: IO ()
 main = do

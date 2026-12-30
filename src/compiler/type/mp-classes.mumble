@@ -789,9 +789,11 @@
 		       (not (catch-all-at-positions? (tuple-2-1 found) (tuple-2-1 fd) class)))
 	      (improve-through-instance (tuple-2-1 found) (tuple-2-2 found) types 8
 					(tuple-2-2 fd)))))
-	;; and by what is given where P stands: ?x's type is its let's
+	;; and by what is given where P stands: ?x's type is its let's (the
+	;; innermost one's)
 	(dolist (param (mp-placeholder-local-params p))
-	  (when (eq? (mp-param-class param) class)
+	  (when (and (eq? (mp-param-class param) class)
+		     (memq (implicit-parameter-binding p) (list '#f param)))
 	    (improve-by-fundeps class types (mp-param-types param))))
 	(dolist (q mps)
 	  (when (and (not (eq? p q))

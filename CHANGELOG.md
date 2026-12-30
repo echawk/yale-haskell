@@ -26,6 +26,12 @@ Toward Agda 2.8.0.2 and the rest of its dependency chain
 vector-hashtables, zlib, pqueue, nonempty-containers, invariant,
 profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
 
+- **Types:** instances on lists and records indexed by types, typed
+  interpreters, equality superclasses (`class (Elem c ~ Int) => C c`) and
+  instances told apart by kind (servant's `Server`) compile; a strict
+  binding with an overloaded signature no longer crashes the program;
+  ImplicitParams, ApplicativeDo and QuantifiedConstraints work without the
+  modern Prelude (YHS-1.14).
 - **Safe mode:** `YALE_HASKELL_SAFETY=1` or `3` compiles programs and
   library modules with type checks, and `make SAFE=1` builds a compiler
   whose Prelude and runtime have them too (README.md).
