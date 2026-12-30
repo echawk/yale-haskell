@@ -1,0 +1,25 @@
+-- import Prelude hiding (Monad(..)) hides the methods too
+module Main where
+import Prelude hiding ( Monad(..), Functor(..), Num(..), Foldable(..), Applicative(..), Semigroup(..), Monoid(..), Traversable(..), MonadFail(..) )
+a >>= b = 'a'
+a >> b = 'a'
+return x = 'r'
+fmap = 'f'
+a <$ b = 'b'
+a + b = 'c'
+negate = 'n'
+foldr = 'c'
+length = 'l'
+sum = 's'
+elem = 'e'
+pure = 'p'
+a <*> b = 'q'
+a *> b = 'w'
+liftA2 = 'z'
+a <> b = 'm'
+mempty = 'n'
+mconcat = 'v'
+traverse = 't'
+mapM = 'u'
+fail = 'x'
+main = print [1 >>= 2, 1 >> 2, return 1, fmap, 1 <$ 2, 1 + 2, negate, foldr, length, sum, elem, pure, 1 <*> 2, 1 *> 2, liftA2, 1 <> 2, mempty, mconcat, traverse, mapM, fail]

@@ -166,7 +166,7 @@
 					(dynamic *given-mp-constraints*))
 	 ;; (before the overloaded variables are collected: improvement may
 	 ;; unify them, Singleton a1 (NonEmpty a2) making a1 a2)
-	 (improve-mp-placeholders (dynamic *placeholders*))
+	 (improve-mp-placeholders (dynamic *placeholders*) all-vars)
 
 ;;; This generalizes the signatures of recursive decls.  First, the
 ;;; context of the declaration group is computed.  Any tyvar in the
@@ -180,7 +180,7 @@
 	      (when (and (ntyvar-context tyvar) (not (non-generic? tyvar)))
 		 (push tyvar overloaded-tyvars)))
 	   (reconcile-sig-contexts overloaded-tyvars sig-contexts)
-	   (improve-mp-placeholders (dynamic *placeholders*))
+	   (improve-mp-placeholders (dynamic *placeholders*) all-vars)
 	   (when (not (some (function var-signature) all-vars))
 	     (add-instance-mp-requirements))
 	   (setf mp-constraints
@@ -321,7 +321,7 @@
       ;; there is no signature to give them
       (improve-mp-placeholders/given (dynamic *placeholders*)
 				     (dynamic *given-mp-constraints*))
-      (improve-mp-placeholders (dynamic *placeholders*))
+      (improve-mp-placeholders (dynamic *placeholders*) all-vars)
       (let* ((all-tyvars (collect-tyvars lhs-type))
 	     (overloaded-tyvars '())
 	     (sig-mcontext? (some (lambda (v)

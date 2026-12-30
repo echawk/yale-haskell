@@ -781,6 +781,21 @@
 	      (improve-through-instance (tuple-2-1 found) (tuple-2-2 found) (cdr g) 8
 					(tuple-2-2 fd)))))))))
 
+;;; The type variables of the types of the bindings being generalized: un x
+;;; = d x with class a ~ Int => D a is D a => a -> String, its callers give
+;;; the dictionary.  Only a type that no use decides is improved.
+(define *binding-tyvars* '())
+
+;;; Whether unifying LEFT and RIGHT binds none of those.
+(define (keeps-binding-tyvars? left right)
+  ;; (nor an enclosing binding's, which may be its signature's)
+  (let ((bound? (lambda (v) (or (memq v (dynamic *binding-tyvars*))
+				 (non-generic? v)))))
+    (or (and (ntyvar? left) (not (funcall bound? left)))
+	(and (ntyvar? right) (not (funcall bound? right)))
+	(not (or (lisp:some bound? (ntype-free-tyvars left))
+		 (lisp:some bound? (ntype-free-tyvars right)))))))
+
 (define (superclass-equality-improvement class types)
   (when (class? class)
     (dolist (e (class-equalities class))
@@ -788,6 +803,7 @@
 	    (right (reduce-mp-type (instantiate-mp-template/ntype (cdr e) types))))
 	(when (and (not (stuck-family-app? left)) (not (stuck-family-app? right))
 		   (not (ntype-identical? left right))
+		   (keeps-binding-tyvars? left right)
 		   ;; (what disagrees is reported where the constraint is solved)
 		   (could-unify? left right 32))
 	  (type-unify left right '#f))))))
@@ -828,8 +844,14 @@
 	       (dolist (c (cons class (class-super* class)))
 		 (superclass-equality-improvement c (list type)))))))))
 
-(define (improve-mp-placeholders placeholders)
-  (improve-placeholders-by-superclasses placeholders)
+(define (improve-mp-placeholders placeholders . vars)
+  (dynamic-let ((*binding-tyvars*
+		 (if (pair? vars)
+		     (lisp:mapcan (lambda (v)
+				    (ntype-free-tyvars (remove-recursive-type (var-type v))))
+				  (car vars))
+		     '())))
+    (improve-placeholders-by-superclasses placeholders))
   (let ((mps '()))
     (dolist (p placeholders)
       (when (and (mp-placeholder? p)
