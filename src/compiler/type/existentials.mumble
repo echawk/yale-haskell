@@ -984,7 +984,21 @@
 		(eqv? (length (ntyapp-args t1)) (length (ntyapp-args t2))))
 	   (could-unify-list (cons (ntyapp-fun t1) (ntyapp-args t1))
 			     (cons (ntyapp-fun t2) (ntyapp-args t2)) depth env))
+	  ((and (ntyapp? t1) (ntycon? t2)) (could-unify-app-con t1 t2 depth env))
+	  ((and (ntyapp? t2) (ntycon? t1)) (could-unify-app-con t2 t1 depth env))
 	  (else 'fail))))
+
+;;; f a with T t1 .. tn: f is T t1 .. t(n-1).
+(define (could-unify-app-con app con depth env)
+  (let ((k (length (ntyapp-args app)))
+	(n (length (ntycon-args con))))
+    (if (or (> k n) (synonym? (ntycon-tycon con)))
+	'fail
+	(could-unify-list
+	 (cons (ntyapp-fun app) (ntyapp-args app))
+	 (cons (**ntycon (ntycon-tycon con) (list-head (ntycon-args con) (- n k)))
+	       (list-tail (ntycon-args con) (- n k)))
+	 depth env))))
 
 (define (monomorphic-to-signature? var type)
   (and (ntyvar? type) (ntyvar-read-only? type) (not (ntyvar-existential? type))

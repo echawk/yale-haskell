@@ -1,0 +1,12 @@
+<div class="main"><h1>Totals &amp; &quot;more&quot;</h1><ul><li class="small"><a href="/x">x</a>: 1</li><li class="big"><a href="/y&lt;z">y&lt;z</a>: 22</li></ul><p>122</p></div>
+<p>5</p><p>10</p><p>20</p>
+arith
+  + adds
+  + is commutative
+  - has no 7 (falsified by 7: expected 0, got 7)
+  nested
+running
+    + io
+lists
+  + sorts
+1 failed

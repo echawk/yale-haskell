@@ -195,3 +195,26 @@ family-equation-without-end.hs:12:1: error: [TYPE-ERROR]
    |
 12 | unapply (f :$ a) = case unapply f of App g as -> App g (a `Cons` as)
    | ^^^^^^^
+### constraint-of-another-match --ghc2021
+data G a where { G1 :: Num a => G a; H :: G a }
+f :: G a -> a -> a
+f g x = (case g of { G1 -> x + 1; H -> x }) + x
+h :: G a -> a -> a
+h G1 x = x + x
+h H x = x * x
+main = print (f G1 2, h G1 3)
+--- 1
+constraint-of-another-match.hs:3:45: error: [MISSING-CONSTRAINT]
+    The definition of `f' needs Num a, which its signature does not give.
+      Declared: f :: G a -> a -> a
+      Perhaps:  f :: Num a => G a -> a -> a
+  |
+3 | f g x = (case g of { G1 -> x + 1; H -> x }) + x
+  |                                             ^
+constraint-of-another-match.hs:6:11: error: [MISSING-CONSTRAINT]
+    The definition of `h' needs Num a, which its signature does not give.
+      Declared: h :: G a -> a -> a
+      Perhaps:  h :: Num a => G a -> a -> a
+  |
+6 | h H x = x * x
+  |           ^
