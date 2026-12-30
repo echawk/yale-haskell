@@ -260,6 +260,8 @@ was at the head of the default branch on 2026-12-24.
 | haskell-src-exts, pointfree | Haskell's parser and printer; point-free forms | its `tests/examples`; 12 expressions | same |
 | hsc2hs (haskell/hsc2hs) | `.hsc` files | direct, cross, no-compile and via-asm modes | same |
 | language-c (visq/language-c) | C's parser and type checker | its C files, four of its example programs | same |
+| genprimopcode, genapply (GHC 9.4.7's utils) | GHC's generators of its primops' modules and of its apply code | GHC's own primops.txt.pp: 19 and 2 outputs, 1.2 MB | same |
+| bsc (B-Lang-org/bsc) | the Bluespec compiler, 130,000 lines, with z3 for Yices | its library (128 files) and its test suite, whose expected outputs are its GHC build's (notes/YHS-3.28.md) | see notes/YHS-1.9.review.md |
 | lhs2TeX (kosmikus/lhs2tex) | literate Haskell to TeX | its examples in each style | same |
 | MicroHs (augustss/MicroHs) | a Haskell compiler | itself, and its 340 test programs | same combinators; itself in 1.6 times GHC's time |
 
