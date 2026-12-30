@@ -45,6 +45,11 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
 - **Signatures with gaps** (`f :: _ -> Int`): what the signature says is
   checked, and without PartialTypeSignatures the error names the type that
   belongs in each gap and prints the whole signature (YHS-1.18).
+- **Constraints for each type of a list** (sop-core's `All c xs`), functions
+  that take a class as an argument (`f @Show`), and arithmetic on type-level
+  numbers that works backwards (`x + 3 ~ 5`).  A recursive function under
+  `All Show xs` could show a value as another type's; it does not now
+  (YHS-1.19).
 - **Library writers' own type errors** (`TypeError`, GHC.TypeLits) are shown
   as written (YHS-1.17).
 - **Safe mode:** `YALE_HASKELL_SAFETY=1` or `3` compiles programs and
