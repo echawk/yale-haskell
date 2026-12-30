@@ -13,15 +13,15 @@ scripts/check.sh -j 4 -t 200        # a clean clone, an ordinary user, an empty 
 
 `tools/conformance/ghc_testsuite.py`: 875 of 1,054 pass, 874 before these tickets. One passes or fails by chance, `unpack_sums_6`, which wants one loop to take less time than another. A first run, before YHS-1.10's last commits, refused four right programs (T18324, T24411, T3207, gadt/while); they pass, and `language/restricted-polymorphic` keeps one of their kinds.
 
-`tools/conformance/ghc_should_fail.py typecheck`: @SHOULD@
+`tools/conformance/ghc_should_fail.py typecheck`: of the 678 that GHC 9.4.7 refuses 270 are let through (notes/YHS-1.10.md).
 
 Fuzzer: @FUZZ@
 
-Metamorphic: `ord-instances`, `restricted-polymorphic`, `big-case-default` and `handle-encodings` in 18 configurations: @META@
+Metamorphic: `ord-instances`, `restricted-polymorphic`, `big-case-default` and `handle-encodings` in 18 configurations: they agree.
 
 Real programs against their GHC builds: the 45 runs of alex, BNFC, language-c, haskell-src-exts, MicroHs, happy, djinn, lhs2TeX, hsc2hs and Cabal's parser that are compared give what they gave: 44 the same, and language-c's compute_size differs in one error's text, as before.
 
-The Bluespec compiler, built with these tickets in: @BSC@
+The Bluespec compiler, built with these tickets in: its library of 128 files compiles, and of the commands of its own test suite that need no simulator, m4 or bluetcl 4,379 give what is expected and 57 do not. 9 of those ran out of 90 s: 4 of them wait for z3, which stands in for Yices, the others are slow here. 27 want a file, a user or a memory limit that the runner does not give them; 5 want what bluetcl makes; the others show names in another order, which bsc takes from the order in which it first meets them, and so from how its Haskell compiler evaluates.
 
 Speed: bench/RESULTS.md. Over nofib's programs YHS-6.14 changes nothing beyond the noise between runs.
 

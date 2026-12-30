@@ -94,7 +94,7 @@ T4235 (the compiler itself failed), YHS-3.4d.
 ### Programs that should be refused
 
 `tools/conformance/ghc_should_fail.py` (YHS-1.10) goes the other way: of GHC's
-`typecheck/should_fail` programs that GHC 9.4.7 refuses, @ACC@ of @REJ@ are let
+`typecheck/should_fail` programs that GHC 9.4.7 refuses, 270 of 678 are let
 through.  Kinds are not checked (`Maybe Maybe`, `Monad Int =>`), unlifted
 types are ordinary ones, and conditions that only keep GHC's solver from
 looping are not asked for.

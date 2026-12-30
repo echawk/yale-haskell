@@ -137,6 +137,16 @@
 		  xp)
   (write (signature-type object) xp))
 
+;;; forall a b. C a => t (RankNTypes)
+(define-ast-printer forall-type (object xp)
+  (write-string "forall" xp)
+  (dolist (v (forall-type-tyvars object))
+    (write-char #\space xp)
+    (write-avarid v xp))
+  (write-string ". " xp)
+  (write-contexts (append (forall-type-context object) (forall-type-mcontext object)) xp)
+  (write (forall-type-type object) xp))
+
 ;;; C t1 ... tn (the types may be ASTs or ntypes)
 (define-ast-printer mp-context (object xp)
   (with-ast-block (xp)

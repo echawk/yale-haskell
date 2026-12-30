@@ -26,7 +26,7 @@ Each looks, when the argument, match or definition has been checked, whether its
 
 ## How much is still let through
 
-`tools/conformance/ghc_should_fail.py` compiles GHC's programs that should not type check. Of @REJ@ in typecheck/should_fail that GHC 9.4.7 refuses under GHC2021, @ACC@ were accepted (276 before this ticket). Most of those want kinds, which are not checked here beyond the number of arguments of a type constructor: `f :: Maybe Maybe`, `Monad Int =>`.
+`tools/conformance/ghc_should_fail.py` compiles GHC's programs that should not type check. Of the 678 in typecheck/should_fail that GHC 9.4.7 refuses under GHC2021, 270 are accepted (276 before this ticket). The compiler never ended on two of the others (a type family whose equation goes on for ever; `show` at `[Num a => a]`) and stopped with a Lisp error on three (deriving for a field with a `forall`); they get a message now. Most of those want kinds, which are not checked here beyond the number of arguments of a type constructor: `f :: Maybe Maybe`, `Monad Int =>`.
 
 ## Beside it
 

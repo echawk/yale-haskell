@@ -154,3 +154,44 @@ class-with-two-arguments.hs:1:6: error: [CLASS-ARITY]
   |
 1 | f :: Show a b => a -> b
   |      ^^^^
+### derive-with-forall-field --ghc2021
+data T = T (forall a. a -> a) deriving Show
+main = print 1
+--- 1
+derive-with-forall-field.hs:1:6: error: [CANNOT-DERIVE-INSTANCE]
+    Show cannot be derived for T: there is no instance Show (forall a. a -> a), which the field of T needs.
+  |
+1 | data T = T (forall a. a -> a) deriving Show
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+### instance-at-qualified-type --ghc2021
+main = putStrLn (show ([1, 2] :: [Num a => a]))
+--- 1
+instance-at-qualified-type.hs:1:23: error: [TYPE-ERROR]
+    The first argument of `show' has the wrong type.
+      Expected: [Num t1 => t1]
+      Actual:   [Num t1 => t1]
+    There is no instance Show (Num t1 => t1): the type has a context or a `forall'.
+  |
+1 | main = putStrLn (show ([1, 2] :: [Num a => a]))
+  |                       ^^^^^^^^^^^^^^^^^^^^^^^^
+### family-equation-without-end --ghc2021 -X TypeFamilyDependencies -X DataKinds -X UndecidableInstances
+import Data.Kind (Type)
+data AST (a :: Type) where
+  (:$) :: AST (a -> b) -> AST a -> AST b
+type family Args (as :: [Type]) (b :: Type) = (r :: Type) | r -> as b where
+  Args (a ': as) b = a -> Args as b
+data ASTs (as :: [Type]) where
+  Nil :: ASTs '[]
+  Cons :: AST a -> ASTs as -> ASTs (a ': as)
+data App b where
+  App :: AST (Args as b) -> ASTs as -> App b
+unapply :: AST b -> App b
+unapply (f :$ a) = case unapply f of App g as -> App g (a `Cons` as)
+main = print 1
+--- 1
+family-equation-without-end.hs:12:1: error: [TYPE-ERROR]
+    Finding out whether a type family's application is another type takes more
+    than 200 steps.
+   |
+12 | unapply (f :$ a) = case unapply f of App g as -> App g (a `Cons` as)
+   | ^^^^^^^

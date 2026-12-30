@@ -741,8 +741,9 @@
 		 (append (instance-mcontext inst)
 			 (list (**mp-context (**class/def class) (list type))))))
 	 '#t)
-	((tyapp? type)
-	 ;; Needs a context on an application of a type variable.
+	((or (tyapp? type) (not (tycon? type)))
+	 ;; Needs a context on an application of a type variable; or the
+	 ;; field's type has a forall.
 	 (signal-cannot-derive-instance
 	   (instance-class inst) (instance-algdata inst) class type)
 	 (setf (instance-ok? inst) '#f)

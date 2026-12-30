@@ -132,8 +132,12 @@
 (define (instance->string class type)
   (format '#f "~A ~A" (def-name class) (type->string/atomic type)))
 
+;;; (none is set where the module's last equations are decided: the message
+;;; has been printed, and that is all)
 (define (continue-from-type-error)
-  (funcall (car (dynamic *type-error-recovery*))))
+  (if (null? (dynamic *type-error-recovery*))
+      (abort-compilation)
+      (funcall (car (dynamic *type-error-recovery*)))))
 
 (define (remove-type-wrapper ty)
   (if (recursive-type? ty) (recursive-type-type ty) ty))
