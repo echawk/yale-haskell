@@ -917,7 +917,7 @@
 	   (def (and m (table-entry (module-symbol-table m) name))))
       (if (or (eq? def '#f) (not (var? def)))
 	  (fatal-error 'proc-needs-arrow
-	    "proc notation needs Control.Arrow: import it, or a module that does.")
+	    "proc notation needs Control.Arrow, which this module does not reach.")
 	  (setf (var-ref-var object) def))))
   (when (and (eq? (var-ref-var object) *undefined-def*)
 	     (eq? (var-ref-name object) '|%ip|))

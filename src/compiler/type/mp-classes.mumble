@@ -1323,6 +1323,7 @@
 	       (setf classes (cfam-component-classes
 			      (reduce-mp-type (car (mp-param-types param))) tyvar classes 8)))
 	      ((and (null? (cdr (mp-param-types param)))
+		    (null? (cdddr param))   ; (not a match's: existential-pcon)
 		    (eq? (prune (car (mp-param-types param))) tyvar))
 	       (push (mp-param-class param) classes)))))
     classes))

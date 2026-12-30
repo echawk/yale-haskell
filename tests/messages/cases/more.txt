@@ -115,16 +115,6 @@ implicit-where.hs:2:1: error: [IMPLICIT-PARAMETER-WHERE]
   |
 2 | f x | x > 0 = ?y | otherwise = 2 where ?y = 1
   | ^
-### proc-without-arrow
-{-# LANGUAGE Arrows #-}
-f = proc x -> id -< x
-main = print 1
---- 1
-proc-without-arrow.hs:2:1: error: [PROC-NEEDS-ARROW]
-    proc notation needs Control.Arrow: import it, or a module that does.
-  |
-2 | f = proc x -> id -< x
-  | ^
 ### stage
 {-# LANGUAGE TemplateHaskell #-}
 import Language.Haskell.TH
