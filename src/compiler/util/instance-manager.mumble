@@ -165,11 +165,22 @@
 		    (class-instances class-def))))
 
 (define (lookup-instance/type-1 alg-def class-def type)
-  (let ((all (lisp:remove-if-not
-	      (lambda (i) (and (eq? (instance-algdata i) alg-def) (instance-ok? i)))
-	      (class-instances class-def))))
-    (if (or (null? all) (null? (cdr all)))
-	(lookup-instance alg-def class-def)
+  (let* ((of-tycon (lisp:remove-if-not
+		    (lambda (i) (and (eq? (instance-algdata i) alg-def) (instance-ok? i)))
+		    (class-instances class-def)))
+	 ;; PolyKinds: Named Maybe is no instance at Maybe Int
+	 (all (if (ntycon? type)
+		  (lisp:remove-if-not
+		   (lambda (i) (eqv? (instance-head-arity i) (length (ntycon-args type))))
+		   of-tycon)
+		  of-tycon)))
+    (cond
+      ((and (null? all) (pair? of-tycon))
+       ;; (else the one there is, for the message)
+       (if (app-catch-all-instance class-def) '#f (car of-tycon)))
+      ((or (null? all) (null? (cdr all)))
+       (if (null? all) (lookup-instance alg-def class-def) (car all)))
+      (else
 	(let ((matching (lisp:remove-if-not
 			 (lambda (i) (instance-head-matches? i type)) all)))
 	  (if (null? matching)
@@ -178,7 +189,13 @@
 		(dolist (i (cdr matching))
 		  (when (> (instance-specificity i) (instance-specificity best))
 		    (setf best i)))
-		best))))))
+		best)))))))
+
+;;; How many arguments the type constructor of INST's head has.
+(define (instance-head-arity inst)
+  (if (null? (instance-head-args inst))
+      (length (instance-tyvars inst))
+      (length (instance-head-args inst))))
 
 (define (instance-specificity inst)
   (lisp:reduce (function +) (map (function ast-type-tycon-count)

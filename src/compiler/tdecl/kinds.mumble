@@ -154,21 +154,23 @@
 	 '*)
 	((tycon? type)
 	 (let ((def (tycon-def type)))
-	   (cond ((and (tycon-def? def) (algdata? def) (tuple-of-constraints? type def))
+	   (cond ((and (tycon-def? def) (algdata? def) (tuple-of-any-kind? type def))
 		  (dolist (a (tycon-args type)) (infer-kind a))
 		  '?)
 		 (else (apply-kind type (tycon-def-kind-now def) (tycon-args type))))))
 	(else '?)))
 
-;;; A tuple with a constraint in it is one: type C a = (Show a, F a).
-(define (tuple-of-constraints? type def)
+;;; A tuple with a constraint in it is one: type C a = (Show a, F a).  And
+;;; the parser drops the tick of a promoted one, '(Int, Maybe).
+(define (tuple-of-any-kind? type def)
   (and (algdata-real-tuple? def)
+       (or (module-extension? "DataKinds")
        (some (lambda (a)
 	       (and (tycon? a)
 		    (let ((d (tycon-def a)))
 		      (or (not (tycon-def? d))
 			  (and (synonym? d) (pair? (synonym-constraints d)))))))
-	     (tycon-args type))))
+	     (tycon-args type)))))
 
 (define (apply-kind type kind args)
   (let ((given 0))
