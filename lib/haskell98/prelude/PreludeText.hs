@@ -10,8 +10,8 @@ module	PreludeText (
 -- PreludeChar.hs).
 
 import PreludeChar(isSpace, isAlpha, isDigit, isAlphaNum, isUpper,
-		   isOctDigit, isHexDigit, ord, chr)
-import PreludeNumeric(lexDigits, readDec, readOct, readHex)
+		   isOctDigit, isHexDigit, digitToInt, ord, chr)
+import PreludeNumeric(readDec, readOct, readHex, scanBased, spanExponent)
 import PreludePrims(primErrorAt, primUnicodeIsSymbol)
 import PreludeArray(listArray, (!), assocs)
 
@@ -64,17 +64,15 @@ lex ('"':s)	 =  [('"':str, t)      | (str,t) <- lexString s]
 
 		    lexStrItem ('\\':'&':s) =  [("\\&",s)]
 		    lexStrItem ('\\':c:s) | isSpace c
-					   =  [("\\&",t) |
-					       '\\':t <-
-						   [dropWhile isSpace s]]
+					   =  [('\\':c:gap ++ "\\",t) |
+					       (gap,'\\':t) <- [span isSpace s]]
 		    lexStrItem s	   =  lexLitChar s
 
 lex (c:s) | isSingle c = [([c],s)]
 	  | isSym c    = [(c:sym,t)	  | (sym,t) <- [span isSym s]]
 	  | isAlpha c || c == '_'
 		       = [(c:nam,t)	  | (nam,t) <- [span isIdChar s]]
-	  | isDigit c  = [(c:ds++fe,t)	  | (ds,s)  <- [span isDigit s],
-					    (fe,t)  <- lexFracExp s	]
+	  | isDigit c  = [lexNumber (c:s)]
 	  | otherwise  = []    -- bad character
 	     where
 	      isSingle c =  c `elem` ",;()[]{}`"
@@ -82,16 +80,19 @@ lex (c:s) | isSingle c = [([c],s)]
 			    || primUnicodeIsSymbol c
 	      isIdChar c =  isAlphaNum c || c `elem` "_'"
 
-	      lexFracExp ('.':c:cs) | isDigit c
-			    = [('.':ds++e,u) | (ds,t) <- lexDigits (c:cs),
-					       (e,u)  <- lexExp t]
-	      lexFracExp s  = lexExp s
-
-	      lexExp (e:s) | e `elem` "eE"
-		       = [(e:c:ds,u) | (c:t)  <- [s], c `elem` "+-",
-						 (ds,u) <- lexDigits t] ++
-			 [(e:ds,t)   | (ds,t) <- lexDigits s]
-	      lexExp s = [("",s)]
+-- a number's text; as base's, with 0x1f and the like, and an e only where
+-- an exponent follows
+lexNumber	 :: String -> (String, String)
+lexNumber s	 =  case scanBased s of
+		      Just (_, t) -> (take (length s - length t) s, t)
+		      Nothing ->
+			case span isDigit s of
+			  (ds, '.':t@(c:_)) | isDigit c ->
+			    case span isDigit t of
+			      (fs, u) -> case spanExponent u of
+					   (e, v) -> (ds ++ '.' : fs ++ e, v)
+			  (ds, t) -> case spanExponent t of
+				       (e, u) -> (ds ++ e, u)
 
 lexLitChar	    :: ReadS String
 lexLitChar ('\\':s) =  map (prefix '\\') (lexEsc s)
@@ -100,19 +101,28 @@ lexLitChar ('\\':s) =  map (prefix '\\') (lexEsc s)
 	  lexEsc ('^':c:s) | c >= '@' && c <= '_'    = [(['^',c],s)]
 
 	  -- Numeric escapes
-	  lexEsc ('o':s)	       = [prefix 'o' (span isOctDigit s)]
-	  lexEsc ('x':s)	       = [prefix 'x' (span isHexDigit s)]
-	  lexEsc s@(d:_)   | isDigit d = [span isDigit s]
+	  lexEsc ('o':s)	       = [('o':ds,t) | (ds,t) <- code 8 isOctDigit s]
+	  lexEsc ('x':s)	       = [('x':ds,t) | (ds,t) <- code 16 isHexDigit s]
+	  lexEsc s@(d:_)   | isDigit d = code 10 isDigit s
 
-	  -- Very crude approximation to \XYZ.
-	  lexEsc s@(c:_)   | isUpper c = [span isCharName s]
+	  lexEsc s@(c:_)   | isUpper c = take 1 [(mne,t) | (_,mne) <- charNames,
+							   ([],t) <- [match mne s]]
 	  lexEsc _		       = []
 
-	  isCharName c	 = isUpper c || isDigit c
+	  -- digits, of a character there is
+	  code b isDig s = [(ds,t) | (ds@(_:_),t) <- [span isDig s], inCode b 0 ds]
+	  inCode :: Int -> Int -> String -> Bool
+	  inCode b n (d:ds) = let n' = n * b + digitToInt d
+			      in n' <= 1114111 && inCode b n' ds
+	  inCode _ _ []	    = True
 	  prefix c (t,s) = (c:t, s)
+
 
 lexLitChar (c:s)    =  [([c],s)]
 lexLitChar ""	    =  []
+
+charNames		:: [(Char, String)]
+charNames		=  ('\DEL', "DEL") : assocs asciiTab
 
 match			:: (Eq a) => [a] -> [a] -> ([a],[a])
 match (x:xs) (y:ys) | x == y  =  match xs ys
@@ -143,12 +153,11 @@ readLitChar ('\\':s)	=  readEsc s
 	readEsc ('^':c:s) | c >= '@' && c <= '_'
 			 = [(chr (ord c - ord '@'), s)]
 	readEsc s@(d:_) | isDigit d
-			 = [(chr n, t) | (n,t) <- readDec s]
-	readEsc ('o':s)  = [(chr n, t) | (n,t) <- readOct s]
-	readEsc ('x':s)	 = [(chr n, t) | (n,t) <- readHex s]
+			 = [(chr (fromInteger n), t) | (n,t) <- readDec s, n <= 1114111]
+	readEsc ('o':s)  = [(chr (fromInteger n), t) | (n,t) <- readOct s, n <= 1114111]
+	readEsc ('x':s)	 = [(chr (fromInteger n), t) | (n,t) <- readHex s, n <= 1114111]
 	readEsc s@(c:_) | isUpper c
-			 = let table = ('\DEL', "DEL") : assocs asciiTab
-			   in case [(c,s') | (c, mne) <- table,
+			 = case [(c,s') | (c, mne) <- charNames,
 					     ([],s') <- [match mne s]]
 			      of (pr:_) -> [pr]
 				 []	-> []

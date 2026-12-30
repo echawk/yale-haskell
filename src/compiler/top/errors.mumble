@@ -160,7 +160,12 @@
       text))
 
 (define (message-here text)
-  (placed-message (context-place (dynamic *context*)) text))
+  (placed-message (failure-place (context-place (dynamic *context*))) text))
+
+;;; Where a failed match in what is at PLACE is reported.
+
+(define (failure-place place)
+  (or (and place (source-pointer-inner place)) place))
 
 ;;; The line of the source at PLACE, the text there underlined (to the
 ;;; line's end if it goes on).  Nothing if the text is not at hand.

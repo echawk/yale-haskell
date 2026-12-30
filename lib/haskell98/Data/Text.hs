@@ -302,7 +302,7 @@ tails t = [drop i t | i <- [0 .. length t]]
 -- splitOn separator text
 splitOn :: Text -> Text -> [Text]
 splitOn (Text sep) (Text s)
-  | primTextLength sep == 0 = error "Data.Text.splitOn: empty delimiter"
+  | primTextLength sep == 0 = error "Data.Text.splitOn: empty input"
   | otherwise = fromList (primTextSplitOn sep s)
 
 split :: (Char -> Bool) -> Text -> [Text]

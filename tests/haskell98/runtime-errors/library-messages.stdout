@@ -1,0 +1,101 @@
+u1: ! Prelude.Enum.().succ: bad argument
+u2: ! Prelude.Enum.().pred: bad argument
+u3: ! Prelude.Enum.().toEnum: bad argument
+b1: ! Prelude.Enum.Bool.succ: bad argument
+b2: ! Prelude.Enum.Bool.pred: bad argument
+b3: ! Prelude.Enum.Bool.toEnum: bad argument
+o1: ! Prelude.Enum.Ordering.succ: bad argument
+o2: ! Prelude.Enum.Ordering.pred: bad argument
+o3: ! Prelude.Enum.Ordering.toEnum: bad argument
+c1: ! Prelude.Enum.Char.succ: bad argument
+c2: ! Prelude.Enum.Char.pred: bad argument
+c3: ! Prelude.chr: bad argument: (-1)
+c4: ! Prelude.chr: bad argument: (-5)
+i1: ! Prelude.Enum.succ{Int}: tried to take `succ' of maxBound
+i2: ! Prelude.Enum.pred{Int}: tried to take `pred' of minBound
+w1: ! Enum.succ{Word}: tried to take `succ' of maxBound
+w2: ! Enum.pred{Word}: tried to take `pred' of minBound
+w3: ! Enum.toEnum{Word}: tag (-1) is outside of bounds (0,18446744073709551615)
+w4: ! Enum.toEnum{Word8}: tag (300) is outside of bounds (0,255)
+w5: ! Enum.toEnum{Int8}: tag (300) is outside of bounds (-128,127)
+d1: ! succ{C}: tried to take `succ' of last tag in enumeration
+d2: ! pred{C}: tried to take `pred' of first tag in enumeration
+d3: ! toEnum{C}: tag (7) is outside of enumeration's range (0,2)
+d4: ! toEnum{C}: tag (-7) is outside of enumeration's range (0,2)
+d5: ! Error in array index
+d6: ! Prelude.read: no parse
+r1: ! Prelude.read: no parse
+r2: ! Prelude.read: no parse
+r3: Left "Prelude.read: no parse"
+r4: Left "Prelude.read: no parse"
+e1: ! Negative exponent
+e2: 0.5
+e3: ! arithmetic overflow
+e4: ! arithmetic overflow
+e5: ! Negative exponent
+a1: ! Ix{Integer}.index: Index (5) out of range ((0,3))
+a2: ! Ix{Char}.index: Index ('z') out of range (('a','c'))
+a3: ! Error in array index
+a4: ! Ix{Integer}.index: Index (5) out of range ((0,3))
+a5: ! (Array.!): undefined array element
+a6: ! Ix{Int}.index: Index (9) out of range ((0,3))
+a7: ! Error in array index
+a8: ! Error in array index
+a9: ! Error in array index
+l1: ! Prelude.head: empty list
+l2: ! Prelude.tail: empty list
+l3: ! Prelude.last: empty list
+l4: ! Prelude.init: empty list
+l5: ! Prelude.maximum: empty list
+l6: ! Prelude.minimum: empty list
+l7: ! Prelude.foldr1: empty list
+l8: ! Prelude.foldl1: empty list
+l9: ! Prelude.!!: index too large
+l10: ! Prelude.!!: negative index
+l11: ! Prelude.cycle: empty list
+l12: ! maximum: empty structure
+l13: ! foldr1: empty structure
+l14: ! foldl1: empty structure
+l15: ! Data.Foldable.minimum (for Data.Map): empty map
+m1: ! Maybe.fromJust: Nothing
+m2: ! Map.!: given key is not an element in the map
+m3: ! Map.findMin: empty map has no minimal element
+m4: ! Map.findMax: empty map has no maximal element
+m5: ! Map.elemAt: index out of range
+m6: ! Map.findIndex: element is not in the map
+m7: ! Map.deleteFindMin: can not return the minimal element of an empty map
+m8: ! IntMap.!: key 2 is not an element of the map
+m9: ! findMin: empty map has no minimal element
+s1: ! Set.findMin: empty set has no minimal element
+s2: ! Set.elemAt: index out of range
+s3: ! Set.deleteFindMax: can not return the maximal element of an empty set
+s4: ! index out of bounds in call to: Data.Sequence.index 4
+s5: ! NonEmpty.fromList: empty list
+s6: ! Set.findIndex: element is not in the set
+y1: ! Data.ByteString.head: empty ByteString
+y2: ! Data.ByteString.last: empty ByteString
+y3: ! Data.ByteString.index: index too large: 7, length = 2
+y4: ! Data.ByteString.maximum: empty ByteString
+y5: ! Data.ByteString.tail: empty ByteString
+y6: ! Data.ByteString.foldl1: empty ByteString
+n1: ! Char.intToDigit: not a digit 16
+n2: ! Char.digitToInt: not a digit 'x'
+n3: ! Numeric.showIntAtBase: applied to negative number -1
+n4: ! Numeric.showIntAtBase: applied to negative number -1
+n6: ! Numeric.showIntAtBase: applied to negative number -3
+n7: ! Ratio has zero denominator
+n8: ! Ratio has zero denominator
+n9: (-269653970229347386159395778618353710042696546841345985910145121736599013708251444699062715983611304031680170819807090036488184653221624933739271145959211186566651840137298227914453329401869141179179624428127508653257226023513694322210869665811240855745025766026879447359920868907719574457253034494436336205824) % 1
+n10: ! arithmetic underflow
+n11: ! arithmetic underflow
+n12: ! toEnum: unexpected negative Int
+n13: ! arithmetic underflow
+n14: ! arithmetic underflow
+n15: ! arithmetic underflow
+n16: ! Prelude.read: no parse
+n17: []
+n18: ! Prelude.chr: bad argument: 1099511627776
+n19: (0,0,-1)
+n20: ! arithmetic overflow
+n21: 0
+n22: -128

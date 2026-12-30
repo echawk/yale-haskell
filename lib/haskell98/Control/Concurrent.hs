@@ -1,8 +1,8 @@
 -- Control.Concurrent (base).  A forked thread is a host thread
 -- (bordeaux-threads: src/base/concurrent-runtime.lisp), and the main
 -- thread's end ends the program, as with GHC's threaded runtime.  An
--- exception that escapes a thread is reported on stderr (ThreadKilled
--- silently).
+-- exception that escapes a thread is reported on stderr (not ThreadKilled
+-- and that nothing can wake it).
 module Control.Concurrent (
     ThreadId, myThreadId, forkIO, forkFinally, forkIOWithUnmask, forkOS,
     forkOSWithUnmask, forkOnWithUnmask,
@@ -21,7 +21,9 @@ import Control.Concurrent.QSem
 import Control.Concurrent.QSemN
 import STMBase (STM, atomically, retry, throwSTM, newTVarIO, readTVar, writeTVar)
 import Control.Exception (SomeException, AsyncException(ThreadKilled), try,
+                          BlockedIndefinitelyOnMVar(..), BlockedIndefinitelyOnSTM(..),
                           throwTo, fromException, mask, mask_, bracket_)
+import System (getProgName)
 import System.IO (hPutStrLn, stderr)
 import ParallelPrims (primNumCapabilities)
 import ConcurrentPrims (primForkThread, primThreadDelay, primYield,
@@ -37,7 +39,10 @@ forkIO act = fmap ThreadId (primForkThread (try act >>= report))
   where
     report (Left e)
       | Just ThreadKilled <- fromException e = return ()
-      | otherwise = hPutStrLn stderr ("<thread>: " ++ show (e :: SomeException))
+      | Just BlockedIndefinitelyOnMVar <- fromException e = return ()
+      | Just BlockedIndefinitelyOnSTM <- fromException e = return ()
+      | otherwise = do name <- getProgName
+                       hPutStrLn stderr (name ++ ": " ++ show (e :: SomeException))
     report (Right ()) = return ()
 
 forkFinally :: IO a -> (Either SomeException a -> IO ()) -> IO ThreadId

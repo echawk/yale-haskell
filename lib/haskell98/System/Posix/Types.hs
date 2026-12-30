@@ -38,7 +38,7 @@ instance Enum Fd where
   fromEnum (Fd a) = fromEnum a
 
 instance Integral Fd where
-  quotRem (Fd a) (Fd b) = let (q, r) = quotRem a b in (Fd q, Fd r)
+  quotRem (Fd a) (Fd b) = case quotRem a b of { (q, r) -> (Fd q, Fd r) }
   toInteger (Fd a) = toInteger a
 
 -- as its CInt (network's control messages hold descriptors)

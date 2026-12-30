@@ -158,6 +158,9 @@
     "showParen" "lex" "readParen" "reads"
     "primShowBinInt" "primReadBinSmallInt"
     "error" "primErrorAt" "primSharedString"
+    ;; Haskell 98 only: errors of derived Ix and Enum instances
+    "hopelessIndexError" "derivedSuccText" "derivedPredText"
+    "derivedToEnumText"
     "primIntegerToInt" "primIntToInteger"
     "primRationalToFloat" "primRationalToDouble"
     "primFloatToRational" "primDoubleToRational"

@@ -39,7 +39,7 @@ system cmd              =  primSystem cmd `thenIO` \n ->
 exitWith                :: ExitCode -> IO a
 exitWith ExitSuccess    =  primExitWith 0
 exitWith (ExitFailure n)
-  | n == 0              =  error "exitWith: ExitFailure 0"
+  | n == 0              =  primExitFailureZero
   | otherwise           =  primExitWith n
 
 exitFailure             :: IO a

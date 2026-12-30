@@ -254,7 +254,8 @@
 	 (valdef (make valdef (lhs pat) (definitions (list single)))))
     (when (pair? binding-views)
       (setf (lisp:gethash valdef *binding-views*) binding-views))
-    (setf (ast-node-line-number single) start-line)
+    ;; the whole equation, where its patterns fail; the name, elsewhere
+    (setf (ast-node-line-number single) (place-up-to-here start-line))
     (setf (ast-node-line-number valdef) start-line)
     valdef))
 

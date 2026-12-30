@@ -99,9 +99,12 @@ foldr' f = C.foldr' (onW f)
 sort :: ByteString -> ByteString
 sort = pack . L.sort . unpack
 
+emptyError :: String -> a
+emptyError f = error ("Data.ByteString." ++ f ++ ": empty ByteString")
+
 foldl1, foldr1 :: (Word8 -> Word8 -> Word8) -> ByteString -> Word8
-foldl1 f b = P.foldl1 f (unpack b)
-foldr1 f b = P.foldr1 f (unpack b)
+foldl1 f b = if null b then emptyError "foldl1" else P.foldl1 f (unpack b)
+foldr1 f b = if null b then emptyError "foldr1" else P.foldr1 f (unpack b)
 
 concatMap :: (Word8 -> ByteString) -> ByteString -> ByteString
 concatMap f = C.concatMap (onW f)

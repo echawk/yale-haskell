@@ -151,13 +151,17 @@
 ;;; Environment
 ;;;=====================================================================
 
+;;; exitWith (ExitFailure 0), in base's words.
+(define (prim.exit-failure-zero)
+  (raise-io-error 'invalid-argument "exitWith" "ExitFailure 0"))
+
 ;;; primGetEnv :: String -> IO String; isDoesNotExistError if unset.
 (define (prim.get-env name)
   (let ((value  (getenv name)))
     (if value
 	value
-	(raise-io-error 'does-not-exist "getEnv"
-			(format '#f "no environment variable ~a" name)))))
+	(raise-io-error 'does-not-exist (string-append name ": getEnv")
+			"no environment variable"))))
 
 
 ;;;=====================================================================

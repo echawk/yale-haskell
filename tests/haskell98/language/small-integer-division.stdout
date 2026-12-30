@@ -1,0 +1,88 @@
+Int
+divMod caught divide by zero
+quotRem caught divide by zero
+div caught divide by zero
+mod caught divide by zero
+quot caught divide by zero
+rem caught divide by zero
+Int8
+divMod caught divide by zero
+quotRem caught divide by zero
+div caught divide by zero
+mod caught divide by zero
+quot caught divide by zero
+rem caught divide by zero
+Int16
+divMod caught divide by zero
+quotRem caught divide by zero
+div caught divide by zero
+mod caught divide by zero
+quot caught divide by zero
+rem caught divide by zero
+Int32
+divMod caught divide by zero
+quotRem caught divide by zero
+div caught divide by zero
+mod caught divide by zero
+quot caught divide by zero
+rem caught divide by zero
+Int64
+divMod caught divide by zero
+quotRem caught divide by zero
+div caught divide by zero
+mod caught divide by zero
+quot caught divide by zero
+rem caught divide by zero
+Word8
+divMod caught divide by zero
+quotRem caught divide by zero
+div caught divide by zero
+mod caught divide by zero
+quot caught divide by zero
+rem caught divide by zero
+Word16
+divMod caught divide by zero
+quotRem caught divide by zero
+div caught divide by zero
+mod caught divide by zero
+quot caught divide by zero
+rem caught divide by zero
+Word32
+divMod caught divide by zero
+quotRem caught divide by zero
+div caught divide by zero
+mod caught divide by zero
+quot caught divide by zero
+rem caught divide by zero
+Word64
+divMod caught divide by zero
+quotRem caught divide by zero
+div caught divide by zero
+mod caught divide by zero
+quot caught divide by zero
+rem caught divide by zero
+Word
+divMod caught divide by zero
+quotRem caught divide by zero
+div caught divide by zero
+mod caught divide by zero
+quot caught divide by zero
+rem caught divide by zero
+Integer
+divMod caught divide by zero
+quotRem caught divide by zero
+div caught divide by zero
+mod caught divide by zero
+quot caught divide by zero
+rem caught divide by zero
+Natural
+divMod caught divide by zero
+quotRem caught divide by zero
+div caught divide by zero
+mod caught divide by zero
+quot caught divide by zero
+rem caught divide by zero
+caught Ratio has zero denominator
+[0,0]
+19
+((-3,-1),(-4,1),(28,4),(1844674407370955161,5),(-922337203685477580,-8))

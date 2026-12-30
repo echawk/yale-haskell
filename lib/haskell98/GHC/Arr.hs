@@ -8,15 +8,10 @@ module GHC.Arr (
   ) where
 
 import Data.Array
+import GHC.Ix (unsafeIndex, unsafeRangeSize)
 import Data.Array.Base (STArray, boundsSTArray, numElementsSTArray,
   unsafeReadSTArray, unsafeWriteSTArray, freezeSTArray, unsafeFreezeSTArray,
   thawSTArray, unsafeThawSTArray)
-
-unsafeIndex :: Ix i => (i, i) -> i -> Int
-unsafeIndex = index
-
-unsafeRangeSize :: Ix i => (i, i) -> Int
-unsafeRangeSize = rangeSize
 
 unsafeAt :: Ix i => Array i e -> Int -> e
 unsafeAt a n = elems a !! n

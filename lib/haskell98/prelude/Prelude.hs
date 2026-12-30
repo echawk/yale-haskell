@@ -108,7 +108,7 @@ x `power` n | n > 0	=  f x (n-1) x
 		         f x n y = g x n  where
 			           g x n | even n  = g (x*x) (n `quot` 2)
 				         | otherwise = f x (n-1) (x*y)
-_ `power` _		= error "Prelude.^: negative exponent"
+_ `power` _		= error "Negative exponent"
 
 (^^)		:: (Fractional a, Integral b) => a -> b -> a
 x ^^ n		=  if n >= 0 then x^n else recip (x^(-n))

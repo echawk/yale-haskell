@@ -8,6 +8,7 @@ interface SystemPrims where
 primGetArgs     :: IO [String]
 primGetProgName :: IO String
 primGetEnv      :: String -> IO String
+primExitFailureZero :: IO a
 primSystem      :: String -> IO Int
 primExitWith    :: Int -> IO a
 
@@ -15,6 +16,7 @@ primExitWith    :: Int -> IO a
 primGetArgs     :: LispName("prim.get-args")
 primGetProgName :: LispName("prim.get-prog-name")
 primGetEnv      :: LispName("prim.get-env")
+primExitFailureZero :: LispName("prim.exit-failure-zero")
 primSystem      :: LispName("prim.system")
 primExitWith    :: LispName("prim.exit-with")
 #-}

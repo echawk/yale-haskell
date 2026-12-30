@@ -217,7 +217,7 @@ scanl f q xs		=  q : (case xs of
 
 scanl1			:: (a -> a -> a) -> [a] -> [a]
 scanl1 f (x:xs)		=  scanl f x xs
-scanl1 _ []		=  error "Prelude.scanl1: empty list"
+scanl1 _ []		=  []
 {-# scanl1 :: Inline #-}
 
 
@@ -251,7 +251,7 @@ scanr1			:: (a -> a -> a) -> [a] -> [a]
 scanr1 f  [x]		=  [x]
 scanr1 f  (x:xs)	=  f x q : qs
 			   where qs@(q:_) = scanr1 f xs 
-scanr1 _ []		=  error "Prelude.scanr1: empty list"
+scanr1 _ []		=  []
 {-# scanr1  :: Inline #-}
 
 
@@ -276,6 +276,7 @@ repeat x		= build (\ c n -> let r = c x r in r)
 -- on infinite lists.
 
 cycle			:: [a] -> [a]
+cycle []		=  error "Prelude.cycle: empty list"
 cycle xs		=  xs' where xs' = xs ++ xs'
 
 

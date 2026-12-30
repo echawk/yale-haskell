@@ -97,15 +97,13 @@
 	(loc   (haskell-io-error-location c))
 	(desc  (haskell-io-error-description c))
 	(file  (haskell-io-error-filename c)))
-    (if (eq? kind 'user)
-	(format '#f "user error (~a)" desc)
-	(format '#f "~a~a~a~a"
-		(if file (format '#f "~a: " file) "")
-		(if (and loc (not (string=? loc ""))) (format '#f "~a: " loc) "")
-		(io-error-kind-text kind)
-		(if (and desc (not (string=? desc "")))
-		    (format '#f " (~a)" desc)
-		    "")))))
+    (format '#f "~a~a~a~a"
+	    (if file (format '#f "~a: " file) "")
+	    (if (and loc (not (string=? loc ""))) (format '#f "~a: " loc) "")
+	    (io-error-kind-text kind)
+	    (if (and desc (not (string=? desc "")))
+		(format '#f " (~a)" desc)
+		""))))
 
 (define (make-io-error kind location description filename handle)
   (lisp:make-condition 'haskell-io-error
@@ -381,14 +379,11 @@
 		 (haskell-io-error-filename err) (haskell-io-error-handle err)))
 
 ;;; primAnnotateIOError :: IOErrorObj -> String -> Bool -> HandleObj -> Bool -> String -> IOErrorObj
-;;;   annotateIOError: the location is prefixed to the error's own; the
-;;;   handle and file name are added where the error has none.
+;;;   annotateIOError, as base's (not the Report's, which prefixes the
+;;;   location and keeps the error's own handle and file name).
 (define (prim.annotate-io-error err location has-handle? handle has-file? file)
-  (let ((old  (haskell-io-error-location err)))
-    (make-io-error (haskell-io-error-kind err)
-		   (cond ((or (not old) (string=? old "")) location)
-			 ((string=? location "") old)
-			 (else (string-append location ": " old)))
-		   (haskell-io-error-description err)
-		   (or (haskell-io-error-filename err) (if has-file? file '#f))
-		   (or (haskell-io-error-handle err) (if has-handle? handle '#f)))))
+  (make-io-error (haskell-io-error-kind err)
+		 location
+		 (haskell-io-error-description err)
+		 (if has-file? file (haskell-io-error-filename err))
+		 (if has-handle? handle (haskell-io-error-handle err))))
