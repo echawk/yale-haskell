@@ -13,6 +13,7 @@
 #                   scripts/ratchet-baseline.txt
 #   - haskell98     make test, on tests/haskell98
 #   - messages      tests/messages/run-tests: wrong programs and what is said
+#   - cache         tests/cache/run-tests: one module of several compiled again
 #   - haskell-1.2   make haskell-1.2, then tests/run-tests tests/haskell-1.2
 #   - embed         make embed-test
 #   - liquid        make liquid-test (its solver tests are skipped without Z3)
@@ -33,7 +34,7 @@
 cd "$(dirname "$0")/.." || exit 2
 export YALE_HASKELL_LINT="${YALE_HASKELL_LINT-1}"
 
-stages="shellcheck build ratchet haskell98 messages haskell-1.2 embed liquid"
+stages="shellcheck build ratchet haskell98 messages cache haskell-1.2 embed liquid"
 
 usage() {
   echo "usage: scripts/check.sh [--quick | --ratchet] [--skip STAGE]... [-j JOBS] [-t SECONDS]" >&2
@@ -74,7 +75,7 @@ stage() {
     record skip "$name" - "--skip $name"
     return
   fi
-  if [ "$built" = no ] && is_in "$name" "ratchet haskell98 messages haskell-1.2 embed"; then
+  if [ "$built" = no ] && is_in "$name" "ratchet haskell98 messages cache haskell-1.2 embed"; then
     record skip "$name" - "the build failed"
     return
   fi
@@ -143,6 +144,7 @@ case $mode in
   full)
     stage haskell98 make test TESTFLAGS="$testflags tests/haskell98"
     stage messages tests/messages/run-tests
+    stage cache tests/cache/run-tests
     stage haskell-1.2 haskell12_stage
     stage embed make embed-test
     stage liquid tools/bound 900 make liquid-test ;;

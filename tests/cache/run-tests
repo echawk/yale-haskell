@@ -20,7 +20,7 @@ for t in "$@"; do
       *) echo "-- changed" >> "$work/$step.hs"; sleep 1.1;;
     esac
     # an empty cache of its own holds the library's units too
-    (cd "$t" && YALE_HASKELL_CACHE_DIR="$cache" timeout "${TEST_TIMEOUT:-120}" "$yh" "$work/Main.hs" </dev/null) > "$work/out" 2>&1
+    (cd "$t" && YALE_HASKELL_CACHE_DIR="$cache" timeout "${TEST_TIMEOUT:-120}" "$yh" --modern-prelude "$work/Main.hs" </dev/null) > "$work/out" 2>&1
     if ! cmp -s "$work/out" "$t/stdout"; then
       ok=0
       echo "FAIL  tests/cache/$t ($step)"
