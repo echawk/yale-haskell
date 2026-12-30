@@ -1,0 +1,7 @@
+Person {pname = "ann", age = 3, tags = [True]}
+Person {pname = Just "bob", age = Nothing, tags = Just []}
+["1","\"dflt\"","True","()"]
+Nothing
+Just ["1","\"dflt\"","True","()"]
+2
+["1","\"k\"","True","()"]

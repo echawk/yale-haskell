@@ -379,7 +379,7 @@
 			     ;; is given there: Top's Heuristic field gives
 			     ;; Show info, from HasTypeGraph m info)
 			     (let ((local (local-given-classes-at-tyvar type)))
-			       (lisp:remove-if (lambda (c) (memq c local)) classes)))))
+			       (lisp:remove-if (lambda (c) (given-or-superclass? c local)) classes)))))
 	    (if (null? (ntyvar-context type))
 		(setf (ntyvar-context type) classes)
 		(setf (ntyvar-context type)
@@ -395,7 +395,7 @@
 	       ;; type: Given Int in reflection's give 5 (given + 1))
 	       (let ((local (local-given-classes-at-type etype)))
 		 (propagate-contexts-1
-		  etype (lisp:remove-if (lambda (c) (memq c local)) classes))))
+		  etype (lisp:remove-if (lambda (c) (given-or-superclass? c local)) classes))))
 	      (else
 	       ;; a family application that reduced to a variable
 	       (propagate-contexts/inner etype classes))))))))
@@ -449,6 +449,11 @@
       ;; chosen, even the only one for the type constructor
       'OK
       (propagate-single-class/instance type class)))
+
+(predefine (qc-head-gives? hclass class))   ; in mp-classes.mumble
+
+(define (given-or-superclass? class given)
+  (lisp:some (lambda (g) (qc-head-gives? g class)) given))
 
 ;;; The signature's given constraints, and those of the matches and
 ;;; polymorphic arguments around (Monad (t m) of a constructor's context),
