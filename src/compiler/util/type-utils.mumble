@@ -552,7 +552,11 @@
 		;; stuck: perhaps a given constraint's equality superclass
 		;; decides it (ListLike text char: Item text is char)
 		(when (eq? r 'stuck)
-		  (setf r (given-family-reduction type))
+		  ;; (C m ~ (,) decides C m a b too)
+	  (setf r (given-family-reduction
+		   (if (> (length args) arity)
+		       (**ntycon family (list-head args arity))
+		       type)))
 		  ;; (not into a cycle of given equalities, which leave it as
 		  ;; it is: given-reduction-cycles?)
 		  (when (and (not (eq? r 'stuck))

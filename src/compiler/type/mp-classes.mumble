@@ -1829,6 +1829,12 @@
 ;;; parameter of the class agrees at every position where the wanted
 ;;; types are not a bare type variable, it is the one: unified with it.
 
+;;; Whether variable V is in the type of a GADT constructor matched around:
+;;; xs1 where x :* xs matched NP (x1 ': xs1), a type of its own that is not xs.
+(define (gadt-index-tyvar? v)
+  (lisp:some (lambda (r) (occurs-in-type v (prune (cdr r))))
+	     (dynamic *gadt-index-refinements*)))
+
 (define (find-only-mp-param params class types)
   (let ((candidates
 	 (lisp:remove-if-not
@@ -1836,7 +1842,8 @@
 	    (and (eq? (mp-param-class param) class)
 		 (every (lambda (pt wt)
 			  (let ((wt (prune wt)))
-			    (or (and (ntyvar? wt) (not (ntyvar-read-only? wt)))
+			    (or (and (ntyvar? wt) (not (ntyvar-read-only? wt))
+				     (not (gadt-index-tyvar? wt)))
 				(mp-type-equal? pt wt))))
 			(mp-param-types param) types)))
 	  params)))
@@ -2317,7 +2324,11 @@
 (define (add-instance-mp-requirements)
   (dolist (p (dynamic *placeholders*))
     (when (and (not (mp-placeholder? p)) (eq? (placeholder-exp p) '#f))
-      (instance-mp-requirements (placeholder-class p) (placeholder-tyvar p) p 3))))
+      ;; (what a polymorphic argument's context gives there, it gives to
+      ;; these too)
+      (dynamic-let ((*local-mp-params* (append (placeholder-given-locals p)
+					       (dynamic *local-mp-params*))))
+	(instance-mp-requirements (placeholder-class p) (placeholder-tyvar p) p 3)))))
 
 (define (instance-mp-requirements class type p depth)
   (let ((type (reduce-mp-type type)))
