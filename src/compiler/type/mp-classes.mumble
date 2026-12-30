@@ -1372,10 +1372,9 @@
   (lisp:some
    (lambda (p)
      (and (not (mp-placeholder? p))
-	  (is-type? 'dict-placeholder p)
+	  (or (is-type? 'dict-placeholder p) (is-type? 'method-placeholder p))
 	  (not (null? (placeholder-given-locals p)))
-	  (or (eq? (placeholder-class p) class)
-	      (memq class (class-super* (placeholder-class p))))
+	  (qc-head-gives? (placeholder-class p) class)
 	  (eq? (prune (placeholder-tyvar p)) tyvar)
 	  (context-implies?
 	   (dynamic-let ((*local-mp-params* (placeholder-given-locals p)))
@@ -1581,6 +1580,9 @@
 
 ;;; TY: the constraint type of class C at ARGS, or '#f where only those are at
 ;;; hand.
+(predefine (qc-head-gives? hclass class))
+(predefine (qc-head-dict code hclass class))
+
 (define (cfam-find-component-1 ty c args class types exp depth)
       (cond ((and c (eq? c class) (eqv? (length args) (length types))
 		  (every (function mp-type-equal?) args types))
@@ -1589,10 +1591,10 @@
 	     exp)
 	    ((and c (class? c) (eq? (length types) 1) (eqv? (length args) 1)
 		  (null? (cdr (class-tyvars class)))
-		  (memq class (class-super* c))
+		  (qc-head-gives? c class)
 		  (mp-type-equal? (car args) (car types)))
 	     ;; a subclass's dictionary (Ord a gives Eq a)
-	     (**dsel/dict c class exp))
+	     (qc-head-dict exp c class))
 	    ((and c (> depth 0) (class-constraint-family c))
 	     ;; a constraint family's, reduced
 	     (let ((r (prune (expand-ntype-synonym/gadt (**ntycon (class-constraint-family c) args)))))
@@ -1628,6 +1630,13 @@
 	     (**tuple/l (map (lambda (a) (cfam-dict-exp a p d decls)) (ntycon-args ty))))
 	    ((and class (not (null? args)))
 	     (constraint-evidence class args p d decls))
+	    ;; c t, c a variable of the signature (AllB c Inner is c Bool)
+	    ((and (ntyapp? ty) (prelude-modern-def '|ConstraintApply|))
+	     (let ((q (**mp-placeholder (prelude-modern-def '|ConstraintApply|) (list ty) '#f
+					(placeholder-enclosing-decls p)
+					(placeholder-overloaded-var p))))
+	       (setf (car d) (process-placeholder q (car d) decls))
+	       q))
 	    (else
 	     (phase-error 'unresolved-mp-constraint
 	       "The constraint ~A, from ~A, is not a class's."
