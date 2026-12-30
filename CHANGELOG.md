@@ -74,7 +74,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   not defined is now an error.
 - **`-fdefer-type-errors`** and `-fdefer-typed-holes`: a type error is a
   warning, and an error when the program comes to it.
-- **GHC's testsuite:** 876 of the 1,054 programs that
+- **GHC's testsuite:** 875 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**

@@ -62,11 +62,11 @@ before CPP and the base libraries).  real + gc + shootout: 40 pass.
     `Data.Bits` stand-in, is included instead.
   - calendar and knights pass through it too.
 
-## GHC's testsuite: what still fails (2026-12-29)
+## GHC's testsuite: what still fails (2026-12-30)
 
-YHS-3.2, YHS-3.11 to YHS-3.26.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
-`compile_and_run` tests: 874 of 1,054 pass (599 before YHS-3.3, 720 before YHS-3.11, 775 before YHS-3.15, 794 before YHS-3.16, 802 before YHS-3.17, 842 before YHS-3.18;
-doc/harness/baselines.md).  Of the other 180:
+YHS-3.2, YHS-3.11 to YHS-3.28.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
+`compile_and_run` tests: 875 of 1,054 pass (599 before YHS-3.3, 720 before YHS-3.11, 775 before YHS-3.15, 794 before YHS-3.16, 802 before YHS-3.17, 842 before YHS-3.18;
+doc/harness/baselines.md).  Of the other 179:
 
 | Tests, about | Cause | Example | Where |
 |---|---|---|---|
@@ -90,6 +90,14 @@ Four that were faults of the compiler rather than missing features are
 fixed: T2985 (`(Num a, Num b, a ~ b) =>`: wrong code) and gadt2 (a literal
 under a constructor that brings its class: rejected), YHS-3.4c; T5759 and
 T4235 (the compiler itself failed), YHS-3.4d.
+
+### Programs that should be refused
+
+`tools/conformance/ghc_should_fail.py` (YHS-1.10) goes the other way: of GHC's
+`typecheck/should_fail` programs that GHC 9.4.7 refuses, @ACC@ of @REJ@ are let
+through.  Kinds are not checked (`Maybe Maybe`, `Monad Int =>`), unlifted
+types are ordinary ones, and conditions that only keep GHC's solver from
+looping are not asked for.
 
 ## GHC extensions and modern base (2026-10-10; 2026-10-11)
 
