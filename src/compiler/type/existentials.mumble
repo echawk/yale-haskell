@@ -694,6 +694,14 @@
 			   env)))
 		  (and b (prune (car b)))))))))
 
+;;; What the matches around make of TYPE, a type family's application, or #f
+;;; when it is still one.
+(define (gadt-refined-type type)
+  (and (not (null? (dynamic *gadt-index-refinements*)))
+       (let ((ty (prune (expand-ntype-synonym
+			 (refine-ntype type (gadt-refinement-env))))))
+	 (and (not (family-app? ty)) ty))))
+
 ;;; A signature's type variable that the matches around make equal to TYPE, a
 ;;; constructor's, and that has CLASS, or #f: b, where MkG :: Num a => a ->
 ;;; G [a] is matched at G b and Read b is given, for Read [a]; the instance

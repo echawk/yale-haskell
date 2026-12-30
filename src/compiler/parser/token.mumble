@@ -436,13 +436,16 @@
 
 (define (integer->ast) ; for integer
  (return+advance
-  (make integer-const (value (car *token-args*)))))
+  (make integer-const (value (car *token-args*))
+	(hash-type (and (pair? (cdr *token-args*)) (cadr *token-args*))))))
 
 (define (float->ast)
  (return+advance
   (make float-const (numerator (car *token-args*))
 	            (denominator (cadr *token-args*))
-	            (exponent (caddr *token-args*)))))
+	            (exponent (caddr *token-args*))
+		    (hash-type (and (pair? (cdddr *token-args*))
+				    (cadddr *token-args*))))))
 
 (define (string->ast)
  (return+advance

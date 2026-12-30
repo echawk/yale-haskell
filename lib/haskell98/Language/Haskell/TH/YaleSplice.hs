@@ -8,7 +8,7 @@
 -- which the compiler resolves even where that module is not imported.
 module Language.Haskell.TH.YaleSplice (
     spliceExpText, splicePatText, spliceTypeText, spliceDecsText, spliceTopDeclsText,
-    yaleTypedQuote, yaleTypedSplice
+    yaleTypedQuote, yaleTypedSplice, yalePatExp
   ) where
 
 import Data.Data
@@ -29,6 +29,27 @@ yaleTypedQuote = unsafeCodeCoerce
 
 yaleTypedSplice :: Quote m => Code m a -> m Exp
 yaleTypedSplice = unTypeCode
+
+-- pattern P = $(p) builds with the pattern as an expression (parser/
+-- pattern-parser.mumble's pattern->exp)
+yalePatExp :: Quote m => m Pat -> m Exp
+yalePatExp = fmap patExp
+
+patExp :: Pat -> Exp
+patExp p = case p of
+  LitP l        -> LitE l
+  VarP n        -> VarE n
+  TupP ps       -> TupE (map (Just . patExp) ps)
+  UnboxedTupP ps -> UnboxedTupE (map (Just . patExp) ps)
+  ConP n ts ps  -> foldl AppE (foldl AppTypeE (ConE n) ts) (map patExp ps)
+  InfixP a n b  -> InfixE (Just (patExp a)) (ConE n) (Just (patExp b))
+  UInfixP a n b -> UInfixE (patExp a) (ConE n) (patExp b)
+  ParensP q     -> ParensE (patExp q)
+  BangP q       -> patExp q
+  RecP n fs     -> RecConE n [ (f, patExp q) | (f, q) <- fs ]
+  ListP ps      -> ListE (map patExp ps)
+  SigP q t      -> SigE (patExp q) t
+  _             -> error "a pattern synonym with = needs a pattern that is also an expression"
 
 spliceExpText :: Q Exp -> String
 spliceExpText q = unsafePerformIO (fmap (pprint . yaleNames) (unQ q >>= finalized))

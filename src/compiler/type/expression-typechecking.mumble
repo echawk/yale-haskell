@@ -525,17 +525,32 @@
 	    (return-type object outer))
 	  (return-type object type)))))
 
+;;; CALL, fromInteger or fromRational of the literal; one with #s is of the
+;;; type they say (MagicHash).
+(define (type-check-literal object call)
+  (mlet (((exp type) (dispatch-type-check call))
+	 (res (**save-old-exp object exp))
+	 (hash-type (const-hash-type object)))
+    (when hash-type
+      (type-unify type
+		  (**ntycon (cond ((eq? hash-type '|Int|) (core-symbol "Int"))
+				  ((eq? hash-type '|Float|) (core-symbol "Float"))
+				  (else (core-symbol "Double")))
+			    '())
+		  #f))
+    (return-type res type)))
+
 (define-type-checker integer-const
   (cond ((const-overloaded? object)
 	 (setf (const-overloaded? object) '#f)
-	 (type-rewrite (**fromInteger object)))
+	 (type-check-literal object (**fromInteger object)))
 	(else
 	 (return-type object *Integer-type*))))
 
 (define-type-checker float-const
   (cond ((const-overloaded? object)
 	 (setf (const-overloaded? object) '#f)
-	 (type-rewrite (**fromRational object)))
+	 (type-check-literal object (**fromRational object)))
 	(else
 	 (return-type object *Rational-type*))))
 

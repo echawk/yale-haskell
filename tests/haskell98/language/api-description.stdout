@@ -1,0 +1,6 @@
+Just "7"
+Just "[\"hi\",\"hi\"]"
+Just "[\"hi\"]"
+Just "(1,2)"
+Nothing
+/add/:x/:y;/hello?n;/version

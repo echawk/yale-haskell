@@ -334,9 +334,17 @@
 			   (else
 			    (list (tyvar-name (tyapp-fun simple))
 				  (tyvar-name (car (tyapp-args simple)))))))
-	     (tyvar (car tyvars)))
+	     (tyvar (car tyvars))
+	     (kind (and (tyvar? simple)
+			(or (tyvar-kind-name simple)
+			    (lisp:some (lambda (c)
+					 (known-literal-class-kind
+					  (class-ref-name (context-class c))))
+				       context)))))
 	(resolve-signature-aux tyvars context)
 	(when (lisp:some (lambda (i) (and (instance-catch-all? i)
+					  ;; (C (n :: Nat) and C (s :: Symbol))
+					  (eq? kind (instance-kind-name i))
 					  (eqv? (length (instance-tyvars i)) (length tyvars))
 					  ;; (another module's may be one never
 					  ;; imported with this one: uniplate's
@@ -353,6 +361,7 @@
 						       (symbol->string (print-name class-def))
 						       "-all")))))))
 	  (setf (instance-catch-all? inst) '#t)
+	  (setf (instance-kind-name inst) kind)
 	  (when general?
 	    (dolist (a (tyapp-args simple))
 	      (resolve-type-1 a '() '#t))
@@ -436,6 +445,9 @@
 	      (when flexible?
 		(setf (instance-head-args inst) (tycon-args simple)))
 	      (setf (instance-context inst) context)
+	      ;; written C a with a ~ T in its context (type/default.mumble)
+	      (setf (instance-head-equalities? inst)
+		    (instance-decl-head-equalities? inst-decl))
 	      ;; multi-parameter constraints in the context
 	      (dolist (c mcontext)
 		(resolve-class (mp-context-class c))
@@ -847,7 +859,7 @@
 (define (super-by-catch-all? algdata super)
   (and algdata
        (eq? (lookup-instance algdata super) '#f)
-       (let ((inst (catch-all-instance super)))
+       (let ((inst (catch-all-instance super (tycon-literal-kind algdata))))
 	 (and inst (null? (cdr (instance-tyvars inst)))))))
 
 (define (catch-all-super-dict super)

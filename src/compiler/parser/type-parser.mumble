@@ -114,11 +114,16 @@
 ;;; A type operator's name; a varsym (+) gets a prefix, as types and
 ;;; values share the symbol tables and a constructor operator's do.
 
+(predefine (pattern-qualifier-length s i))   ; in pattern-parser.mumble
+
 (define (type-operator-name)
   (cond ((eq? *token* 'varsym)
-	 (let ((name (car *token-args*)))
+	 ;; (GHC.TypeLits.* is type%* of that module)
+	 (let* ((name (car *token-args*))
+		(n (pattern-qualifier-length name 0)))
 	   (advance-token)
-	   (string->symbol (string-append "type%" name))))
+	   (string->symbol (string-append (substring name 0 n) "type%"
+					  (substring name n (string-length name))))))
 	((eq-token? '\`)
 	 ;; t1 `C` t2 (barbies' f `Product` g)
 	 (advance-token)
@@ -260,7 +265,10 @@
 	      (token-case
 	       (\) type)
 	       ;; KindSignatures (GHC): (t :: kind); the kind is inferred
-	       (\:\: (skip-kind) type)
+	       (\:\: (when (and (tyvar? type) (eq? (peek-1-type) '\)))
+		       (setf (tyvar-kind-name type) (kind-name-here)))
+		     (skip-kind)
+		     type)
 	       (\, (let ((types  (cons type (parse-type-list))))
 		     (**tycon/def (tuple-tycon (length types)) types)))
 	       (else
@@ -343,6 +351,16 @@
 (define (type-literal-char c)
   (**tycon/def (core-symbol "TypeChar")
 	       (list (type-literal-bits (char->integer c)))))
+
+;;; The kind that the next token names, of those that tell one instance of a
+;;; type family from another (util/type-utils.mumble's kind-allows?), or #f.
+(define (kind-name-here)
+  (let ((name (if (eq-token? 'conid) (car *token-args*) "")))
+    (cond ((string=? name "Symbol") '|Symbol|)
+	  ((or (string=? name "Nat") (string=? name "Natural")) '|Nat|)
+	  ((string=? name "Char") '|Char|)
+	  ((string=? name "Type") '|Type|)
+	  (else '#f))))
 
 ;;; The rest of a parenthesised kind signature, through its `)': a kind
 ;;; (*, Type, k -> k, Constraint, ...) is not checked.

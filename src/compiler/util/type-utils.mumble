@@ -596,12 +596,55 @@
 	       env1
 	       (match-family-patterns (cdr pats) (cdr types) env1))))))
 
+;;; What kind of literal the types are that class NAME (perhaps qualified)
+;;; is of, or #f.
+(define (known-literal-class-kind name)
+  (let* ((s (symbol->string name))
+	 (dot (lisp:position #\. s :from-end '#t))
+	 (s (if dot (substring s (1+ dot) (string-length s)) s)))
+    (cond ((string=? s "KnownSymbol") '|Symbol|)
+	  ((string=? s "KnownNat") '|Nat|)
+	  ((string=? s "KnownChar") '|Char|)
+	  (else '#f))))
+
+;;; The kind, as above, of the types a type constructor makes: |Type| for
+;;; one that is neither a literal's nor promoted (Maybe too), #f for a
+;;; promoted one.
+(define (tycon-literal-kind def)
+  (cond ((eq? def (core-symbol "TypeSymbol")) '|Symbol|)
+	((eq? def (core-symbol "TypeNat")) '|Nat|)
+	((eq? def (core-symbol "TypeChar")) '|Char|)
+	((or (eq? def (core-symbol "PromotedNil")) (eq? def (core-symbol "PromotedCons"))
+	     (char=? (string-ref (symbol->string (def-name def)) 0) #\'))
+	 '#f)
+	(else '|Type|)))
+
+;;; Whether a type variable of kind KIND (#f: not known) can be a type made
+;;; with the type constructor DEF.
+(define (kind-allows? kind def)
+  (or (not kind)
+      (and (synonym? def) (synonym-family? def))
+      (eq? kind (tycon-literal-kind def))))
+
+;;; The kind a type variable's classes tell: KnownSymbol s.
+(define (ntyvar-literal-kind tv)
+  (classes-literal-kind (ntyvar-context tv)))
+
+(define (classes-literal-kind classes)
+  (lisp:some (lambda (class) (known-literal-class-kind (def-name class)))
+	     classes))
+
 (define (match-family-pattern pat type env)
   (let ((type (prune type))
 	;; a synonym in an equation's pattern is its expansion (Agda's type
 	;; SubstArg DeBruijnPattern, DeBruijnPattern = Pattern' DBPatVar)
 	(pat (expand-pattern-synonym pat 8)))
-    (cond ((tyvar? pat)
+    (cond ((and (tyvar? pat) (tyvar-kind-name pat) (ntycon? type)
+		(not (kind-allows? (tyvar-kind-name pat)
+				   (let ((ty (expand-ntype-synonym type)))
+				     (ntycon-tycon (if (ntycon? ty) ty type))))))
+	   'fail)
+	  ((tyvar? pat)
 	   (let ((b (assq (tyvar-name pat) env)))
 	     (cond ((not b) (cons (tuple (tyvar-name pat) type) env))
 		   (else
@@ -613,7 +656,10 @@
 		      (else 'stuck))))))
 	  ((tycon? pat)
 	   (let ((type (if (ntycon? type) (expand-ntype-synonym type) type)))
-	     (cond ((ntyvar? type) 'stuck)
+	     (cond ((ntyvar? type)
+		    (if (kind-allows? (ntyvar-literal-kind type) (tycon-def pat))
+			'stuck
+			'fail))
 		   ;; a data family is generative, like a data type: Vector
 		   ;; (unapplied, in Mutable Vector) or Vector a matches
 		   ;; Vector and nothing else
@@ -819,7 +865,7 @@
 (define *catch-all-classes* '())   ; those being tried, against loops
 
 (define (catch-all-implies? ctxt class)
-  (let ((inst (catch-all-instance class)))
+  (let ((inst (catch-all-instance class (classes-literal-kind ctxt))))
     (and inst
 	 (not (memq class (dynamic *catch-all-classes*)))
 	 (dynamic-let ((*catch-all-classes* (cons class (dynamic *catch-all-classes*))))

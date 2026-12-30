@@ -99,7 +99,8 @@
       (get-typeable-instance alg-def class-def (length (ntycon-args type)))
       (let ((inst (or (lookup-instance/type-1 alg-def class-def type)
 		      (data-family-instance alg-def class-def)
-		      (catch-all-instance class-def))))
+		      (catch-all-instance class-def
+					  (or (tycon-literal-kind alg-def) 'promoted)))))
 	;; an instance at the type constructor whose head does not match
 	;; (TextLike ShowS, String -> String, at Int -> D) gives way to the
 	;; class's instance at an application (TextLike (m a)), as with GHC's
@@ -155,14 +156,21 @@
 			  (tuple-2-1 eq)))))
 
 ;;; The class's catch-all instance C a, or #f: used at a type no other
-;;; instance is for (tdecl/instance.mumble's catch-all-instance->def).
-(define (catch-all-instance class-def)
+;;; instance is for (tdecl/instance.mumble's catch-all-instance->def).  A
+;;; class may have one for each KIND (C (n :: Nat) and C (s :: Symbol)):
+;;; the one for the kind of the type it is wanted at, if that is known.
+(define (catch-all-instance class-def kind)
   ;; (C a before C (t a))
-  (or (lisp:find-if (lambda (i) (and (instance-catch-all? i) (instance-ok? i)
-				     (null? (cdr (instance-tyvars i)))))
-		    (class-instances class-def))
-      (lisp:find-if (lambda (i) (and (instance-catch-all? i) (instance-ok? i)))
-		    (class-instances class-def))))
+  (let ((found '#f))
+    (dolist (i (class-instances class-def))
+      (when (and (instance-catch-all? i) (instance-ok? i)
+		 (or (not kind) (not (instance-kind-name i))
+		     (eq? kind (instance-kind-name i)))
+		 (or (not found)
+		     (and (pair? (cdr (instance-tyvars found)))
+			  (null? (cdr (instance-tyvars i))))))
+	(setf found i)))
+    found))
 
 (define (lookup-instance/type-1 alg-def class-def type)
   (let* ((of-tycon (lisp:remove-if-not

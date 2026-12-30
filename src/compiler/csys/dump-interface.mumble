@@ -939,8 +939,9 @@
   (setf (instance-head-args inst) head-args)
   inst)
 
-(define (set-instance-catch-all inst)
+(define (set-instance-catch-all inst kind-name)
   (setf (instance-catch-all? inst) '#t)
+  (setf (instance-kind-name inst) kind-name)
   inst)
 
 (define (set-instance-head-equalities inst)
@@ -1470,7 +1471,7 @@
 					  ,(dump-object (instance-head-args o)))))
     ;; an instance at a type variable (C a, C (f a))
     (when (instance-catch-all? o)
-      (setf code `(set-instance-catch-all ,code)))
+      (setf code `(set-instance-catch-all ,code ',(instance-kind-name o))))
     ;; a newtype-derived instance's dictionary is its underlying type's
     ;; (dict-ref-code casts it: Agda's HasFresh ProblemId, its Enum
     ;; superclass's a Nat's dictionary)
@@ -1502,7 +1503,9 @@
   `(**fixity ',(fixity-associativity o) ',(fixity-precedence o)))
 
 (define-walker-method dump tyvar (o)
-  `(**tyvar ',(tyvar-name o)))
+  (if (tyvar-kind-name o)
+      `(make tyvar (name ',(tyvar-name o)) (kind-name ',(tyvar-kind-name o)))
+      `(**tyvar ',(tyvar-name o))))
 
 (define-walker-method dump class-ref (o)
   `(**class/def ,(dump-object (class-ref-class o))))

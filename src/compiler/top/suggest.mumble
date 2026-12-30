@@ -23,8 +23,9 @@
   (let ((s (symbol->string name)))
     (cond ((and (> (string-length s) 1) (has-con-prefix? s))
 	   (remove-con-prefix s))
-	  ((string-starts? "type%" s)
-	   (substring s 5 (string-length s)))
+	  ((lisp:search "type%" s)
+	   (let ((i (lisp:search "type%" s)))
+	     (string-append (substring s 0 i) (substring s (+ i 5) (string-length s)))))
 	  (else s))))
 
 (define (qualifier-end s)

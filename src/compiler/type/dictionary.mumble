@@ -192,6 +192,10 @@
 			 (family-instance-for p family))
 		    (process-instantiated-tyvar (expand-ntype-synonym type)
 						p deferred decls))
+		   ;; decided by the matches around: Den t is Int where SInt ::
+		   ;; STy 'TInt is matched at STy t
+		   ((gadt-refined-type type)
+		    (process-placeholder-at p (gadt-refined-type type) deferred decls))
 		   (else (cons p deferred)))))
 	  ((and (ntycon? type)
 		(gadt-given-tyvar type (placeholder-class p) '#f))
@@ -409,7 +413,8 @@
 ;;; or #f.
 
 (define (catch-all-dict class param-vars)
-  (let ((inst (catch-all-instance class)))
+  (let ((inst (catch-all-instance
+	       class (classes-literal-kind (map (function tuple-2-1) param-vars)))))
     (and inst
 	 ;; (C a, not C (t a), at a type variable)
 	 (null? (cdr (instance-tyvars inst)))
@@ -532,7 +537,7 @@
 ;;; context has multi-parameter constraints or TYPE no dictionaries; or
 ;;; #f (otherwise: catch-all-dict).
 (define (rigid-catch-all-instance p type decls)
-  (let ((inst (catch-all-instance (placeholder-class p)))
+  (let ((inst (catch-all-instance (placeholder-class p) (ntyvar-literal-kind type)))
 	(decl (find-enclosing-decl (placeholder-enclosing-decls p) decls)))
     (and inst decl
 	 (null? (cdr (instance-tyvars inst)))
@@ -879,7 +884,9 @@
 	'()
 	(lisp:mapcan (lambda (param)
 		       (if (and (null? (cdr (mp-param-types param)))
-				(mp-type-equal? (car (mp-param-types param)) type))
+				(or (mp-type-equal? (car (mp-param-types param)) type)
+				    ;; HList xs1, x ': xs matched as x1 ': xs1
+				    (gadt-equal-types? (car (mp-param-types param)) type)))
 			   (list (tuple (mp-param-class param) (mp-param-var param)))
 			   '()))
 		     (valdef-mp-dict-params decl)))))

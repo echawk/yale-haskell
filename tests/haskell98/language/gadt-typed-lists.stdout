@@ -1,0 +1,4 @@
+1 :& "two" :& 'c' :& HNil
+(True,LT)
+1 :& "two" :& 'c' :& True :& HNil
+(["1","\"two\"","'c'"],3,1)

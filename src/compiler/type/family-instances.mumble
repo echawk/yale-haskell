@@ -51,12 +51,29 @@
 ;;; sides differ.
 (define (equations-disagree? args1 rhs1 args2 rhs2)
   (and (eqv? (length args1) (length args2))
+       (not (lisp:some (function kinds-apart?) args1 args2))
        (let ((t1 (equation-type args1 rhs1))
 	     (t2 (equation-type args2 rhs2)))
 	 (and (could-unify? (car (ntycon-args t1)) (car (ntycon-args t2)) 32)
 	      (begin
 		(type-unify (car (ntycon-args t1)) (car (ntycon-args t2)) '#f)
 		(not (mp-type-equal? (cadr (ntycon-args t1)) (cadr (ntycon-args t2)))))))))
+
+;;; Whether a type variable's kind keeps two arguments apart: s, a Symbol,
+;;; and Capture n a (util/type-utils.mumble).
+(define (kinds-apart? a b)
+  (cond ((tyvar? a)
+	 (cond ((tyvar? b)
+		(and (tyvar-kind-name a) (tyvar-kind-name b)
+		     (not (eq? (tyvar-kind-name a) (tyvar-kind-name b)))))
+	       ((tycon? b) (not (kind-allows? (tyvar-kind-name a) (tycon-def b))))
+	       (else '#f)))
+	((tyvar? b) (kinds-apart? b a))
+	((and (tycon? a) (tycon? b)
+	      (eq? (tycon-def a) (tycon-def b))
+	      (eqv? (length (tycon-args a)) (length (tycon-args b))))
+	 (lisp:some (function kinds-apart?) (tycon-args a) (tycon-args b)))
+	(else '#f)))
 
 ;;; (a1 -> .. -> ()) -> rhs, its type variables new.
 (define (equation-type args rhs)
