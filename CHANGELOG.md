@@ -33,7 +33,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   ImplicitParams, ApplicativeDo and QuantifiedConstraints work without the
   modern Prelude (YHS-1.14).
 - **Right programs that were refused** (YHS-1.15): of GHC's own programs that
-  are only compiled, 2,533 of 2,737 are accepted (2,349 before).  Polymorphic
+  are only compiled, 2,535 of 2,737 are accepted (2,349 before).  Polymorphic
   fields in GADT syntax, constraints and equalities in constructors' contexts,
   several standalone derivings of one type, `import Prelude hiding (Monad(..))`
   with the module's own `>>=`, superclasses that decide a type, pattern synonyms
@@ -50,6 +50,13 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   numbers that works backwards (`x + 3 ~ 5`).  A recursive function under
   `All Show xs` could show a value as another type's; it does not now
   (YHS-1.19).
+- **Programs in library styles:** a pattern synonym's fixity counts in
+  expressions (with `infixr 5 :-`, `1 :- 2 :- 3` was read as `(1 :- 2) :- 3`);
+  `Ix`, `Array`, `Complex` and `Ratio` must be imported, as in GHC, so a
+  program's own types may have those names; `SomeException e` builds the
+  exception it matches; a pattern may stand on a field that carries its own
+  constraint; Template Haskell's `isInstance` and `reifyInstances` answer as
+  GHC's (YHS-1.20).
 - **Library writers' own type errors** (`TypeError`, GHC.TypeLits) are shown
   as written (YHS-1.17).
 - **Safe mode:** `YALE_HASKELL_SAFETY=1` or `3` compiles programs and
@@ -117,7 +124,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   not defined is now an error.
 - **`-fdefer-type-errors`** and `-fdefer-typed-holes`: a type error is a
   warning, and an error when the program comes to it.
-- **GHC's testsuite:** 890 of the 1,054 programs that
+- **GHC's testsuite:** 892 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**

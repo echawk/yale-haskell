@@ -65,7 +65,7 @@ before CPP and the base libraries).  real + gc + shootout: 40 pass.
 ## GHC's testsuite: what still fails (2026-12-30)
 
 YHS-3.2, YHS-3.11 to YHS-3.28.  `tools/conformance/ghc_testsuite.py` on ghc-9.14.1's
-`compile_and_run` tests: 890 of 1,054 pass (882 before YHS-1.17, 879 before YHS-1.15, 875 before YHS-1.14, 599 before YHS-3.3, 720 before YHS-3.11, 775 before YHS-3.15, 794 before YHS-3.16, 802 before YHS-3.17, 842 before YHS-3.18;
+`compile_and_run` tests: 892 of 1,054 pass (890 before YHS-1.20, 882 before YHS-1.17, 879 before YHS-1.15, 875 before YHS-1.14, 599 before YHS-3.3, 720 before YHS-3.11, 775 before YHS-3.15, 794 before YHS-3.16, 802 before YHS-3.17, 842 before YHS-3.18;
 doc/harness/baselines.md).  Of the other 179:
 
 | Tests, about | Cause | Example | Where |
@@ -95,8 +95,8 @@ T4235 (the compiler itself failed), YHS-3.4d.
 
 `tools/conformance/ghc_should_fail.py --right DIR ...` (YHS-1.15) compiles
 `should_compile` programs with GHC 9.4.7 and here.  In the 22 directories tried
-GHC accepts 2,737 of 3,038 programs; Yale Haskell accepts 2,533 of those (2,349
-before YHS-1.15, 2,519 before YHS-1.17).  `notes/YHS-1.15.md` says what kinds are left.
+GHC accepts 2,737 of 3,038 programs; Yale Haskell accepts 2,535 of those (2,349
+before YHS-1.15, 2,519 before YHS-1.17, 2,533 before YHS-1.20).  `notes/YHS-1.15.md` says what kinds are left.
 
 ### Programs that should be refused
 
