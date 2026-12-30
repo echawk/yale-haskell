@@ -64,7 +64,11 @@
    (fixity           (type (maybe fixity))    (default '#f))
    ;; The following attributes are used by the backend
    (selector-fn?     (type bool)              (default '#f) (bit #t))
+   ;; a dictionary parameter
    (force-strict?    (type bool)              (default '#f) (bit #t))
+   ;; one that is passed as any other argument is: the dictionary is the
+   ;; class's one method, a value (util/type-utils.mumble)
+   (lazy-dictionary? (type bool)              (default '#f) (bit #t))
    (force-inline?    (type bool)              (default '#f) (bit #t))
    (toplevel?        (type bool)              (default '#f) (bit #t))
    (simple?          (type bool)              (default '#f) (bit #t))

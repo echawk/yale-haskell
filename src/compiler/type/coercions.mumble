@@ -42,11 +42,7 @@
 	(dolist (v tyvars) (setf (ntyvar-read-only? v) '#t))
 	(when (types-apart? via to '#t 16)
 	  ;; (its methods are not looked at then)
-	  (setf *method-coercions*
-		(lisp:remove-if (lambda (m)
-				  (and (eq? (cadr m) (car d))
-				       (eq? (list-ref m 4) (ntycon-tycon to))))
-				*method-coercions*))
+	  (forget-method-coercions (car d) (ntycon-tycon to))
 	  (recover-type-error (lambda (return) (funcall return '#f))
 	    (with-type-error-handler (wrong-via (car d) (cadr d) via to tyvars) ()
 	      (type-error/conflict via to))))))))
@@ -57,6 +53,12 @@
 
 (define (remember-method-coercion method class place type def)
   (push (list method class place type def) *method-coercions*))
+
+(define (forget-method-coercions class def)
+  (setf *method-coercions*
+	(lisp:remove-if (lambda (m)
+			  (and (eq? (cadr m) class) (eq? (list-ref m 4) def)))
+			*method-coercions*)))
 
 (define (check-method-coercions)
   (let ((all *method-coercions*))

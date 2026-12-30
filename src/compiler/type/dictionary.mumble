@@ -26,7 +26,7 @@
           (let ((var (create-temp-var
 		      (string-append "d_"
 				     (symbol->string (def-name class))))))
-	    (setf (var-force-strict? var) '#t)
+	    (mark-dictionary-variable var class)
 	    (push (tuple class var) dparams)
 	    (push var dict-param-vars)))
 	(push (tuple valdef dparams) (ntyvar-dict-params tyvar)))
