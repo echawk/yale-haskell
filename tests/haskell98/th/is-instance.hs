@@ -1,4 +1,4 @@
-{-# LANGUAGE TemplateHaskell, TypeFamilies, FunctionalDependencies, FlexibleInstances, UndecidableInstances, ConstraintKinds #-}
+{-# LANGUAGE TemplateHaskell, TypeFamilies, FunctionalDependencies, FlexibleInstances, UndecidableInstances, ConstraintKinds, DeriveAnyClass, DerivingStrategies #-}
 module Main where
 import Language.Haskell.TH
 import Language.Haskell.TH.Syntax
@@ -21,6 +21,8 @@ type family F a
 type instance F Int = Bool
 type instance F [a] = a
 data T1 = T1 deriving (Show, Eq)
+class E a
+data T2 = T2 deriving stock Show deriving anyclass E
 data family DF a
 data instance DF Int = DI
 newtype instance DF [a] = DL a
@@ -48,3 +50,4 @@ main = do
     a <- newName "a"
     ns <- mapM (\(c, ts) -> length <$> reifyInstances c ts) [(''C, [VarT a]), (''M, [VarT a, ConT ''Char]), (''F, [ConT ''Int]), (''F, [ConT ''Bool]), (''F, [VarT a]), (''DF, [ConT ''Int]), (''DF, [VarT a])]
     lift ns)
+  row "E" $(do { x <- isInstance ''E [ConT ''T2]; y <- isInstance ''E [ConT ''T1]; lift (x, y) })

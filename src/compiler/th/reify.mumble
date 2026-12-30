@@ -325,8 +325,7 @@
 		      (module-instances mod))
 	 (lisp:mapcan (lambda (dd)
 			(if (or (lisp:some named? (data-decl-deriving dd))
-				(lisp:some (lambda (d) (and (class-ref? (tuple-2-1 d))
-							    (funcall named? (tuple-2-1 d))))
+				(lisp:some (lambda (d) (funcall named? (tuple-2-1 d)))
 					   (data-decl-special-derivings dd)))
 			    (list (reify-instance
 				   class (list (reify-ast-type (data-decl-simple dd)))

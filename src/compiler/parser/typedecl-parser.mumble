@@ -1225,8 +1225,6 @@
 
 ;;; The arrows of a kind: * -> * -> *, Type -> Type, (k -> Type) -> k.
 
-(define *kind-arrow-names* '())   ; the variables in the kind just read
-
 (define (parse-kind-arrows)
   (setf *kind-arrow-names* '())
   (let ((n 0) (depth 0) (last '#f))

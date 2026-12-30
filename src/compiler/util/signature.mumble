@@ -9,7 +9,7 @@
 
 (define *class-sig-tyvars* '())   ; a class's variables, its methods' signatures
 
-(predefine (ast->ntype/bindings type bindings))  ; in type/mp-classes.mumble
+(predefine (reduced-type-tyvar-names type))  ; in type/mp-classes.mumble
 (predefine (check-signature-kinds signature))  ; in tdecl/kinds.mumble
 (predefine (nullary-class-types))  ; in parser/typedecl-parser.mumble
 
@@ -137,35 +137,6 @@
 	     (signal-ambiguous-signature
 	      object family-var "Only a type family's argument mentions it"))
 	    (else '#f))))))
-
-;;; The type variables of TYPE once its families are reduced, and those of
-;;; them that it decides.
-(define (reduced-type-tyvar-names type)
-  (mlet (((ntype bindings) (ast->ntype/bindings type '())))
-    (let* ((mentioned '())
-	   (found (injective-ntyvars ntype (lambda (v) (push v mentioned))))
-	   (names (lambda (vars)
-		    (lisp:mapcan (lambda (b)
-				   (if (memq (prune (tuple-2-2 b)) vars) (list (tuple-2-1 b)) '()))
-				 bindings))))
-      (values (funcall names (append mentioned found)) (funcall names found)))))
-
-;;; NOTE is called with each variable that only a family's argument has.
-(define (injective-ntyvars type note)
-  (let ((type (prune (if (ntycon? type) (expand-ntype-synonym type) type))))
-    (cond ((ntyvar? type) (list type))
-	  ((ntycon? type)
-	   (let ((args (ntycon-args type)))
-	     (when (family-app? type)
-	       (let ((n (min (length args) (family-arity (ntycon-tycon type)))))
-		 (dolist (a (list-head args n))
-		   (dolist (v (injective-ntyvars a note)) (funcall note v)))
-		 (setf args (list-tail args n))))
-	     (lisp:mapcan (lambda (a) (injective-ntyvars a note)) args)))
-	  ((ntyapp? type)
-	   (append (injective-ntyvars (ntyapp-fun type) note)
-		   (lisp:mapcan (lambda (a) (injective-ntyvars a note)) (ntyapp-args type))))
-	  (else '()))))
 
 (define (signal-ambiguous-signature object tyvar why)
   (remember-context object

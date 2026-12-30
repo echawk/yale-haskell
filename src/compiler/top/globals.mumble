@@ -239,6 +239,14 @@
 ;;; Whether the current module's LANGUAGE pragmas name extension NAME
 ;;; (parser/lexer.mumble records them).
 
+;;; Every signature's substitutions: (tuple signature ((tuple name type)
+;;; ..)), for a class method's equality on a class variable (IsBase t ~ b
+;;; of Agda's killRangeN: tdecl/class.mumble).
+(define *signature-equalities* '())
+
+;;; The variables in the kind just read (parser/typedecl-parser.mumble).
+(define *kind-arrow-names* '())
+
 ;;; Among a module's extensions if its kind signatures name a variable.
 (define *kind-variables-extension* "%KindVariables")
 

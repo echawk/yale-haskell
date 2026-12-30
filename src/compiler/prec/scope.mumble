@@ -714,6 +714,8 @@
 	 (setf (sig-pat-pattern p) (lift-view-pat (sig-pat-pattern p) box)) p)
 	(else p)))
 
+(predefine (arrow-argument-types type))   ; in type/polytypes.mumble
+
 ;;; A field whose type has a constraint of its own (newtype a :- b = Sub (a =>
 ;;; Dict b)) is a function of dictionaries: a constructor's pattern on it,
 ;;; Sub Dict, matches what a use of the field gives, as Sub ((\\x -> x) ->
