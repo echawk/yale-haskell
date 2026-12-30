@@ -1,0 +1,128 @@
+Records.
+
+### field-twice
+data T = A { x :: Int, x :: Int }
+main = print 1
+--- 1
+field-twice.hs:1:6: error: [DUPLICATE-FIELD-LABEL]
+    The field x appears more than once in a constructor.
+  |
+1 | data T = A { x :: Int, x :: Int }
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+### field-two-types
+data T = A { x :: Int } | B { x :: Bool }
+main = print 1
+--- 1
+error: [TYPE-ERROR]
+    The alternatives of a `case' must have one type.
+      The others: Int
+      This one:   Bool
+### empty-update
+data T = A { x :: Int }
+f t = t { }
+main = print 1
+--- 1
+empty-update.hs:2:12: error: [EMPTY-RECORD-UPDATE]
+    A record update must name at least one field.
+    Found: the end of the line (the next one begins a new item)
+  |
+2 | f t = t { }
+  |            ^
+### strict-field-missing
+data T = A { x :: !Int, y :: Int }
+t = A { y = 1 }
+main = print 1
+--- 1
+strict-field-missing.hs:2:5: error: [MISSING-STRICT-FIELD]
+    The strict field x of A is missing in a record construction.
+  |
+2 | t = A { y = 1 }
+  |     ^^^^^^^^^^^
+### no-constructor-has-both
+data T = A { x :: Int } | B { y :: Int }
+f t = t { x = 1, y = 2 }
+main = print 1
+--- 1
+no-constructor-has-both.hs:2:7: error: [NO-CONSTRUCTOR-WITH-FIELDS]
+    No constructor of T has all the fields of a record update.
+  |
+2 | f t = t { x = 1, y = 2 }
+  |       ^^^^^^^^^^^^^^^^^^
+### fields-of-two-types
+data T = A { x :: Int }
+data U = B { y :: Int }
+f t = t { x = 1, y = 2 }
+main = print 1
+--- 1
+fields-of-two-types.hs:3:7: error: [MIXED-RECORD-UPDATE]
+    The fields of a record update belong to different types.
+  |
+3 | f t = t { x = 1, y = 2 }
+  |       ^^^^^^^^^^^^^^^^^^
+fields-of-two-types.hs:3:7: error: [NO-CONSTRUCTOR-WITH-FIELDS]
+    No constructor of T has all the fields of a record update.
+  |
+3 | f t = t { x = 1, y = 2 }
+  |       ^^^^^^^^^^^^^^^^^^
+### not-a-field
+data T = A { x :: Int }
+y = 1
+f t = t { y = 2 }
+main = print 1
+--- 1
+not-a-field.hs:3:7: error: [NOT-A-FIELD]
+    y is not a record field.
+  |
+3 | f t = t { y = 2 }
+  |       ^^^^^^^^^^^
+### field-given-twice
+data T = A { x :: Int }
+t = A { x = 1, x = 2 }
+main = print 1
+--- 1
+field-given-twice.hs:2:5: error: [DUPLICATE-FIELD]
+    The field x is given more than once.
+  |
+2 | t = A { x = 1, x = 2 }
+  |     ^^^^^^^^^^^^^^^^^^
+### field-of-another
+data T = A { x :: Int } | B { y :: Int }
+t = A { y = 2 }
+main = print 1
+--- 1
+field-of-another.hs:2:5: error: [FIELD-NOT-IN-CONSTRUCTOR]
+    The constructor A has no field y.
+  |
+2 | t = A { y = 2 }
+  |     ^^^^^^^^^^^
+field-of-another.hs:2:5: warning: [MISSING-FIELD]
+    The field x of A is missing in a record construction: using it is a run-time error.
+  |
+2 | t = A { y = 2 }
+  |     ^^^^^^^^^^^
+### pattern-field-of-another
+data T = A { x :: Int } | B { y :: Int }
+f (A { y = z }) = z
+main = print 1
+--- 1
+pattern-field-of-another.hs:2:3: error: [FIELD-NOT-IN-CONSTRUCTOR]
+    The constructor A has no field y.
+  |
+2 | f (A { y = z }) = z
+  |   ^^^^^^^^^^^^^
+pattern-field-of-another.hs:2:19: error: [UNDEFINED-SYMBOL]
+    The variable `z' is not in scope.
+  |
+2 | f (A { y = z }) = z
+  |                   ^
+### selector-as-pattern
+data T = A { x :: Int }
+f (x a) = a
+main = print 1
+--- 1
+selector-as-pattern.hs:2:6: error: [MISSING-TOKEN]
+    Missing `)' or `,' in pattern.
+    Found: `a'
+  |
+2 | f (x a) = a
+  |      ^

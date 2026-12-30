@@ -43,7 +43,8 @@
 
 (define-local-syntax (phase-body phase-name body printer)
   `(dynamic-let ((*phase*       ',phase-name)
-		 (*phase-error-count* 0))
+		 (*phase-error-count* 0)
+		 (*last-error*  '()))
      (trace-compile "~&  ~A~%" ',phase-name)
      (when (memq ',phase-name (dynamic *printers*))
        (format '#t "~%Phase ~a:~%" ',phase-name)

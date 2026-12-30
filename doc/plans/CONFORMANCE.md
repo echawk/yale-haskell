@@ -38,7 +38,6 @@ The haskell98 dialect aims at the Haskell 98 Report (revised) and, with
 | Fixity resolution (negation at precedence 6) | yes |
 | `LANGUAGE` pragmas | ignored, as allowed |
 | n+k patterns removed | error with `--haskell2010` |
-| Datatype contexts removed | error with `--haskell2010` |
 | `catch` not in the Prelude | yes with `--haskell2010` |
 
 **Language, Haskell 98 fixes in this pass:**

@@ -833,7 +833,10 @@
 
 ;;; A pattern as the expression that builds the value it matches.
 (define (pattern->exp p)
-  (cond ((is-type? 'var-pat p) (generated-var-ref (var-ref-name (var-pat-var p))))
+  (cond ((and (is-type? 'var-pat p)
+	      ;; (not a view pattern's value)
+	      (not (string-starts? "view%" (symbol->string (var-ref-name (var-pat-var p))))))
+	 (generated-var-ref (var-ref-name (var-pat-var p))))
 	((is-type? 'const-pat p) (copy-const (const-pat-value p)))
 	((is-type? 'pcon p)
 	 (**app/l (make con-ref (name (pcon-name p)) (con (pcon-con p))

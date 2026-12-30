@@ -230,8 +230,9 @@
 	   (lisp:format lisp:*error-output* "yale-haskell: module ~A missing~%"
 			(car *main-is*)))
 	  ((not (and var (var? var)))
-	   (lisp:format lisp:*error-output* "yale-haskell: Variable ~A missing~%"
-			name)
+	   (lisp:format lisp:*error-output*
+			"yale-haskell: the module ~A does not define `~A'~%"
+			(car *main-is*) name)
 	   (setf var '#f)))
     var))
 

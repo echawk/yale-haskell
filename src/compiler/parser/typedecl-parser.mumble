@@ -426,7 +426,7 @@
 	    (parse-record-constr con))
 	  (make constr (constructor con) (types (parse-constr-type-list))))))
    (else
-    (signal-missing-token "<con>" "constrs list"))))
+    (signal-missing-token "<con>" "a data declaration"))))
 
 ;;; con { var1, ..., varn :: type, ... }, after the {.  Each label gets
 ;;; its own entry in types; the labels are parallel to the types.

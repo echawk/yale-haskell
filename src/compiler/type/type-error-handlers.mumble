@@ -370,8 +370,11 @@
   (cond ((and (function-type? actual) (not (function-type? expected))
 	      (or (ntyvar? (prune expected))
 		  (could-unify? expected (final-result actual) 32)))
-	 (format '#f "It is a function: an argument of type ~A seems to be missing."
-		 (type->string (car (ntycon-args (prune actual))))))
+	 (let ((type (type->string (car (ntycon-args (prune actual))))))
+	   (if (string-starts? "a " type) ; a number
+	       (format '#f "It is a function: an argument, ~A, seems to be missing." type)
+	       (format '#f "It is a function: an argument of type ~A seems to be missing."
+		       type))))
 	((and (type-named? actual '|IO|) (not (type-named? expected '|IO|))
 	      (or (ntyvar? (prune expected))
 		  (could-unify? expected (car (ntycon-args (prune actual))) 32)))

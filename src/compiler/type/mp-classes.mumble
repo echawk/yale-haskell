@@ -1626,11 +1626,10 @@
   ;; instance contexts nest only so deep; deeper is a loop, as after a
   ;; type error in improvement (200, GHC's reduction depth: Agda's
   ;; icodeN' PragmaOptions recurses once per field, some 70)
-  (if (> (dynamic *mp-resolve-depth*) 200)
+  (if (or (> (dynamic *mp-resolve-depth*) 200)
+	  (constraint-grows? (mp-placeholder-types p)))
       (begin
-	(phase-error 'mp-instance-loop
-	  "Resolving the constraint ~A loops through instance contexts."
-	  (mp-placeholder-class p))
+	(signal-instance-loop (mp-placeholder-class p))
 	deferred)
       (let ((cycle  (find-dict-in-progress (mp-placeholder-class p)
 					   (mp-placeholder-types p))))

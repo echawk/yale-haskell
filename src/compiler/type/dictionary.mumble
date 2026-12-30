@@ -613,15 +613,49 @@
 (define (generate-dict-ref instance type deferred decls edecls var)
   (let* ((class  (instance-class instance))
 	 (cycle  (find-dict-in-progress class (list type))))
-    (if cycle
-	(values (dict-in-progress-ref cycle) deferred)
+    (cond
+     (cycle
+      (values (dict-in-progress-ref cycle) deferred))
+     ((constraint-grows? (list type))
+      (signal-instance-loop class)
+      (values (no-dictionary-exp) deferred))
+     (else
 	(let ((entry  (make-dict-in-progress class (list type))))
 	  (dynamic-let ((*dicts-in-progress*
 			 (cons entry (dynamic *dicts-in-progress*))))
 	    (mlet (((code def1)
 		    (generate-dict-ref-1 instance type deferred decls
 					 edecls var)))
-	      (values (close-dict-in-progress entry code) def1)))))))
+	      (values (close-dict-in-progress entry code) def1))))))))
+
+;;; Do the contexts of instances ask for ever larger types: C [[a]] for
+;;; C [a]?  TYPES are the next constraint's.  (Its end is not waited for: a
+;;; type of 200 levels takes minutes to compare with the 199 before it.)
+
+(define (constraint-grows? types)
+  (let ((n (length (dynamic *dicts-in-progress*))))
+    (and (> n 50)
+	 (> (ntypes-size types)
+	    (+ (quotient n 2)
+	       (ntypes-size (cadr (car (last (dynamic *dicts-in-progress*))))))))))
+
+;;; The nodes of TYPES, but no more than about 1000.
+(define (ntypes-size types)
+  (let ((n 0))
+    (lisp:labels ((walk (type)
+		    (incf n)
+		    (when (< n 1000)
+		      (let ((type (prune type)))
+			(when (ntycon? type)
+			  (dolist (a (ntycon-args type)) (walk a)))))))
+      (dolist (type types) (walk type)))
+    n))
+
+(define (signal-instance-loop class)
+  (phase-error 'instance-loop
+    "A constraint of the class ~A needs others of it without end:~%~
+     the contexts of its instances lead to each other."
+    (def-name class)))
 
 ;;; An instance whose context leads back to itself: with
 ;;;   instance Show (f (Fix f)) => Show (Fix f)
