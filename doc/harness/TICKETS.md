@@ -66,6 +66,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-1.6 | Wire correctness tools into check and CI | YHS-1.2, YHS-1.3, YHS-1.4, YHS-1.5 | todo | Updates the `correctness` skill. |
 | YHS-1.7 | Lint of FLIC and GRIN after every pass | — | done | Added at the owner's request (2026-12-29: "more assurance"). See `notes/YHS-1.7.md`, `notes/YHS-1.7.review.md`. |
 | YHS-1.8 | Why an instance cannot be derived | — | done | The message names the field, the missing instance and a remedy. See `notes/YHS-1.8.md`, `notes/YHS-1.8.review.md`. |
+| YHS-1.9 | The parts of the compiler that no test reaches: a coverage tool, and tests of the messages | YHS-3.27 | done | Added after the baseline (2026-12-30). See `notes/YHS-1.9.md`, `notes/YHS-1.9.review.md`. |
 | GATE-1 | Milestone 1 gate | YHS-1.1–1.6 | todo | |
 
 ## Milestone 2 — Miscompilations (Agda faults and the fuzzer)
@@ -116,6 +117,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-3.24 | Type errors put off; a constraint family settled by a match; unboxed fields shown | YHS-3.23 | done | Eleven of GHC's test programs. See `notes/YHS-3.24.md`, `notes/YHS-1.8.review.md`. |
 | YHS-3.25 | Template Haskell's look at the module's own fields and methods | YHS-3.24 | done | Splices run in the text's order; `deriving .. via` a type of several words. See `notes/YHS-3.25.md`, `notes/YHS-1.8.review.md`. |
 | YHS-3.26 | Odds and ends that GHC's test programs show: derived instances of existential constructors, views in or-patterns, superclasses at applied types | YHS-6.12 | done | A superclass's dictionary passed twice was a crash. See `notes/YHS-3.26.md`, `notes/YHS-1.8.review.md`. |
+| YHS-3.27 | Odds and ends (a command's signature, SomeChar), and two of GHC's own tools | YHS-3.26 | done | See `notes/YHS-3.27.md`, `notes/YHS-1.9.review.md`. |
 | GATE-3 | Milestone 3 gate | YHS-3.1–3.6 | todo | |
 
 ## Milestone 4 — Pandoc chain I: basement, memory, crypton (Track P)
@@ -157,6 +159,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-6.10 | The list monad's steps merged, and Double's methods by the host | YHS-6.9 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.10.md`, `notes/YHS-6.6.review.md`. |
 | YHS-6.11 | Numbers and tuples shown by ordinary code; Word to Double; small safe expressions computed at once | YHS-6.10 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.11.md`, `notes/YHS-1.8.review.md`. |
 | YHS-6.12 | Small functions inlined more; a recursive let's strict values in the order they need each other | YHS-6.11, YHS-3.25 | done | Added after the baseline (2026-12-29). See `notes/YHS-6.12.md`, `notes/YHS-1.8.review.md`. |
+| YHS-6.13 | Values bound where they are used (float-in), and tests whose answer is known | YHS-6.12 | done | Added after the baseline (2026-12-30). See `notes/YHS-6.13.md`, `notes/YHS-1.9.review.md`. |
 | GATE-6 | Milestone 6 gate | YHS-6.1–6.4 | todo | |
 
 ## Milestone 7 — Runtime performance II
