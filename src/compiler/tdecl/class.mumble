@@ -370,6 +370,14 @@
 						       ty2))
 						   (mp-context-types c))))
 			      class-mcontext))))
+	     (when (some (lambda (v) (memq v vars)) class-tyvars)
+	       (check-signature-ambiguity signature decl
+		 (map (lambda (c)
+			(tuple (class-ref-class (mp-context-class c)) (mp-context-types c)))
+		      (with-mp-mp-superclasses
+		       (list (**mp-context (**class/def class)
+					   (map (function **tyvar) class-tyvars)))))
+		 '()))
 	     (setf signature (rename-class-sig-vars signature class-tyvars))
 	     (let ((gtype (ast->gtype (append class-context
 					      (signature-context signature))

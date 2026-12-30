@@ -521,7 +521,7 @@
     ;; (a quote's signature is quoted as written: it may name types the
     ;; quote itself, or the module whose splice runs, defines)
     (when (not (dynamic *scoping-quote?*))
-      (resolve-program-signature signature object))
+      (resolve-program-signature signature object (not (null? env))))
     (let ((gtype (if (or (dynamic *scoping-quote?*) (signdecl-partial object))
 		     '#f
 		     (signature->gtype signature))))
@@ -583,7 +583,7 @@
 
 (define-walker-method scope exp-sign (object env)
   (when (not (dynamic *scoping-quote?*))
-    (resolve-program-signature (exp-sign-signature object) object))
+    (resolve-program-signature (exp-sign-signature object) object '#t))
   (setf (exp-sign-exp object) (scope-ast-1 (exp-sign-exp object) env))
   object)
 
@@ -1426,6 +1426,8 @@
 (define (failure-free-pattern? pat)
   (cond ((or (var-pat? pat) (wildcard-pat? pat) (is-type? 'irr-pat pat))
 	 '#t)
+	;; (a quote's pattern splice: what it gives is not known)
+	((is-type? 'splice-pat pat) '#t)
 	((is-type? 'as-pat pat)
 	 (failure-free-pattern? (as-pat-pattern pat)))
 	((is-type? 'sig-pat pat)
@@ -1485,6 +1487,19 @@
 	object)
       (dynamic-let ((*th-global-names?* '#t))
 	(scope-ast-1 (splice-expansion object) env))))))
+
+;;; A quote's pattern splice, \ $(p) -> e: p is code outside the quote
+;;; (which sees none of the quote's own variables).
+(define (scope-quoted-pattern-splice pat)
+  (let ((s (splice-pat-splice pat)))
+    (when (eq? (splice-kind s) 'pat)
+      (setf (splice-kind s) 'scoped-pat)
+      (setf (splice-exp s)
+	    (dynamic-let ((*scoping-quote?* '#f)
+			  (*quote-splice-env* (dynamic *quote-env*))
+			  (*quote-splice-boundary* (dynamic *quote-env*)))
+	      (scope-ast-1 (splice-exp s) (dynamic *quote-env*)))))
+    pat))
 
 (define-walker-method scope pp-exp-list (object env)
   (massage-pp-exp-list (scope-ast/list (pp-exp-list-exps object) env)))

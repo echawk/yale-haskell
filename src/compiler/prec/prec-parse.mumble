@@ -100,6 +100,8 @@
 ;;; at all of its subpatterns.
 ;;;  ** This is a crock - the scope walker needs fixing.
 
+(predefine (scope-quoted-pattern-splice pat))  ; in scope.mumble
+
 (define (massage-pattern pat)
   (remember-context pat
     (massage-pattern-1 pat)))
@@ -107,7 +109,10 @@
 (define (massage-pattern-1 pat)
   (cond ((is-type? 'splice-pat pat)
 	 ;; TemplateHaskell: the pattern the splice gave (th/splices.mumble)
-	 (massage-pattern (splice-expansion (splice-pat-splice pat))))
+	 (if (and (dynamic *scoping-quote?*)
+		  (eq? (splice-expansion (splice-pat-splice pat)) '#f))
+	     (scope-quoted-pattern-splice pat)
+	     (massage-pattern (splice-expansion (splice-pat-splice pat)))))
 	((is-type? 'as-pat pat)
 	 (setf (as-pat-pattern pat) (massage-pattern (as-pat-pattern pat)))
 	 pat)
@@ -127,9 +132,9 @@
 		   (setf (signature-type sig)
 			 (**arrow-type (signature-type sig)
 				       (**tycon/def (core-symbol "UnitType") '())))
-		   (resolve-program-signature sig pat)
+		   (resolve-program-signature sig pat '#t)
 		   (setf (signature-type sig) (car (tycon-args (signature-type sig)))))
-		 (resolve-program-signature sig pat))))
+		 (resolve-program-signature sig pat '#t))))
 	 (setf (sig-pat-pattern pat) (massage-pattern (sig-pat-pattern pat)))
 	 pat)
 	((is-type? 'plus-pat pat)

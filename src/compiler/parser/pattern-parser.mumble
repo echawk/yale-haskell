@@ -353,6 +353,10 @@
 	(\] '#t)
 	(else (scan-pat-list '\]))))
    (\~ (scan-apat))
+   ;; TemplateHaskell: $(e) and $x; QuasiQuotes: [q|text|]
+   (splice-paren (scan-to-close-paren 0))
+   (splice-var (scan-var))
+   (quasi-quote '#t)
    (else '#f)))
 
 (define (scan-pat-list term)
@@ -444,6 +448,8 @@
 (define (scan-to-close-paren depth)
   (token-case
    (\( (scan-to-close-paren (1+ depth)))
+   (splice-paren (scan-to-close-paren (1+ depth)))
+   (typed-splice-paren (scan-to-close-paren (1+ depth)))
    (\) (if (eqv? depth 0) '#t (scan-to-close-paren (1- depth))))
    (eof '#f)
    (else (advance-token) (scan-to-close-paren depth))))

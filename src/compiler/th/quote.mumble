@@ -43,7 +43,8 @@
 	      (quote-exp (dynamic-let ((*scoping-quote?* '#t))
 			   (scope-ast-1 (bracket-body object) env))))
 	     ((pat)
-	      (dynamic-let ((*quote-mkname?* '#t))
+	      (dynamic-let ((*quote-mkname?* '#t)
+			    (*scoping-quote?* '#t))
 		(quote-pat (massage-pattern (bracket-body object)))))
 	     ((decs)
 	      (quote-decs-module (bracket-body object) env))
@@ -845,6 +846,8 @@
 		 (if (and (pcon-infix? p) (eqv? (length pats) 2))
 		     (thc '|InfixP| (car pats) name (cadr pats))
 		     (thc '|ConP| name (hlist '()) (hlist pats)))))))
+	((is-type? 'splice-pat p)
+	 (quote-bind (splice-exp (splice-pat-splice p))))
 	(else
 	 (signal-quote-unsupported p)
 	 (thc '|WildP|))))

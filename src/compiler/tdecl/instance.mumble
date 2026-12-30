@@ -995,19 +995,6 @@
     (lisp:some (lambda (v) (not (memq v in-type)))
 	       (instance-context-tyvars inst))))
 
-;;; The variables that TYPE determines: not one that only a type family's
-;;; arguments have (fmt :: String -> Fun fs in instance Fmt a => Fmt
-;;; (Maybe a)).
-(define (injective-tyvar-names type)
-  (cond ((family-application-ast? type) '())
-	((tyvar? type) (list (tyvar-name type)))
-	((tycon? type)
-	 (lisp:mapcan (function injective-tyvar-names) (tycon-args type)))
-	((tyapp? type)
-	 (append (injective-tyvar-names (tyapp-fun type))
-		 (lisp:mapcan (function injective-tyvar-names) (tyapp-args type))))
-	(else '())))
-
 (define (instance-context-tyvars inst)
   (append (map (function context-tyvar) (instance-context inst))
 	  (lisp:mapcan (lambda (c)
