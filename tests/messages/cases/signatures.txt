@@ -174,3 +174,94 @@ instance-signatures-too-special.hs:7:3: error: [INSTANCE-SIGNATURE]
   |
 7 |   fromInteger :: Int -> DayKind
   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+### partial-signature-context-kept --ghc2021
+{-# LANGUAGE PartialTypeSignatures #-}
+f :: (Eq a, _) => a -> String
+f x = show x
+data T = T deriving Show
+main = putStrLn (f T)
+--- 1
+partial-signature-context-kept.hs:5:20: error: [TYPE-ERROR]
+    There is no instance Eq T, which the first argument of `f' needs.
+    Add `deriving Eq' to the declaration of T, or an instance.
+  |
+5 | main = putStrLn (f T)
+  |                    ^
+### partial-signature-in-instance --ghc2021
+data T = T
+instance Show T where
+  show :: _ -> String
+  show _ = "T"
+main = print T
+--- 1
+partial-signature-in-instance.hs:3:3: error: [SIGNATURE-GAP]
+    A signature in an instance needs its whole type: `_' can not stand for a part.
+  |
+3 |   show :: _ -> String
+  |   ^^^^^^^^^^^^^^^^^^^
+### gap-in-data-declaration --ghc2021
+data T a = T (Maybe _) a
+main = print 1
+--- 1
+gap-in-data-declaration.hs:1:21: error: [WILDCARD-NOT-ALLOWED]
+    `_' can not stand for a type or a constraint in a data declaration.
+    Found: `_'
+  |
+1 | data T a = T (Maybe _) a
+  |                     ^
+### gap-in-type-synonym --ghc2021
+type T a = Either _ a
+main = print 1
+--- 1
+gap-in-type-synonym.hs:1:19: error: [WILDCARD-NOT-ALLOWED]
+    `_' can not stand for a type or a constraint in a type synonym.
+    Found: `_'
+  |
+1 | type T a = Either _ a
+  |                   ^
+### gap-in-family-equation --ghc2021
+{-# LANGUAGE TypeFamilies #-}
+type family F a
+type instance F Int = Maybe _
+main = print 1
+--- 1
+gap-in-family-equation.hs:3:29: error: [WILDCARD-NOT-ALLOWED]
+    `_' can not stand for a type or a constraint in a type family equation's right-hand side.
+    Found: `_'
+  |
+3 | type instance F Int = Maybe _
+  |                             ^
+### gap-for-constraints-not-last --ghc2021
+{-# LANGUAGE PartialTypeSignatures #-}
+f :: (_, Eq a) => a -> a
+f x = x
+main = print (f 1)
+--- 1
+gap-for-constraints-not-last.hs:2:10: error: [WILDCARD-NOT-LAST]
+    `_' among a signature's constraints comes last: (Eq a, _) =>.
+    Found: `Eq'
+  |
+2 | f :: (_, Eq a) => a -> a
+  |          ^^
+### standalone-deriving-of-gap --ghc2021
+data T = T
+deriving instance _
+main = print 1
+--- 1
+standalone-deriving-of-gap.hs:2:19: error: [MISSING-TOKEN]
+    Missing <class> in standalone deriving declaration.
+    Found: `_'
+  |
+2 | deriving instance _
+  |                   ^
+### signature-variable-twice --ghc2021
+f :: a -> b -> [a]
+f x y = [x, y]
+main = print (f 1 2)
+--- 1
+signature-variable-twice.hs:2:1: error: [TYPE-ERROR]
+    The definition of `f' is less general than its signature:
+    a and b would have to be the same type.
+  |
+2 | f x y = [x, y]
+  | ^

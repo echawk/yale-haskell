@@ -5,6 +5,8 @@
 
 (define *monomorphism-restriction?* '#t)
 
+(predefine (partial-signature-context? decl))  ; in type/partial-signatures.mumble
+
 (define (apply-pattern-binding-rule? decls)
  (and (dynamic *monomorphism-restriction?*)
  (not
@@ -13,6 +15,7 @@
 	       ;; NoMonomorphismRestriction: x = e, though not (x, y) = e
 	       (and (is-type? 'var-pat (valdef-lhs decl))
 		    (unrestricted-module? (var-ref-var (var-pat-var (valdef-lhs decl)))))
+	       (partial-signature-context? decl)
 	       (simple-pattern-binding-with-signature? decl)))
 	 decls))))
 

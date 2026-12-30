@@ -941,7 +941,7 @@
 	  (when (and other (not problem))
 	    (setf problem (format '#f "~A and ~A would have to be the same type"
 				  (cdr other) name)))
-	  (push (cons ty name) seen))))
+	  (push (cons ty (format '#f "~A" name)) seen))))
     (dynamic-let ((*printed-tyvar-names*
 		   (append seen (dynamic *printed-tyvar-names*))))
       (dolist2 (name names) (ty tys)

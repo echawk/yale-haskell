@@ -270,6 +270,7 @@
     (tyvar (tyvar->ast))
     ;; PartialTypeSignatures (GHC): _
     ((no-advance satisfies at-type-wildcard?)
+     (check-wildcard-allowed)
      (advance-token)
      (setf *signature-wildcard?* '#t)
      (if (dynamic *partial-signature?*)
@@ -597,6 +598,7 @@
 ;;; PartialTypeSignatures (GHC): _ stands for the constraints that the
 ;;; signature leaves out.
 (define (parse-context-wildcard)
+  (check-wildcard-allowed)
   (advance-token)
   (setf *constraints-wildcard?* '#t)
   (setf *signature-wildcard?* '#t))
@@ -621,13 +623,18 @@
 (define (parse-contexts)
   (if (eq-token? '\))
       (begin (advance-token) '())
-      (let ((contexts (parse-assertion)))
+      (let* ((wildcard? (at-type-wildcard?))
+	     (contexts (parse-assertion)))
 	;; QuantifiedConstraints: a ~ 'True => Show b, without a forall
 	(when (eq-token? '=>)
 	  (advance-token)
 	  (setf contexts (parse-quantified-assertion '() contexts)))
 	(token-case
-	 (\, (append contexts (parse-contexts)))
+	 (\, (when wildcard?
+	       (parser-error/common 'wildcard-not-last 'phase
+		 (list "`_' among a signature's constraints comes last: (Eq a, _) =>.")
+		 '#f))
+	     (append contexts (parse-contexts)))
 	 (\) contexts)
 	 (else (signal-missing-token "`)' or `,'" "context"))))))
 

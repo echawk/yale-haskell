@@ -325,6 +325,7 @@
    ;; DefaultSignatures (GHC), in a class: default m :: sig
    (|default| (let ((decl (dynamic-let ((*recording-equalities?* '#t)
 					  (*recorded-equalities* '())
+					  (*wildcard-refused* "a default signature")
 					  ;; (its equalities do rebind the class's
 					  ;; variables: (f a) ~ mono)
 					  (*parsing-class-vars* '()))

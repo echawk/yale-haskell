@@ -45,8 +45,25 @@
 	      (push (list v bindings sig-type) links)
 	      (dolist (name (signature-foralls sig))
 		(let ((b (assq name bindings)))
-		  (when b (push (tuple name (tuple-2-2 b)) scoped)))))))))
+		  (when b (push (tuple name (tuple-2-2 b)) scoped))))
+	      ;; a named gap does too, without a forall
+	      (when (extension-of-module? (def-module v) "ScopedTypeVariables")
+		(dolist (b bindings)
+		  (when (and (gap-name? (tuple-2-1 b) v)
+			     (not (string-starts? "_%" (symbol->string (tuple-2-1 b))))
+			     (not (memq (tuple-2-1 b) (signature-foralls sig))))
+		    (push (tuple (tuple-2-1 b) (tuple-2-2 b)) scoped)))))))))
     (values links scoped)))
+
+;;; Whether DECL has a partial signature with a context, which lifts the
+;;; monomorphism restriction (GHC): f :: _ => a -> String; f = show.
+(define (partial-signature-context? decl)
+  (and (var-pat? (valdef-lhs decl))
+       (let ((entry (partial-signature (var-ref-var (var-pat-var (valdef-lhs decl))))))
+	 (and entry
+	      (or (cdr entry)
+		  (not (null? (signature-context (car entry))))
+		  (not (null? (signature-mcontext (car entry)))))))))
 
 ;;; The variables of DECL's arguments that LINKS' signature gives a polymorphic
 ;;; type (polytypes.mumble).
@@ -79,11 +96,23 @@
       (when (or (not (every (function ntyvar?) types))
 		(not (eqv? (length (lisp:remove-duplicates types)) (length types))))
 	(signature-too-general var (map (function tuple-2-1) own) types))
+      ;; the classes that are written are part of the type, needed or not
+      (dolist (c (signature-context (car entry)))
+	(let ((b  (assq (context-tyvar c) (cadr link)))
+	      (class (class-ref-class (context-class c))))
+	  (when (and b (class? class))
+	    (let ((tv (prune (tuple-2-2 b))))
+	      (when (and (ntyvar? tv) (not (non-generic? tv)))
+		(setf (ntyvar-context tv)
+		      (merge-contexts (list class) (ntyvar-context tv))))))))
       (when (not (cdr entry))
 	(dolist (tv (collect-tyvars (remove-recursive-type (var-type var))))
 	  (let ((b (lisp:find-if (lambda (b) (eq? (prune (tuple-2-2 b)) tv))
 				 (cadr link))))
-	    (when (and b (not (null? (ntyvar-context tv))) (not (non-generic? tv)))
+	    (when (and b (not (non-generic? tv))
+		       (lisp:some (lambda (class)
+				    (not (partial-context-gives? (car entry) (cadr link) class tv)))
+				  (ntyvar-context tv)))
 	     (if (gap-name? (tuple-2-1 b) var)
 	      ;; as under the monomorphism restriction, GHC's rule: one type
 	      ;; for every use, or a default (f :: _ -> _; f x = x + 1)

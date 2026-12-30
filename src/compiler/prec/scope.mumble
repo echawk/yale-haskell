@@ -515,7 +515,8 @@
 
 (define-walker-method scope signdecl (object env)
   (let ((signature  (signdecl-signature object)))
-    (when (null? (ast-node-line-number signature))
+    ;; (a gap is reported there)
+    (when (and (signdecl-partial object) (null? (ast-node-line-number signature)))
       (setf (ast-node-line-number signature) (ast-node-line-number object)))
     ;; (a quote's signature is quoted as written: it may name types the
     ;; quote itself, or the module whose splice runs, defines)
