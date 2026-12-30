@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Which of the compiler's functions do the tests call?
+
+    tools/coverage/run [--keep] [-o REPORT] [-- COMMAND ...]
+
+Builds an executable that writes down the first call of every function of
+src/compiler (image.lisp), runs COMMAND with it (default: tests/run-tests -j 4
+tests/haskell98) and a unit cache of its own, so that the library is compiled
+too, and lists for each file the functions that nothing called.
+
+A function is one that a file defines with (define (NAME ..) ..).  The methods
+of the tree walkers (define-optimize and the like) and macros are not counted.
+$YALE_HASKELL_EXE is set for COMMAND.  --keep adds to the last run's record:
+several commands' coverage together.  SBCL only.
+"""
+
+import argparse
+import collections
+import glob
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OUT = os.path.join(ROOT, 'build', 'coverage')
+EXE = os.path.join(OUT, 'yale-haskell')
+CALLS = os.path.join(OUT, 'calls')
+NAMES = os.path.join(OUT, 'names')
+
+
+def functions():
+    """(file, line, NAME) of every function defined in src/compiler."""
+    found = []
+    for path in sorted(glob.glob(os.path.join(ROOT, 'src', 'compiler', '**', '*.mumble'),
+                                 recursive=True)):
+        rel = os.path.relpath(path, os.path.join(ROOT, 'src', 'compiler'))
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for n, line in enumerate(f, 1):
+                m = re.match(r'\(define(?:-integrable)? \(([^\s()|]+)[\s)]', line)
+                if m:
+                    found.append((rel, n, m.group(1).upper()))
+    return found
+
+
+def newer_than_exe():
+    if not os.path.exists(EXE):
+        return True
+    built = os.path.getmtime(EXE)
+    sources = [os.path.join(ROOT, 'build', 'sbcl', 'haskell98', 'yale-haskell'),
+               os.path.join(ROOT, 'tools', 'coverage', 'image.lisp')]
+    return any(os.path.getmtime(path) > built for path in sources)
+
+
+def build():
+    env = dict(os.environ, YALE_HASKELL_DIALECT='haskell98', YALE_HASKELL_EXECUTABLE=EXE,
+               YALE_COVERAGE_NAMES=NAMES)
+    log = os.path.join(OUT, 'image.log')
+    with open(log, 'w', encoding='utf-8') as f:
+        done = subprocess.run(
+            ['sbcl', '--dynamic-space-size', '4096', '--control-stack-size', '8',
+             '--non-interactive', '--no-userinit', '--load', 'tools/coverage/image.lisp'],
+            cwd=ROOT, env=env, stdout=f, stderr=subprocess.STDOUT, check=False)
+    if done.returncode or not os.path.exists(EXE):
+        sys.exit(f'coverage: the build failed; see {log}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n', maxsplit=1)[0])
+    parser.add_argument('--keep', action='store_true')
+    parser.add_argument('-o', metavar='REPORT', default=os.path.join(OUT, 'report.txt'))
+    parser.add_argument('command', nargs='*')
+    args = parser.parse_args()
+
+    os.makedirs(OUT, exist_ok=True)
+    defined = functions()
+    with open(NAMES, 'w', encoding='utf-8') as f:
+        f.writelines(f'{p}:{n} {name}\n' for p, n, name in defined)
+    if newer_than_exe():
+        build()
+    cache = os.path.join(OUT, 'cache')
+    if not args.keep:
+        shutil.rmtree(CALLS, ignore_errors=True)
+        shutil.rmtree(cache, ignore_errors=True)
+    os.makedirs(CALLS, exist_ok=True)
+
+    env = dict(os.environ, YALE_COVERAGE_DIR=CALLS, YALE_HASKELL_CACHE_DIR=cache,
+               YALE_HASKELL_EXE=os.path.relpath(EXE, ROOT))
+    command = args.command or ['tests/run-tests', '-j', '4', 'tests/haskell98']
+    subprocess.run(command, cwd=ROOT, env=env, check=False)
+
+    called = set()
+    for path in glob.glob(os.path.join(CALLS, '*')):
+        with open(path, encoding='utf-8', errors='replace') as f:
+            called.update(line.strip() for line in f)
+    files = collections.defaultdict(list)
+    for path, line, name in defined:
+        files[path].append((line, name))
+    total = hit = 0
+    with open(args.o, 'w', encoding='utf-8') as report:
+        for path, names in sorted(files.items()):
+            missed = [(n, name) for n, name in names if name not in called]
+            total += len(names)
+            hit += len(names) - len(missed)
+            report.write(f'{path}: {len(names) - len(missed)} of {len(names)}\n')
+            report.writelines(f'  {n}: {name.lower()}\n' for n, name in missed)
+        report.write(f'all: {hit} of {total} functions called\n')
+    print(f'{hit} of {total} functions called; the others are in {os.path.relpath(args.o, ROOT)}')
+
+
+if __name__ == '__main__':
+    main()
