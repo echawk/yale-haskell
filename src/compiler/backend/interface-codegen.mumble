@@ -424,8 +424,10 @@
 		    (and m (assq (def-name (ntycon-tycon ty)) (cdr m)))))
 	     (not (null? (algdata-constrs (ntycon-tycon ty)))))
 	(let* ((sig (con-signature (car (algdata-constrs (ntycon-tycon ty)))))
-	       (fn (prune (if (gtype? sig) (gtype-type sig) sig))))
-	  ;; the constructor's type, Int32 -> CInt: its argument
+	       (fn (prune (if (gtype? sig) (instantiate-gtype sig) sig))))
+	  ;; the constructor's type, Int32 -> CInt or IO a -> NIO a: its
+	  ;; argument, at TY's own arguments
+	  (unify (cadr (ntycon-args fn)) ty)
 	  (ffi-expand-1 (car (ntycon-args fn)) (1- depth)))
 	ty)))
 

@@ -450,6 +450,21 @@
       'OK
       (propagate-single-class/instance type class)))
 
+;;; The signature's given constraints, and those of the matches and
+;;; polymorphic arguments around (Monad (t m) of a constructor's context),
+;;; as (class . types).
+(define (given-constraints-here)
+  (let ((given (dynamic *given-mp-constraints*)))
+    (if (null? (dynamic *local-mp-params*))
+	given
+	(append (lisp:mapcan (lambda (param)
+			       (if (and (class? (mp-param-class param))
+					(pair? (mp-param-types param)))
+				   (list (tuple (mp-param-class param) (mp-param-types param)))
+				   '()))
+			     (dynamic *local-mp-params*))
+		given))))
+
 (define (given-type-could-match? class type)
   (lisp:some (lambda (g)
 	       (and (null? (cdr (tuple-2-2 g)))
@@ -462,7 +477,7 @@
 			   (eqv? (length (ntycon-args given)) (length (ntycon-args type)))
 			   (every (function given-arg-could-match?)
 				  (ntycon-args type) (ntycon-args given))))))
-	     (dynamic *given-mp-constraints*)))
+	     (given-constraints-here)))
 
 (define (propagate-single-class/instance type class)
   (let* ((instance (lookup-instance/type (ntycon-tycon type) class type))
@@ -551,7 +566,7 @@
 			     (memq class (class-super* (tuple-2-1 g)))))
 		    (null? (cdr (tuple-2-2 g)))
 		    (mp-type-equal? (car (tuple-2-2 g)) type)))
-	     (dynamic *given-mp-constraints*))))
+	     (given-constraints-here))))
 
 ;;; CLASS at TYPE, an application of a signature's variable whose
 ;;; arguments are not all decided yet (unification binds a type's last
@@ -574,7 +589,7 @@
 			 (eqv? (length (ntyapp-args gt)) (length args))
 			 (every (function given-arg-could-match?)
 				args (ntyapp-args gt))))))
-	   (dynamic *given-mp-constraints*))))
+	   (given-constraints-here))))
     (and (not (null? candidates))
 	 (null? (cdr candidates))
 	 (not (every (function mp-type-equal?)

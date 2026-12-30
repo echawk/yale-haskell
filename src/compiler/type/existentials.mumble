@@ -44,18 +44,37 @@
 	    (when (or (not (ntyvar? v))
 		      (memq v seen)
 		      (ungiven-context? v)
-		      (occurs-in-type v rhs-type)
-		      (occurs-in-type/l v arg-types)
-		      (occurs-in-type/l v (dynamic *opened-scope*)))
+		      (occurs-in-expanded-type? v rhs-type)
+		      (lisp:some (lambda (ty) (occurs-in-expanded-type? v ty)) arg-types)
+		      (lisp:some (lambda (ty) (occurs-in-expanded-type? v ty))
+				 (dynamic *opened-scope*)))
 	      (with-type-error-handler (existential-escapes (car o) v rhs-type) ()
 		(type-error/conflict v rhs-type)))
 	    (push v seen)))))))
+
+;;; Whether V occurs in TYPE, its synonyms expanded: not in Funny v, type Funny a = Bool.
+(define (occurs-in-expanded-type? v type)
+  (and (occurs-in-type v type)
+       (occurs-in-expanded-type-1? v type)))
+
+(define (occurs-in-expanded-type-1? v type)
+  (let ((type (prune type)))
+    (cond ((ntyvar? type) (eq? type v))
+	  ((ntycon? type)
+	   (let ((ty (if (family-app? type)
+			 type   ; (its equations decide by the match's types)
+			 (prune (expand-ntype-synonym type)))))
+	     (cond ((not (ntycon? ty)) (occurs-in-expanded-type-1? v ty))
+		   (else (lisp:some (lambda (a) (occurs-in-expanded-type-1? v a))
+				    (ntycon-args ty))))))
+	  (else (occurs-in-type v type)))))
 
 ;;; Returns the constructor reference with its dictionary placeholders,
 ;;; and its type.
 
 (define (existential-con-ref object con)
-  (mlet (((type tyvars) (instantiate-gtype/newvars (con-signature con))))
+  (mlet (((type tyvars) (instantiate-gtype/newvars (con-signature con)))
+	 (_ (setf (dynamic *instance-tyvars*) tyvars)))
     (let ((exp object))
       (dolist (e (con-existential con))
 	(let ((p (if (integer? (tuple-2-2 e))
@@ -99,6 +118,9 @@
 		 ;; a constraint on the result's variable (K :: NFData o =>
 		 ;; .. -> T o, Agda's BackendWithOpts): given in the match,
 		 ;; the variable still the scrutinee's
+		 ;; (marked: the variable still needs the class where it is
+		 ;; bound, and the dictionary comes from here)
+		 (push (list (tuple-2-1 e) (list tv) d 'match) (dynamic *local-mp-params*))
 		 (push (list tv (tuple-2-1 e) d (car (dynamic *enclosing-decls*)))
 		       *pattern-local-givens*))
 		(entry
@@ -589,7 +611,23 @@
 		  (outer (cadddr entry)))
 	      (dynamic-let ((*gadt-index-refinements*
 			     (if (pair? (cddddr entry)) (car (cddddr entry)) '())))
-		(cond ((not (eq? (car entry) 'coerce))
+		(cond ((and (not (var-signature var))
+			    (eq? (car entry) 'coerce)
+			    (not (lisp:gethash var *dropped-scoped-signatures*)))
+		       ;; (foo x = [coerce, contra]: Coercible stays to be
+		       ;; solved where foo is used)
+		       (push entry keep))
+		      ((and (not (var-signature var))
+			    (not (eq? (car entry) 'coerce))
+			    ;; Just Refl -> Just v, v of a hidden type with
+			    ;; classes: that type stays the coercion's, or the
+			    ;; binding would need the classes (JuicyPixels'
+			    ;; lookup)
+			    (lisp:some (function classed-hidden-tyvar?)
+				       (append (ntype-free-tyvars inner)
+					       (ntype-free-tyvars outer))))
+		       '#f)
+		      ((not (eq? (car entry) 'coerce))
 		       (soft-unify-refined inner outer))
 		      ;; r <- newIORef (Age 1); .. (coerce r :: IORef Int): r's
 		      ;; type comes from around, the enclosing declaration's
@@ -598,6 +636,11 @@
 		      (else (coercible-unify inner outer 16)))))
 	    (push entry keep))))
     (setf (dynamic *gadt-cast-types*) (reverse keep))))
+
+;;; A constructor's hidden type variable whose dictionaries the match
+;;; bound (existential-pcon).
+(define (classed-hidden-tyvar? v)
+  (and (ntyvar-context v) (pair? (ntyvar-dict-params v))))
 
 (define (coercion-waits? inner outer)
   (or (monomorphic-tyvar? (prune inner)) (monomorphic-tyvar? (prune outer))))

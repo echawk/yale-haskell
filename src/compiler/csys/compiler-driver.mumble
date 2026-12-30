@@ -746,6 +746,12 @@
 	  (if (language-extension? "OverloadedLists") '(|GHC.IsList|) '())
 	  (if (language-extension? "RecursiveDo") '(|Control.Monad.Fix|) '())
 	  (if (language-extension? "OverloadedLabels") '(|GHC.OverloadedLabels|) '())
+	  ;; proc notation its combinators
+	  (if (and (language-extension? "MonadComprehensions")
+		   (language-extension? "ParallelListComp"))
+	      '(|Control.Monad.Zip|)
+	      '())
+	  (if (language-extension? "Arrows") '(|Control.Arrow|) '())
 	  (if (language-extension? "MagicHash") '(|GHC.Exts|) '())
 	  (if (language-extension? "StaticPointers") '(|GHC.StaticPtr|) '())
 	  ;; e.f is getField @"f" e, and so is a field several types have

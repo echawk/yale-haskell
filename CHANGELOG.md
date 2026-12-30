@@ -32,6 +32,13 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   binding with an overloaded signature no longer crashes the program;
   ImplicitParams, ApplicativeDo and QuantifiedConstraints work without the
   modern Prelude (YHS-1.14).
+- **Right programs that were refused** (YHS-1.15): of GHC's own programs that
+  are only compiled, 2,519 of 2,737 are accepted (2,349 before).  Polymorphic
+  fields in GADT syntax, constraints and equalities in constructors' contexts,
+  several standalone derivings of one type, `import Prelude hiding (Monad(..))`
+  with the module's own `>>=`, superclasses that decide a type, pattern synonyms
+  with fields, arrow commands with arguments, implicit parameters in functions
+  without a signature, type arguments of constructors.
 - **Safe mode:** `YALE_HASKELL_SAFETY=1` or `3` compiles programs and
   library modules with type checks, and `make SAFE=1` builds a compiler
   whose Prelude and runtime have them too (README.md).

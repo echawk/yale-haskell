@@ -1,0 +1,8 @@
+(Foo [True] [1],Foo (Just False) Nothing)
+(True,False)
+(Foo,[(),()])
+(1,MkS)
+(True,MkT)
+(P 1 'c',P [1] True)
+Bar1 4
+(True,4)

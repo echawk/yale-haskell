@@ -6,6 +6,8 @@
 
 (define *di-context-changed* '#f)
 
+(predefine (lookup-toplevel-name name))   ; in prec/scope.mumble
+
 (define (add-derived-instances modules)
   (setf (dynamic *anyclass-instances*) '())
   (let ((insts '())
@@ -56,14 +58,19 @@
 	(let* ((class-ref (tuple-2-1 d))
 	       (via?      (and (pair? (tuple-2-2 d)) (eq? (car (tuple-2-2 d)) '%via)))
 	       (stand?    (and (pair? (tuple-2-2 d)) (eq? (car (tuple-2-2 d)) '%stand)))
-	       (stand-args (if stand? (caddr (tuple-2-2 d)) '()))
+	       (stand-args0 (if stand? (caddr (tuple-2-2 d)) '()))
 	       (stand-ctx (if stand? (cadddr (tuple-2-2 d)) '()))
 	       (stand-mp (if (and stand? (> (length (tuple-2-2 d)) 4))
 			     (list-ref (tuple-2-2 d) 4)
 			     '()))
 	       (strategy  (and (pair? (tuple-2-2 d)) (eq? (car (tuple-2-2 d)) '%strategy)
 			       (caddr (tuple-2-2 d))))
-	       (target    (if (or via? stand? strategy) (cadr (tuple-2-2 d)) (tuple-2-2 d)))
+	       (target0   (if (or via? stand? strategy) (cadr (tuple-2-2 d)) (tuple-2-2 d)))
+	       ;; a data family's instance: its data type, at the arguments
+	       ;; its own variables have
+	       (family    (and stand? (data-family-instance-head target0 stand-args0)))
+	       (stand-args (if family (cdr family) stand-args0))
+	       (target    (if family (car family) target0))
 	       (alg       (synonym-algdata
 			   (if (algdata? target)
 			       target
@@ -104,13 +111,13 @@
 		(strategy
 		 (dynamic-let ((*standalone-context* (list '#t)))   ; none is declared
 		   (add-special-derived-instance alg (class-ref-class class-ref) strategy)))
-		((synonym-head-args target stand-args)
+		((deriving-head-args target stand-args d)
 		 ;; deriving instance C S, S = T Term: the instance at T Term,
 		 ;; as GHC's (Agda's Ord Level, Level = Level' Term, whose
 		 ;; PlusLevel's Ord is for PlusLevel' Term only)
 		 (let ((before insts)
 		       (modules-before (module-instance-defs *module*)))
-		   (dynamic-let ((*standalone-head-args* (synonym-head-args target stand-args)))
+		   (dynamic-let ((*standalone-head-args* (deriving-head-args target stand-args d)))
 		     (setf insts (derive-instance alg (class-ref-class class-ref) insts)))
 		   ;; (a derived class not among the standard ones goes
 		   ;; straight to the module: pandoc-types' deriving instance
@@ -119,22 +126,27 @@
 		   (when (and (eq? insts before)
 			      (not (eq? (module-instance-defs *module*) modules-before)))
 		     (let ((inst (car (module-instance-defs *module*)))
-			   (args (synonym-head-args target stand-args)))
+			   (args (deriving-head-args target stand-args d)))
 		       (dolist (c stand-ctx)
 			 (resolve-class (context-class c)))
 		       (setf (instance-head-args inst) args)
 		       (setf (instance-tyvars inst)
 			     (lisp:remove-duplicates (lisp:mapcan (function ast-tyvar-names) args)))
-		       (setf (instance-context inst) stand-ctx)))
+		       (setf (instance-context inst) stand-ctx)
+		       (when (pair? stand-mp)
+			 (setf (instance-mcontext inst) (resolve-mp-contexts stand-mp)))))
 		   (when (and (not (eq? insts before)) (pair? insts))
 		     (let ((inst (car insts))
-			   (args (synonym-head-args target stand-args)))
+			   (args (deriving-head-args target stand-args d)))
 		       (dolist (c stand-ctx)
 			 (resolve-class (context-class c)))
 		       (setf (instance-head-args inst) args)
 		       (setf (instance-tyvars inst)
 			     (lisp:remove-duplicates (lisp:mapcan (function ast-tyvar-names) args)))
-		       (setf (instance-context inst) stand-ctx)))))
+		       (setf (instance-context inst) stand-ctx)
+		       (setf (instance-declared-context? inst) '#t)
+		       (when (pair? stand-mp)
+			 (setf (instance-mcontext inst) (resolve-mp-contexts stand-mp)))))))
 		((and stand? (or (pair? stand-ctx) (pair? stand-mp))
 		      (standalone-newtype-deriving? alg (class-ref-class class-ref) stand-args))
 		 ;; GeneralizedNewtypeDeriving with the declared context and
@@ -240,6 +252,35 @@
 	(setf (instance-scoped-tyvars? inst) '#t)
 	(push inst (module-instance-defs *module*))))))
 
+;;; The head's arguments of the standalone deriving D, when its instance is
+;;; for them alone: a synonym's (synonym-head-args), or those of a type
+;;; with another standalone deriving of the same class (deriving instance
+;;; Show (Foo []); deriving instance Show (Foo Maybe)); else #f.
+(define (deriving-head-args target args d)
+  (or (synonym-head-args target args)
+      (and (pair? args)
+	   (lisp:some (lambda (a) (not (tyvar? a))) args)
+	   (or
+	    ;; (Data's methods need the fields' instances)
+	    (data-class? (class-ref-class (tuple-2-1 d)))
+	    (lisp:some
+	     (lambda (e)
+	      (and (not (eq? e d))
+		   (pair? (tuple-2-2 e)) (eq? (car (tuple-2-2 e)) '%stand)
+		   (eq? (class-ref-name (tuple-2-1 e)) (class-ref-name (tuple-2-1 d)))
+		   (eq? (cadr (tuple-2-2 e)) (cadr (tuple-2-2 d)))))
+	     (module-standalone-derivings *module*)))
+	   (begin
+	     (dolist (a args) (resolve-type-1 a '() '#t))
+	     args))))
+
+(define (resolve-mp-contexts mctx)
+  (dolist (c mctx)
+    (resolve-class (mp-context-class c))
+    (dolist (ty (mp-context-types c))
+      (resolve-type-1 ty '() '#t)))
+  mctx)
+
 ;;; For a synonym S a1 .. ak = T t1 .. tn applied to ARGS (S u1 .. um, m
 ;;; >= k), with a ti not a type variable: T's arguments, t1 .. tn with the
 ;;; ai the ui, then the further ui; else #f.
@@ -258,6 +299,27 @@
 		(all (append body-args (list-tail args (length params)))))
 	   (and (lisp:some (lambda (a) (not (tyvar? a))) all)
 		all)))))
+
+;;; For a data family's application TARGET ARGS, the data type that its
+;;; data instance is and that type's arguments, as (type . arguments), or #f.
+(define (data-family-instance-head target args)
+  (let ((def (if (symbol? target) (lookup-toplevel-name target) target))
+	(res '#f))
+    (when (and (synonym? def) (eq? (synonym-family? def) 'data))
+      (dolist (a args) (resolve-type-1 a '() '#t))
+      (dolist (e (synonym-equations def))
+	(when (and (not res) (>= (length (tuple-2-1 e)) (length args))
+		   (algdata? (tycon-def (tuple-2-2 e))))
+	  (let ((m (ast-family-match (list-head (tuple-2-1 e) (length args)) args '())))
+	    (when m
+	      (let ((given '()) (more? '#t))
+		(dolist (v (algdata-tyvars (tycon-def (tuple-2-2 e))))
+		  (let ((b (assq v (cdr m))))
+		    (if (and more? b)
+			(push (tuple-2-2 b) given)
+			(setf more? '#f))))
+		(setf res (cons (tycon-def (tuple-2-2 e)) (reverse given)))))))))
+    res))
 
 ;;; deriving instance C S, S a synonym for T t1 .. tn (Agda's Show
 ;;; TypedBinding, TypedBinding' Expr): T's instance, its context inferred
@@ -510,10 +572,18 @@
 			   (map (lambda (a) (ast-tyvar-application-arity a v))
 				(tyapp-args type))
 			   :initial-value 0)))
+	((and (tycon? type) (synonym? (tycon-def type))
+	      (not (synonym-family? (tycon-def type)))
+	      (synonym-body (tycon-def type))
+	      (eqv? (length (tycon-args type)) (length (synonym-args (tycon-def type)))))
+	 ;; (lift :: Monad m => m ~> t m, type m ~> n = forall a. m a -> n a)
+	 (ast-tyvar-application-arity (expand-synonym type) v))
 	((tycon? type)
 	 (lisp:reduce (function max)
 		      (map (lambda (a) (ast-tyvar-application-arity a v)) (tycon-args type))
 		      :initial-value 0))
+	((forall-type? type)
+	 (ast-tyvar-application-arity (forall-type-type type) v))
 	(else 0)))
 
 ;;; TYPE without its last arguments when they are the type variables
@@ -627,7 +697,11 @@
 
 (define (newtype-underlying-type type)
   (cond ((and (tycon? type) (synonym? (tycon-def type)))
-	 (newtype-underlying-type (expand-synonym type)))
+	 ;; (a type family's application may not reduce)
+	 (let ((r (if (eq? (synonym-family? (tycon-def type)) '#t)
+		      (reduce-ast-family-app type)
+		      (expand-synonym type))))
+	   (and r (not (eq? r type)) (newtype-underlying-type r))))
 	((and (tycon? type) (algdata? (tycon-def type))) type)
 	(else '#f)))
 

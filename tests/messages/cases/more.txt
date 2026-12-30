@@ -25,12 +25,11 @@ newtype-two-constructors.hs:1:22: error: [BAD-NEWTYPE]
 data T a where { A :: Int -> Maybe a }
 main = print 1
 --- 1
-gadt-result.hs:2:38: error: [GADT-RESULT]
+gadt-result.hs:2:18: error: [GADT-RESULT]
     A GADT constructor's result must be T applied to 1 types.
-    Found: `}'
   |
 2 | data T a where { A :: Int -> Maybe a }
-  |                                      ^
+  |                  ^
 ### context-2010 --haskell2010
 data Eq a => T a = A a
 main = print 1
@@ -115,16 +114,6 @@ implicit-where.hs:2:1: error: [IMPLICIT-PARAMETER-WHERE]
     An implicit parameter cannot be bound for several guards; use let ?x = .. in each.
   |
 2 | f x | x > 0 = ?y | otherwise = 2 where ?y = 1
-  | ^
-### proc-without-arrow
-{-# LANGUAGE Arrows #-}
-f = proc x -> id -< x
-main = print 1
---- 1
-proc-without-arrow.hs:2:1: error: [PROC-NEEDS-ARROW]
-    proc notation needs Control.Arrow: import it, or a module that does.
-  |
-2 | f = proc x -> id -< x
   | ^
 ### stage
 {-# LANGUAGE TemplateHaskell #-}

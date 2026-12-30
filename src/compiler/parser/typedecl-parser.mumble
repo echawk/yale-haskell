@@ -1,5 +1,7 @@
 ;;; File: parser/typedecl-parser     Author: John
 
+(predefine (gentyvar root))   ; in tdecl/class.mumble
+
 (define (parse-type-decl interface?)
  (save-parser-context
   (let* ((sig (parse-signature))
@@ -7,18 +9,15 @@
 	 (simple (signature-type sig))
 	 (deriving '())
 	 (constrs '()))
+    (setf *type-decl-kind-given?* '#f)
     ;; #t = builtins ([] (,,) ->) not allowed
     (check-simple simple '#t "type declaration")
     ;; KindSignatures (GHC): data T (a :: k) :: Type -> Type: the kind's
     ;; arrows are more parameters
     (when (and (haskell98?) (eq-token? '\:\:))
       (advance-token)
-      (let ((n (parse-kind-arrows)))
-	(dotimes (i n)
-	  (setf (tycon-args simple)
-		(append (tycon-args simple)
-			(list (make tyvar (name (string->symbol
-						 (format '#f "k%~A" (1+ i)))))))))))
+      (setf *type-decl-kind-given?* '#t)
+      (add-kind-parameters simple (parse-kind-arrows)))
     (let ((annotations (parse-constr-annotations)))
      (setf *special-derivings* '())
      (setf *mp-derivings* '())
@@ -28,7 +27,7 @@
       ;; GADTSyntax (GHC): data T a where C :: t -> T a
       ((no-advance satisfies at-gadt-where?)
        (advance-token)
-       (setf constrs (start-layout
+       (setf constrs (start-layout/empty
 		      (lambda (in-layout?) (parse-gadt-constrs simple in-layout?))))
        (setf deriving (parse-optional-deriving)))
       (else
@@ -41,6 +40,18 @@
 		    (constrs constrs) (deriving deriving)
 		    (special-derivings (reverse *special-derivings*))
 		    (annotations annotations))))))
+
+;;; N more parameters for a kind's arrows, k%1, k%2, ..
+(define (add-kind-parameters simple n)
+  (let ((have (lisp:count-if (lambda (v)
+			       (string-starts? "k%" (symbol->string (tyvar-name v))))
+			     (tycon-args simple))))
+    (do ((i 0 (1+ i)))
+	((>= i n))
+      (setf (tycon-args simple)
+	    (append (tycon-args simple)
+		    (list (make tyvar (name (string->symbol
+					     (format '#f "k%~A" (+ have i 1)))))))))))
 
 ;;; deriving clauses, any number (DerivingStrategies, GHC):
 ;;;   deriving (C1, C2)  deriving C  deriving stock (...)
@@ -70,7 +81,7 @@
 		     (tycon (list (class->ast)))
 		     (else (signal-invalid-syntax "a deriving clause"))))
 	   (strategy (if (at-varid-named? "via")
-			 (begin (advance-token) (parse-type))
+			 (begin (advance-token) (parse-type/kind))
 			 strategy))
 	   (rest (parse-optional-deriving)))
       (if (or (eq? strategy 'stock) (eq? strategy '#f))
@@ -104,7 +115,7 @@
    (con
     (let* ((cons (parse-gadt-con-names))
 	   (_ (require-token \:\: (signal-missing-token "`::'" "GADT constructor")))
-	   (_ (skip-explicit-forall))
+	   (foralls (skip-explicit-forall))
 	   (contexts (parse-optional-context))
 	   (context (mlet (((single _) (split-contexts contexts))) single))
 	   (mcontext (mlet (((_ mp) (split-contexts contexts))) mp))
@@ -124,6 +135,15 @@
 			   (let ((c (make-gadt-constr con simple context mcontext
 						      (car args+res) (cdr args+res))))
 			     (setf (constr-gadt-syntax? c) '#t)
+			     (setf (constr-equalities c)
+				   (rename-equalities
+				    (lisp:remove-if-not (function equality-assertion?) contexts)
+				    (constr-type-order c)))
+			     ;; (make-gadt-constr-1 left its renaming there)
+			     (setf (constr-type-order c)
+				   (rename-type-order
+				    (gadt-type-order foralls contexts args+res)
+				    (constr-type-order c)))
 			     (when record
 			       (setf (constr-field-labels c) (constr-field-labels record)))
 			     c))
@@ -190,18 +210,94 @@
 		     (tycon-args simple))))))
 
 (define (make-gadt-constr con simple context mcontext fields result)
+  ;; (C :: a -> (b -> T a) is C :: a -> b -> T a)
+  (do () ((not (and (tycon? result) (eq? (tycon-def result) (core-symbol "Arrow"))
+		    (pair? (tycon-args result)) (pair? (cdr (tycon-args result))))))
+    (setf fields (append fields (list (tuple (car (tycon-args result)) '()))))
+    (setf result (cadr (tycon-args result))))
   (when (and (dynamic *gadt-instance-lhs*)
 	     (tycon? result)
 	     (eq? (tycon-name result) (tycon-name (dynamic *gadt-instance-lhs*)))
 	     (eqv? (length (tycon-args result))
 		   (length (tycon-args (dynamic *gadt-instance-lhs*)))))
     (setf result (gadt-instance-result (dynamic *gadt-instance-lhs*) simple result)))
-  (when (not (and (tycon? result)
-		  (eq? (tycon-name result) (tycon-name simple))
-		  (eqv? (length (tycon-args result)) (length (tycon-args simple)))))
-    (parser-error 'gadt-result
-      "A GADT constructor's result must be ~A applied to ~A types."
-      (tycon-name simple) (length (tycon-args simple))))
+  ;; data FreeCat :: Cat k -> Cat k where Nil :: FreeCat f a a: a kind
+  ;; synonym's arrows are more parameters, which the result shows
+  (when (and (tycon? result)
+	     (eq? (tycon-name result) (tycon-name simple))
+	     *type-decl-kind-given?*)
+    (add-kind-parameters simple (- (length (tycon-args result)) (length (tycon-args simple)))))
+  (cond ((and (tycon? result)
+	      (eq? (tycon-name result) (tycon-name simple))
+	      (eqv? (length (tycon-args result)) (length (tycon-args simple))))
+	 (make-gadt-constr-1 con simple context mcontext fields result))
+	((and (tycon? result)
+	      (not (eq? (tycon-name result) (tycon-name simple)))
+	      (haskell98?))
+	 ;; perhaps a synonym's application, type STrue = SBool 'True: known
+	 ;; once the module is read (resolve-deferred-gadt-constrs)
+	 (let ((c (make constr (constructor con) (types fields))))
+	   (push (list c con simple context mcontext fields result)
+		 *deferred-gadt-constrs*)
+	   c))
+	(else (signal-gadt-result simple))))
+
+(define (signal-gadt-result simple)
+  (parser-error 'gadt-result (gadt-result-message)
+    (tycon-name simple) (length (tycon-args simple))))
+
+(define (gadt-result-message)
+  "A GADT constructor's result must be ~A applied to ~A types.")
+
+
+;;; The constructors whose result was not the data type's own name: the
+;;; module's SYNONYMS (synonym-decls) say what it is.
+(define (resolve-deferred-gadt-constrs synonyms)
+  (let ((deferred (reverse *deferred-gadt-constrs*)))
+    (setf *deferred-gadt-constrs* '())
+    (dolist (d deferred)
+      (let* ((c      (car d))
+	     (simple (caddr d))
+	     (result (expand-synonym-decls (list-ref d 6) synonyms 8)))
+	(if (and (tycon? result)
+		 (eq? (tycon-name result) (tycon-name simple))
+		 (eqv? (length (tycon-args result)) (length (tycon-args simple))))
+	    (let ((new (make-gadt-constr-1 (cadr d) simple (list-ref d 3) (list-ref d 4)
+					   (list-ref d 5) result)))
+	      (setf (constr-types c) (constr-types new))
+	      (setf (constr-exist-tyvars c) (constr-exist-tyvars new))
+	      (setf (constr-exist-context c) (constr-exist-context new))
+	      (setf (constr-exist-mcontext c) (constr-exist-mcontext new))
+	      (setf (constr-gadt-result c) (constr-gadt-result new))
+	      (setf (constr-equalities c)
+		    (rename-equalities (constr-equalities c) (constr-type-order new)))
+	      (setf (constr-type-order c)
+		    (rename-type-order (constr-type-order c) (constr-type-order new))))
+	    (remember-context (cadr d)
+	      (phase-error 'gadt-result (gadt-result-message)
+		(tycon-name simple) (length (tycon-args simple)))))))))
+
+(define (expand-synonym-decls type synonyms depth)
+  (let ((s (and (tycon? type) (> depth 0)
+		(lisp:find-if
+		 (lambda (s)
+		   (let ((head (synonym-decl-simple s)))
+		     (and (eq? (tycon-name head) (tycon-name type))
+			  (synonym-decl-body s)
+			  (<= (length (tycon-args head)) (length (tycon-args type))))))
+		 synonyms))))
+    (if s
+	(let* ((params (map (function tyvar-name) (tycon-args (synonym-decl-simple s))))
+	       (n      (length params)))
+	  (expand-synonym-decls
+	   (apply-ast-type
+	    (substitute-tyvars-simultaneously (synonym-decl-body s) params
+					      (list-head (tycon-args type) n))
+	    (list-tail (tycon-args type) n))
+	   synonyms (1- depth)))
+	type)))
+
+(define (make-gadt-constr-1 con simple context mcontext fields result)
   (if (and (null? context) (null? mcontext)
 	   (every (function tyvar?) (tycon-args result))
 	   (null? (find-duplicates (map (function tyvar-name)
@@ -212,7 +308,9 @@
 		  (lisp:mapcan (lambda (f) (ast-tyvar-names (tuple-2-1 f)))
 			       fields)))
       (make constr (constructor con)
-	    (types (gadt-rename-fields simple fields result)))
+	    (types (gadt-rename-fields simple fields result))
+	    (type-order (map (lambda (r s) (tuple (tyvar-name r) (tyvar-name s)))
+			     (tycon-args result) (tycon-args simple))))
       (or (gadt-existential-constr con simple context mcontext fields result)
 	  (make constr (constructor con) (types fields)
 		(exist-tyvars (lisp:remove-duplicates
@@ -221,6 +319,34 @@
 		(exist-context context)
 		(exist-mcontext mcontext)
 		(gadt-result result)))))
+
+;;; The type variables of a constructor's signature in their order: its
+;;; forall's, or by their first places.
+(define (gadt-type-order foralls contexts args+res)
+  (if (not (null? foralls))
+      foralls
+      (lisp:remove-duplicates
+       (append (lisp:mapcan
+		(lambda (c)
+		  (cond ((equality-assertion? c)
+			 (append (ast-tyvar-names (cadr c)) (ast-tyvar-names (caddr c))))
+			((mp-context? c)
+			 (lisp:mapcan (function ast-tyvar-names) (mp-context-types c)))
+			(else (list (context-tyvar c)))))
+		contexts)
+	       (lisp:mapcan (lambda (f) (ast-tyvar-names (tuple-2-1 f))) (car args+res))
+	       (ast-tyvar-names (cdr args+res)))
+       :from-end '#t)))
+
+;;; .. renamed as the constructor's type was.
+(define (rename-type-order order renaming)
+  (map (lambda (v) (let ((r (assq v renaming))) (if r (tuple-2-2 r) v))) order))
+
+(define (rename-equalities equalities renaming)
+  (map (lambda (e)
+	 (list 'equality (rename-type-tyvars (cadr e) renaming)
+	       (rename-type-tyvars (caddr e) renaming)))
+       equalities))
 
 ;;; A GADT constructor whose result is T applied to distinct variables,
 ;;; its other variables existential (its context on any of them), is an
@@ -253,6 +379,7 @@
 				       (tycon-args result) (tycon-args simple))
 				  (map (function tuple) exist fresh))))
 	   (make constr (constructor con)
+		 (type-order renaming)
 		 (types (map (lambda (f) (tuple (rename-type-tyvars (tuple-2-1 f) renaming)
 						(tuple-2-2 f)))
 			     fields))
@@ -296,6 +423,29 @@
 	 (make tyapp (fun (rename-type-tyvars (tyapp-fun type) renaming))
 	       (args (map (lambda (a) (rename-type-tyvars a renaming))
 			  (tyapp-args type)))))
+	;; a polymorphic field, (forall x. f x -> g x)
+	((forall-type? type)
+	 (let* ((own    (forall-type-tyvars type))
+		(outer  (lisp:remove-if (lambda (r) (memq (tuple-2-1 r) own)) renaming))
+		;; its own variables apart from the new names
+		(own1   (map (lambda (v)
+			       (if (lisp:some (lambda (r) (eq? (tuple-2-2 r) v)) outer)
+				   (gentyvar "q")
+				   v))
+			     own))
+		(inner  (append (map (lambda (v w) (tuple v w)) own own1) outer)))
+	   (make forall-type
+		 (tyvars own1)
+		 (context (map (lambda (c)
+				 (let ((r (assq (context-tyvar c) inner)))
+				   (if r (**context (context-class c) (tuple-2-2 r)) c)))
+			       (forall-type-context type)))
+		 (mcontext (map (lambda (c)
+				  (**mp-context (mp-context-class c)
+						(map (lambda (ty) (rename-type-tyvars ty inner))
+						     (mp-context-types c))))
+				(forall-type-mcontext type)))
+		 (type (rename-type-tyvars (forall-type-type type) inner)))))
 	(else type)))
 
 (define (check-newtype-decl decl)
@@ -367,6 +517,8 @@
     (setf (constr-exist-tyvars constr) exist)
     (setf (constr-exist-context constr) context)
     (setf (constr-exist-mcontext constr) mcontext)
+    (setf (constr-equalities constr)
+	  (lisp:remove-if-not (function equality-assertion?) contexts))
     constr))
 
 (define (parse-constr-1)
@@ -487,6 +639,7 @@
     (make constr (constructor con) (types (list t+a1 t+a2)))))
 
 (define (parse-class-list)
+  (skip-explicit-forall)     ; deriving (forall a. C a, ..)
   (token-case
    (tycon (let* ((class (class->ast))
 		 ;; a multi-parameter class, its other arguments first:
@@ -495,6 +648,7 @@
 		 (classes (if (null? args) (list class) '())))
 	    (when (not (null? args))
 	      (push (tuple class args) *mp-derivings*))
+	    (skip-kind-annotation)
 	    (token-case
 	     (\, (append classes (parse-class-list)))
 	     (\) classes)
@@ -585,11 +739,7 @@
     (when (not (null? contexts))
       (signal-no-context-in-synonym))
     (require-token = (signal-missing-token "`='" "type synonym declaration"))
-    (let ((body (parse-type)))
-      ;; KindSignatures (GHC): type Splice = Code :: kind, ignored
-      ;; (kinds are inferred)
-      (when (and (haskell98?) (eq-token? '\:\:))
-	(skip-to-decl-end))
+    (let ((body (parse-type/kind)))
       (make synonym-decl (simple simple) (body body))))))
 
 (define (signal-no-context-in-synonym)
@@ -616,19 +766,14 @@
     (token-case
      (tycon
       (let* ((class (class->ast))
-	     ;; KindSignatures (GHC): class C (f :: * -> *)
-	     (kinded? (and (haskell98?) (eq-token? '\()
-			   (begin (advance-token) '#t))))
-	(token-case
-	 (tyvar
-	  (let* ((class-var (token->symbol))
-		 (_ (when kinded?
-		      (require-token \:\:
-			(signal-missing-token "`::'" "kind signature"))
-		      (skip-kind)))
+	     (vars (parse-class-tyvars)))
+	(cond
+	 ((not (null? vars))
+	  (let* ((class-var (car vars))
 		 ;; a multi-parameter class: C a b [| a -> b]
-		 (more-vars (parse-more-class-tyvars))
-		 (fundeps (if (and (not (null? more-vars)) (eq-token? '\|))
+		 (more-vars (cdr vars))
+		 ;; (class C a | -> a says that C has one instance)
+		 (fundeps (if (and (haskell98?) (eq-token? '\|))
 			      (begin (advance-token) (parse-fundeps))
 			      '()))
 		 (families-before (length *family-decls*))
@@ -648,7 +793,7 @@
 			     (fundeps fundeps)
 			     (mp-super-classes mp-supers)
 			     (equalities *class-context-equalities*))))
-	 ((no-advance satisfies nullary-class-end?)
+	 ((nullary-class-end?)
 	  ;; a class with no parameters (GHC's MultiParamTypeClasses): two
 	  ;; hidden ones, which the class alone decides (| -> a b), () in
 	  ;; its instance and wherever it is a constraint
@@ -721,7 +866,7 @@
 	       (setf rest (cdr rest))
 	       (cond ((eq? type 'col))
 		     ((and (not op) (eqv? depth 0) (memq type '(varsym consym))
-			   (not (mem-string (cadr tok) '("~" "." "!" ":" "=>"))))
+			   (not (mem-string (cadr tok) '("~" "." ":" "=>"))))
 		      (setf op tok)
 		      (setf left (reverse toks))
 		      (setf toks '()))
@@ -763,18 +908,30 @@
 		    (not (null? (cdddr l))))
 	       (setf found i)))))))
 
-;;; A class's further parameters, each a tyvar or (tyvar :: kind).
-(define (parse-more-class-tyvars)
+;;; A class's parameters, each a tyvar, (tyvar :: kind) or @k (skipped).
+(define (parse-class-tyvars)
   (cond ((eq-token? 'varid)
 	 (let ((tyvar (token->symbol)))
-	   (cons tyvar (parse-more-class-tyvars))))
-	((and (eq-token? '\() (eq? (peek-1-type) 'varid))
+	   (cons tyvar (parse-class-tyvars))))
+	((not (haskell98?)) '())
+	((eq-token? '\()
+	 (let ((tyvar (parse-parenthesized-tyvar)))
+	   (cons tyvar (parse-class-tyvars))))
+	((eq-token? '@)
 	 (advance-token)
-	 (let ((tyvar (token->symbol)))
-	   (require-token \:\: (signal-missing-token "`::'" "kind signature"))
-	   (skip-kind)
-	   (cons tyvar (parse-more-class-tyvars))))
+	 (parse-atype)
+	 (parse-class-tyvars))
 	(else '())))
+
+;;; (a), (a :: k) or ((a :: k))
+(define (parse-parenthesized-tyvar)
+  (advance-token)
+  (let ((tyvar (cond ((eq-token? '\() (parse-parenthesized-tyvar))
+		     ((eq-token? 'varid) (token->symbol))
+		     (else (signal-missing-token "<tyvar>" "class declaration")))))
+    (skip-kind-annotation)
+    (require-token \) (signal-missing-token "`)'" "class declaration"))
+    tyvar))
 
 ;;; Class bodies cannot hold annotations (later phases expect only
 ;;; signatures and valdefs there), but H98 allows {-# INLINE m #-} on a
@@ -831,6 +988,7 @@
 
 (define (parse-instance-decl interface?)
  (save-parser-context
+  (skip-explicit-forall)   ; instance forall a. C a => ..
   (mlet (((assertions equalities) (split-equalities (parse-optional-context)))
 	 ((contexts mcontexts) (split-contexts assertions))
 	 (equations-before *family-equations*)
@@ -1007,7 +1165,7 @@
     ;; a closed family's equations
     (when (eq-token? '|where|)
       (advance-token)
-      (start-layout (function parse-family-equations)))))
+      (start-layout/empty (function parse-family-equations)))))
 
 ;;; An infix family head or equation's left side, a || b (Data.Type.Bool):
 ;;; the operator applied to the two.
@@ -1037,7 +1195,7 @@
 			    (require-token \) (signal-missing-token "`)'" "a type family result"))
 			    n))
 		   (begin (advance-token) 0))))
-    (require-token \| (signal-missing-token "`|'" "a type family injectivity annotation"))
+    (when (eq-token? '\|) (advance-token))
     (setf *family-injective-names* '())
     (do () ((memq *token* '(\; \} $\} eof |where|)))
       (when (and (eq? *token* 'varid) (not (eq? (peek-1-type) '->)))
@@ -1049,12 +1207,13 @@
 
 (define (parse-kind-arrows)
   (let ((n 0) (depth 0) (last '#f))
-    (do () ((or (memq *token* '(\; \} $\} eof |where| = close-quote))
-		(and (eqv? depth 0) (eq-token? '\))))
+    (do () ((or (memq *token* '(\; $\} eof |where| = close-quote))
+		(and (eqv? depth 0) (memq *token* '(\) \}))))
 	    (setf *kind-result-constraint?* (equal? last "Constraint"))
 	    n)
-      (cond ((eq-token? '\() (incf depth))
-	    ((eq-token? '\)) (decf depth))
+      ;; (forall {k}. .. too)
+      (cond ((memq *token* '(\( \{)) (incf depth))
+	    ((memq *token* '(\) \})) (decf depth))
 	    ((and (eqv? depth 0) (eq-token? '->)) (incf n))
 	    (else (note-kind-variable)))
       (setf last (and (eq-token? 'conid)
@@ -1095,10 +1254,11 @@
 
 ;;; type instance F t1 ... tn = t, or in an instance body type F ... = t
 (define (parse-type-equation)
+  (skip-type-instance-keyword)   ; (and in an instance: type instance F a = t)
   (skip-explicit-forall)     ; type instance forall a. F [a] = a
   (let ((lhs (parse-infix-family-lhs (parse-btype))))
     (require-token = (signal-missing-token "`='" "type family equation"))
-    (let ((rhs (parse-type)))
+    (let ((rhs (parse-type/kind)))
       (when (not (tycon? lhs))
 	(signal-invalid-syntax "a type family equation"))
       (qualify-associated-type lhs)
@@ -1153,7 +1313,7 @@
 			(begin
 			  (advance-token)
 			  (dynamic-let ((*gadt-instance-lhs* lhs))
-			    (start-layout
+			    (start-layout/empty
 			     (lambda (in-layout?) (parse-gadt-constrs simple in-layout?)))))
 			(token-case
 			 (= (parse-constrs))

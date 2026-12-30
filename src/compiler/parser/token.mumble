@@ -41,8 +41,10 @@
 			 (and (or (eq? type '|case|)
 				  (and (eq? type 'varid) (pair? args)
 				       (equal? (car args) "cases")))
-			      (pair? (cdr *tokens*))
-			      (eq? (car (cadr *tokens*)) '\\))
+			      (let ((before (lisp:find-if-not
+					     (lambda (tok) (memq (car tok) '(line col)))
+					     (cdr *tokens*))))
+				(and before (eq? (car before) '\\))))
 			 ;; QualifiedDo: M.do opens a block
 			 (and (eq? type 'varid)
 			      (pair? args)
@@ -109,8 +111,12 @@
 	   (setf *current-line* line)
 	   (setf *current-col* col)
 	   (setf *line-start-blocks* (map (function layout-col) *layout-stack*))
-	   (setf *token-stream*
-		 (resolve-layout *token-stream* *layout-stack*)))
+	   ;; (a block's own { may stand anywhere: do NEWLINE { ..; .. })
+	   (when (not (and (memq *token* '(|do| |of| |where| |let|))
+			   (haskell98?)
+			   (eq? (peek-1-type) '\{)))
+	     (setf *token-stream*
+		   (resolve-layout *token-stream* *layout-stack*))))
 	 (advance-token))
 	(else
 	 ;; An explicit { opens an explicit context (the Report's L pushes 0;
@@ -136,9 +142,26 @@
 (define (insert-extra-token tok-type stream) ; used by layout
   (cons (list tok-type) stream))
 
+;;; Haskell 98 (report 10.3): a block opened by layout whose first token
+;;; is not indented more than the enclosing block is empty, as in
+;;;   instance C T where
+;;;   f :: Int     -- f is the next top-level declaration
+
+(define (empty-layout-block?)
+  (and (haskell98?)
+       (not (eq-token? '\{))
+       (not (null? *layout-stack*))
+       (<= *current-col* (layout-col (car *layout-stack*)))))
+
 ;;; This looks for the { to decide of layout will apply.  If so, the layout
 ;;; stack is pushed.  The body function, fn, is called with a boolean which
 ;;; tells it the whether layout rule is in force.
+
+;;; The same for a block that may be empty: its list, () if it is.
+(define (start-layout/empty fn)
+  (if (empty-layout-block?)
+      '()
+      (start-layout fn)))
 
 ;;; *** The CMU CL compiler barfs with some kind of internal error
 ;;; *** on this function.  See the revised definition below.

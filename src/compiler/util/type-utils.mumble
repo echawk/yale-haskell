@@ -558,9 +558,35 @@
 		(if (eq? r 'stuck) (reduce-with-reduced-args type) r))))
     ;; a family whose result is a type constructor, applied to more
     ;; arguments than it has (Rep1 f a): the result applied to the rest
+    (when (and (eq? res 'stuck) (< (length args) arity)
+	       (eq? (synonym-family? family) 'data))
+      (setf res (partial-data-family-app eqs args)))
     (if (or (eq? res 'stuck) (<= (length args) arity))
 	res
 	(apply-ntype res (list-tail args arity)))))
+
+;;; A data family's application to fewer arguments than its instances
+;;; have, data instance H [b] c a = .. at H [t]: its data type's, where the
+;;; instance's further arguments are variables of their own.
+(define (partial-data-family-app eqs args)
+  (let ((n (length args)) (res 'stuck))
+    (dolist (e eqs)
+      (when (and (eq? res 'stuck) (> (length (tuple-2-1 e)) n) (tycon? (tuple-2-2 e)))
+	(let* ((pats (tuple-2-1 e))
+	       (rhs (tuple-2-2 e))
+	       (more (list-tail pats n))
+	       (keep (- (length (tycon-args rhs)) (length more))))
+	  (when (and (>= keep 0)
+		     (every (function tyvar?) more)
+		     (equal? (map (function tyvar-name) more)
+			     (map (lambda (a) (and (tyvar? a) (tyvar-name a)))
+				  (list-tail (tycon-args rhs) keep))))
+	    (let ((env (match-family-patterns (list-head pats n) args '())))
+	      (when (not (memq env '(stuck fail)))
+		(setf res (**ntycon (tycon-def rhs)
+				    (map (lambda (a) (expand-ntype-synonym-1 a env))
+					 (list-head (tycon-args rhs) keep))))))))))
+    res))
 
 ;;; TYPE, a stuck family application, reduced after its arguments that
 ;;; are family applications reducing are; else 'stuck.
@@ -714,7 +740,33 @@
       pat))
 
 (define (expand-ntype-synonym-1 type env)
-  (cond ((tyvar? type)
+  (cond ((and (tyvar? type) (assq (tyvar-name type) (dynamic *inner-tyvars*)))
+	 (**gtyvar (tuple-2-2 (assq (tyvar-name type) (dynamic *inner-tyvars*)))))
+	((forall-type? type)
+	 ;; a polytype in a synonym's body, numbered as type->gtype does
+	 (let ((inner (let ((i (- (length (dynamic *inner-tyvars*)))))
+			(map (lambda (v) (decf i) (tuple v i))
+			     (forall-type-tyvars type)))))
+	   (dynamic-let ((*inner-tyvars* (append inner (dynamic *inner-tyvars*))))
+	     (let ((g (**gtype (map (lambda (v) (forall-type-classes type (tuple-2-1 v)))
+				    inner)
+			       (expand-ntype-synonym-1 (forall-type-type type) env))))
+	       (setf (gtype-nested? g) '#t)
+	       (setf (gtype-mcontext g)
+		     (map (lambda (c)
+			    (tuple (class-ref-class (mp-context-class c))
+				   (map (lambda (ty) (expand-ntype-synonym-1 ty env))
+					(mp-context-types c))))
+			  (append (forall-type-mcontext type)
+				  (map (lambda (c)
+					 (**mp-context (context-class c)
+						       (list (**tyvar (context-tyvar c)))))
+				       (lisp:remove-if
+					(lambda (c) (memq (context-tyvar c)
+							  (forall-type-tyvars type)))
+					(forall-type-context type))))))
+	       g))))
+	((tyvar? type)
 	 (tuple-2-2 (assq (tyvar-name type) env)))
 	((tyapp? type)
 	 (apply-ntype (prune (expand-ntype-synonym-1 (tyapp-fun type) env))

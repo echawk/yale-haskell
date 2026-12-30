@@ -164,7 +164,7 @@
 
 (define (parse-lambda-case)
   (advance-token)
-  (let ((alts (start-layout (function parse-alts))))
+  (let ((alts (start-layout/empty (function parse-alts))))
     (make lambda
 	  (pats (list (make var-pat (var (generated-var-ref '|lambda-case-v|)))))
 	  (body (make case (exp (generated-var-ref '|lambda-case-v|))
@@ -332,7 +332,7 @@
    (save-parser-context/keyword
     (let ((exp (parse-exp)))
       (require-token |of| (signal-missing-token "`of'" "case expression"))
-      (let ((alts (start-layout (function parse-alts))))
+      (let ((alts (start-layout/empty (function parse-alts))))
 	(make case (exp exp) (alts alts)))))))
 
 (define (parse-alts in-layout?)
@@ -583,7 +583,16 @@
 	(advance-token)
 	(let ((parts '()))
 	  (do () ((eq-token? '\|))
-	    (push (parse-aexp) parts))
+	    ;; (a block with BlockArguments: (| e do { .. } |))
+	    (push (if (and (pair? parts) (block-argument-start?))
+		      (token-case
+			(|do| (parse-do))
+			(|case| (parse-case))
+			(\\ (parse-lambda))
+			(|let| (parse-let))
+			(|if| (parse-if)))
+		      (parse-aexp))
+		  parts))
 	  (advance-token)
 	  (require-token \) (signal-missing-token "`|)'" "a control operator's commands"))
 	  (command-form-exp (reverse parts))))
@@ -849,10 +858,8 @@
   (let ((branches (map (function expand-transform-quals) (parse-qual-branches))))
     (cond ((not (null? (cdr branches)))
 	   (build-parallel-list-comp exp branches))
-	  ((language-extension? "MonadComprehensions")
-	   (build-monad-comp exp (car branches)))
 	  (else
-	   (build-list-comp exp (car branches)))))))
+	   (build-any-comp exp (car branches)))))))
 
 ;;; The qualifier lists, separated by `|' (ParallelListComp, GHC).
 
@@ -862,7 +869,7 @@
 ;;; variables the qualifiers before bind,
 ;;;   then f              vs <- f [vs | Q]
 ;;;   then f by e         vs <- f (\vs -> e) [vs | Q]
-;;;   then group using f  g <- f [vs | Q], then each v is map (\vs -> v) g
+;;;   then group using f  g <- f [vs | Q], then each v is fmap (\vs -> v) g
 ;;;   then group by e using f   likewise with f (\vs -> e)
 (define *then-clause?* '#f)   ; by and using end an expression there
 
@@ -915,7 +922,7 @@
 		(map (lambda (v)
 		       (cons 'let-qual
 			     (list (**define v '()
-					     (**app (generated-var-ref '|map|)
+					     (**app (generated-var-ref '|fmap|)
 						    (make lambda
 							  (pats (list (names->tuple-pat names)))
 							  (body (generated-var-ref v)))
@@ -957,18 +964,26 @@
   (let* ((pairs  (reverse
 		  (map (lambda (quals)
 			 (let ((names (quals-bound-names quals)))
-			   (tuple (build-list-comp (names->tuple-exp names) quals)
+			   (tuple (build-any-comp (names->tuple-exp names) quals)
 				  (names->tuple-pat names))))
 		       branches)))
 	 (list-exp (tuple-2-1 (car pairs)))
 	 (pat (tuple-2-2 (car pairs))))
     ;; from the last branch back: zip ei (zip ...), (pi, (...))
     (dolist (p (cdr pairs))
-      (setf list-exp (**app/l (generated-var-ref '|zip|)
+      (setf list-exp (**app/l (if (language-extension? "MonadComprehensions")
+				  (rebindable-var '|mzip| '|Control.Monad.Zip.mzip|)
+				  (generated-var-ref '|zip|))
 			      (list (tuple-2-1 p) list-exp)))
       (setf pat (**pcon/tuple (list (tuple-2-2 p) pat))))
-    (make list-comp (exp exp)
-	  (quals (list (make qual-generator (pat pat) (exp list-exp)))))))
+    (build-any-comp exp (list (make qual-generator (pat pat) (exp list-exp))))))
+
+;;; A comprehension of one branch: a list's, or with MonadComprehensions
+;;; any monad's.
+(define (build-any-comp exp quals)
+  (if (language-extension? "MonadComprehensions")
+      (build-monad-comp exp quals)
+      (build-list-comp exp quals)))
 
 (define (names->tuple-exp names)
   (**tuple/l (map (function generated-var-ref) names)))
@@ -1003,9 +1018,15 @@
 (define (quals-bound-names quals)
   (let ((names '()))
     (dolist (q quals)
-      (when (is-type? 'qual-generator q)
-	(setf names (append names (pattern-bound-names (qual-generator-pat q))))))
-    names))
+      (cond ((is-type? 'qual-generator q)
+	     (setf names (append names (pattern-bound-names (qual-generator-pat q)))))
+	    ((and (pair? q) (eq? (car q) 'let-qual))
+	     (dolist (d (cdr q))
+	       (when (is-type? 'valdef d)
+		 (setf names (append names (pattern-bound-names (valdef-lhs d)))))))))
+    ;; (a name bound twice is the later one; transform-quals' own is not
+    ;; the program's)
+    (lisp:remove '|transform-group| (lisp:remove-duplicates names))))
 
 (define (pattern-bound-names p)
   (cond ((is-type? 'var-pat p) (list (var-ref-name (var-pat-var p))))
@@ -1443,7 +1464,10 @@
 		(op   (var-ref-name (list-ref exps i)))
 		(f    (exp-from-list (lisp:subseq exps 0 i)))
 		(e    (exp-from-list (lisp:nthcdr (+ i 1) exps))))
-	   (if (eq? op '|-<|)
+	   ;; e >- f is f -< e
+	   (when (memq op '(|>-| |>>-|))
+	     (let ((x f)) (setf f e) (setf e x)))
+	   (if (memq op '(|-<| |>-|))
 	       (arrow-compose (arrow-arr pat e) f)
 	       (arrow-compose (arrow-arr pat (**tuple f e)) (arrow-ref "app")))))
 	((is-type? 'do-exp cmd)
@@ -1462,6 +1486,9 @@
 				(lambda (p) (translate-command p (let-body cmd)))))
 	((and (is-type? 'case cmd) (pair? (case-alts cmd)))
 	 (translate-command-case pat cmd))
+	;; case e of {}
+	((is-type? 'case cmd)
+	 (arrow-arr pat cmd))
 	((command-form cmd)
 	 (let* ((form (command-form cmd))
 		(args (tuple-2-2 form)))
@@ -1488,11 +1515,70 @@
 	    (translate-command (**pcon/tuple (list (**tuple-pat qs)
 						   (shadow-pattern pat qs)))
 			       (lambda-body lam)))))
+	;; (case e of { p -> \q -> c }) e1: the arguments, named, go inward
+	((and (is-type? 'app cmd) (applied-command (command-head cmd) '()))
+	 (let* ((args (command-arguments cmd))
+		(names (command-argument-names args)))
+	   (arrow-compose
+	    (arrow-arr-as pat (lambda (x) (**tuple (**tuple/l args) x)))
+	    (translate-command (**pcon/tuple (list (names-pattern names) pat))
+			       (applied-command (command-head cmd) names)))))
 	((and (is-type? 'pp-exp-list cmd) (null? (cdr (pp-exp-list-exps cmd))))
 	 (translate-command pat (car (pp-exp-list-exps cmd))))
 	((and (is-type? 'pp-exp-list cmd) (command-operator-application cmd))
 	 (translate-command pat (command-operator-application cmd)))
 	(else (signal-unsupported-command))))
+
+(define (command-argument-names args)
+  (map (lambda (a)
+	 (declare (ignore a))
+	 (string->symbol (format '#f "proc%~A" (incf *view-pattern-count*))))
+       args))
+
+;;; The command CMD applied to the variables NAMES, inside its branches;
+;;; #f when it is not a command that can be taken apart.
+(define (applied-command cmd names)
+  (let ((inward (lambda (c) (or (applied-command c names)
+				(**app/l c (map (function generated-var-ref) names))))))
+    (cond ((and (is-type? 'pp-exp-list cmd) (null? (cdr (pp-exp-list-exps cmd))))
+	   (applied-command (car (pp-exp-list-exps cmd)) names))
+	  ((and (is-type? 'pp-exp-list cmd) (command-operator-application cmd))
+	   (**app/l (command-operator-application cmd)
+		    (map (function generated-var-ref) names)))
+	  ((is-type? 'if cmd)
+	   (make if (test-exp (if-test-exp cmd))
+		 (then-exp (funcall inward (if-then-exp cmd)))
+		 (else-exp (funcall inward (if-else-exp cmd)))))
+	  ((is-type? 'let cmd)
+	   (make let (decls (let-decls cmd)) (body (funcall inward (let-body cmd)))))
+	  ((is-type? 'case cmd)
+	   (make case (exp (case-exp cmd))
+		 (alts (map (lambda (a)
+			      (make alt (pat (alt-pat a)) (where-decls (alt-where-decls a))
+				    (rhs-list
+				     (map (lambda (r)
+					    (make guarded-rhs (guard (guarded-rhs-guard r))
+						  (rhs (funcall inward (guarded-rhs-rhs r)))))
+					  (alt-rhs-list a)))))
+			    (case-alts cmd)))))
+	  (else '#f))))
+
+;;; The number of arguments that the branches of CMD take: those of the
+;;; first \q1 .. qn -> c in it.
+(define (command-arity cmd)
+  (cond ((and (is-type? 'pp-exp-list cmd) (null? (cdr (pp-exp-list-exps cmd))))
+	 (command-arity (car (pp-exp-list-exps cmd))))
+	((is-type? 'lambda cmd) (length (lambda-pats cmd)))
+	((is-type? 'if cmd)
+	 (max (command-arity (if-then-exp cmd)) (command-arity (if-else-exp cmd))))
+	((is-type? 'let cmd) (command-arity (let-body cmd)))
+	((is-type? 'case cmd)
+	 (let ((n 0))
+	   (dolist (a (case-alts cmd))
+	     (dolist (r (alt-rhs-list a))
+	       (setf n (max n (command-arity (guarded-rhs-rhs r))))))
+	   n))
+	(else 0)))
 
 (define (signal-unsupported-command)
   (parser-error 'arrow-command
@@ -1537,6 +1623,13 @@
   (let ((cmd (if (and (is-type? 'pp-exp-list cmd) (null? (cdr (pp-exp-list-exps cmd))))
 		 (car (pp-exp-list-exps cmd))
 		 cmd)))
+    (when (and (not (is-type? 'lambda cmd)) (> (command-arity cmd) 0))
+      (let ((names '()))
+	(dotimes (i (command-arity cmd)) (push i names))
+	(setf names (command-argument-names names))
+	(setf cmd (make lambda
+			(pats (map (lambda (v) (make var-pat (var (generated-var-ref v)))) names))
+			(body (applied-command cmd names))))))
     (if (is-type? 'lambda cmd)
 	(let ((stack (make wildcard-pat))
 	      (qs (lambda-pats cmd)))
@@ -1714,7 +1807,7 @@
 
 (define (arrow-tail-position exps)
   (lisp:position-if (lambda (e) (and (is-type? 'var-ref e)
-				     (memq (var-ref-name e) '(|-<| |-<<|))))
+				     (memq (var-ref-name e) '(|-<| |-<<| |>-| |>>-|))))
 		    exps))
 
 (define (exp-from-list exps)
@@ -1755,19 +1848,22 @@
 (define (parse-quoted-decls)
   (let ((saved (list *splices* *decl-splices* *standalone-derivings*
 		     *pattern-synonyms* *pattern-builders* *family-decls*
-		     *family-data-decls* *family-equations*))
+		     *family-data-decls* *family-equations*
+		     *deferred-gadt-constrs*))
 	(mod (make module (name '|Quoted|) (type 'standard)
 		   (default *standard-module-default*))))
     (setf *splices* '() *decl-splices* '() *standalone-derivings* '()
 	  *pattern-synonyms* '() *pattern-builders* '() *family-decls* '()
-	  *family-data-decls* '() *family-equations* '())
+	  *family-data-decls* '() *family-equations* '()
+	  *deferred-gadt-constrs* '())
     (start-layout (lambda (in-layout?)
 		    (parse-module-decls mod in-layout? 'topdecl)))
     (setf *splices* (list-ref saved 0) *decl-splices* (list-ref saved 1)
 	  *standalone-derivings* (list-ref saved 2)
 	  *pattern-synonyms* (list-ref saved 3) *pattern-builders* (list-ref saved 4)
 	  *family-decls* (list-ref saved 5) *family-data-decls* (list-ref saved 6)
-	  *family-equations* (list-ref saved 7))
+	  *family-equations* (list-ref saved 7)
+	  *deferred-gadt-constrs* (list-ref saved 8))
     mod))
 
 (define (typed-splice-exp e)

@@ -90,13 +90,29 @@
 ;;; the variables its clauses bind to those arguments get the polytypes.
 ;;; Returns the (tuple var polytype) bindings.
 
+;;; The patterns of each lambda that is DEF's value: a right-hand side, or
+;;; a branch of its if, case or let (Vta2's if b then \f -> .. else \f -> ..).
+;;; At least one list, perhaps '().
 (define (rhs-lambda-pats def)
-  (let ((rhs-list (single-fun-def-rhs-list def)))
-    (if (and (not (null? rhs-list)) (null? (cdr rhs-list))
-	     (is-type? 'omitted-guard (guarded-rhs-guard (car rhs-list)))
-	     (is-type? 'lambda (guarded-rhs-rhs (car rhs-list))))
-	(lambda-pats (guarded-rhs-rhs (car rhs-list)))
-	'())))
+  (or (rhs-list-lambda-pats (single-fun-def-rhs-list def)) (list '())))
+
+(define (rhs-list-lambda-pats rhs-list)
+  (let ((result '()))
+    (dolist (r rhs-list)
+      (setf result (append (exp-lambda-pats (guarded-rhs-rhs r)) result)))
+    result))
+
+(define (exp-lambda-pats e)
+  (cond ((is-type? 'lambda e) (list (lambda-pats e)))
+	((is-type? 'if e)
+	 (append (exp-lambda-pats (if-then-exp e)) (exp-lambda-pats (if-else-exp e))))
+	((is-type? 'let e) (exp-lambda-pats (let-body e)))
+	((is-type? 'case e)
+	 (let ((result '()))
+	   (dolist (a (case-alts e))
+	     (setf result (append (rhs-list-lambda-pats (alt-rhs-list a)) result)))
+	   result))
+	(else '())))
 
 (define (polytype-arguments decl var lhs-type)
   (let ((sig (or (var-signature var)
@@ -108,10 +124,11 @@
 	  (let ((arg-types (arrow-argument-types inst))
 		(result '()))
 	    (dolist (def (valdef-definitions decl))
+	     (dolist (pats (rhs-lambda-pats def))
 	      (do ((args (append (single-fun-def-args def)
 				 ;; and a right-hand side's lambda's (f t unT
 				 ;; = \f -> .., monad-control's defaultLiftWith)
-				 (rhs-lambda-pats def))
+				 pats)
 			 (cdr args))
 		   (types arg-types (cdr types)))
 		  ((or (null? args) (null? types)))
@@ -125,8 +142,14 @@
 		;; ImpredicativeTypes: h (Just f), at Maybe (forall a. [a] -> Int)
 		(when (and (not (var-pat? (car args))) (polytype-in? (prune (car types))))
 		  (setf result (append (pattern-polytype-vars (car args) (car types))
-				       result)))))
+				       result))))))
 	    result)))))
+
+;;; The variable of (x :: forall a. t), or #f.
+(define (signature-pattern-var pat)
+  (cond ((var-pat? pat) (var-ref-var (var-pat-var pat)))
+	((is-type? 'bang-pat pat) (signature-pattern-var (bang-pat-pattern pat)))
+	(else '#f)))
 
 ;;; The variables that PAT, matched at TYPE, binds to polytypes (or to
 ;;; types with polytypes in them): (tuple var type) ...

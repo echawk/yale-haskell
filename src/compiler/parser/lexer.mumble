@@ -49,6 +49,10 @@
 (define (uni-small-char? c)
   (and (uni-char? c) (lisp:alpha-char-p c) (not (lisp:upper-case-p c))))
 
+;;; in a name, not first: x₁, and an accent of its own
+(define (uni-name-char? c)
+  (and (uni-char? c) (memq (char-general-category c) '(:No :Mn))))
+
 (define (uni-large-char? c)
   (and (uni-char? c) (lisp:upper-case-p c)))
 
@@ -837,7 +841,7 @@
     (advance-char)))
 
 (define (scan-var-con)
-  (let ((name (scan-list-of (large small digit #\' #\_))))
+  (let ((name (scan-list-of (large small digit name-mark #\' #\_))))
     ;; MagicHash (GHC): I#, Int#, x# are names; not the # of a pragma's
     ;; #-} ({-#UNPACK#-})
     (if (and (char=? *char* #\#) (not *at-eof?*)
@@ -1335,6 +1339,9 @@
 (define (promotion-tick?)
   (and (or (language-extension? "DataKinds")
 	   (language-extension? "TypeFamilies")
+	   ;; ('IntRep cannot be a character literal)
+	   (and (language-extension? "KindSignatures")
+		(char-upper-case? *peek-char*))
 	   (and (eqv? *char-before-token* #\@)
 		(language-extension? "TypeApplications")))
        (or (char-upper-case? *peek-char*)

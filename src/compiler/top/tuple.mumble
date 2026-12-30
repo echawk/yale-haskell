@@ -23,7 +23,7 @@
 (define (tuple-constructor-arity x)
   (con-arity x))
 
-(predefine (ast->gtype c t))          ; in util/type-utils.mumble
+(predefine (ast->gtype c t . mcontext)) ; in util/type-utils.mumble
 (predefine (**arrow-type/l args))     ; in util/constructors.mumble
 (predefine (**tyvar x))               ; in util/constructors.mumble
 

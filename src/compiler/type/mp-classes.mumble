@@ -157,19 +157,13 @@
   (when (and (eq? (def-name class) '|HasField|)
 	     (eq? (def-module class) '|GHC.Records|)
 	     (eqv? (length types) 3))
-    (let ((field (ntype-symbol-string (car types)))
+    (let ((field (ntype-symbol-string (reduce-mp-type (car types))))
 	  (type (reduce-mp-type (cadr types))))
       (when (and field (ntycon? type) (algdata? (ntycon-tycon type)))
 	(add-has-field-instance class field (ntycon-tycon type)))))
   (class-instances class))
 
 ;;; The string of a type-level literal, or #f.
-(define (ntype-symbol-string ty)
-  (let ((ty (reduce-mp-type ty)))
-    (and (ntycon? ty) (eq? (ntycon-tycon ty) (core-symbol "TypeSymbol"))
-	 (pair? (ntycon-args ty))
-	 (ntype-promoted-string (car (ntycon-args ty))))))
-
 (define (add-has-field-instance class field alg)
   (let* ((name (string->symbol field))
 	 (selector (lisp:some
@@ -552,7 +546,8 @@
 	       (types (cdr g)))
 	   (and (class? class)
 		(lisp:some (lambda (e)
-			     (and (given-template-matches? (cdr e) types type)
+			     (and (family-template? (cdr e))
+				  (given-template-matches? (cdr e) types type)
 				  (instantiate-mp-template/ntype (car e) types)))
 			   (class-equalities class)))))
        (dynamic *given-mp-constraints*))
@@ -565,7 +560,9 @@
 (define (equality-class-givens sig tyvars givens)
   (let ((result '()))
     (let ((add (lambda (class types)
-		 (when (and (class? class) (pair? (class-equalities class)))
+		 (when (and (class? class)
+			    (lisp:some (lambda (e) (family-template? (cdr e)))
+				       (class-equalities class)))
 		   (push (cons class types) result)))))
       (dolist2 (classes (gtype-context sig)) (tyvar tyvars)
 	(dolist (c classes)
@@ -758,7 +755,107 @@
        (every (lambda (i) (tyvar? (list-ref (instance-mp-types inst) i)))
 	      positions)))
 
-(define (improve-mp-placeholders placeholders)
+;;; A wanted constraint implies its class's superclasses at its types: an
+;;; equality (class a ~ Int => C a; class There a ~ b => Foo a b) decides
+;;; types, and so does a superclass's functional dependency (class C1 a b |
+;;; b -> a; class C1 a b => C2 a b).
+(define (improve-by-superclasses class types)
+  (dolist (g (mp-constraint-closure class types))
+    (when (class? (car g))
+      (superclass-equality-improvement (car g) (cdr g))
+      (dolist (s (class-mp-supers (car g)))
+	(dolist (c (cons (tuple-2-1 s) (class-super* (tuple-2-1 s))))
+	  (superclass-equality-improvement c (list (list-ref (cdr g) (tuple-2-2 s))))))
+      (when (not (eq? (car g) class))
+	(dolist (fd (class-fundeps (car g)))
+	  (let ((found (find-mp-instance-1 (mp-instances-for (car g) (cdr g)) (tuple-2-1 fd)
+					   (map (function reduce-mp-type) (cdr g)))))
+	    (when (and found
+		       (not (catch-all-at-positions? (tuple-2-1 found) (tuple-2-1 fd) (car g))))
+	      (improve-through-instance (tuple-2-1 found) (tuple-2-2 found) (cdr g) 8
+					(tuple-2-2 fd)))))))))
+
+;;; The type variables of the types of the bindings being generalized: un x
+;;; = d x with class a ~ Int => D a is D a => a -> String, its callers give
+;;; the dictionary.  Only a type that no use decides is improved.
+(define *binding-tyvars* '())
+
+;;; Whether unifying LEFT and RIGHT binds none of those.
+(define (keeps-binding-tyvars? left right)
+  ;; (nor an enclosing binding's, which may be its signature's)
+  (let ((bound? (lambda (v) (or (memq v (dynamic *binding-tyvars*))
+				 (non-generic? v)))))
+    (or (and (ntyvar? left) (not (funcall bound? left)))
+	(and (ntyvar? right) (not (funcall bound? right)))
+	(not (or (lisp:some bound? (ntype-free-tyvars left))
+		 (lisp:some bound? (ntype-free-tyvars right)))))))
+
+(define (superclass-equality-improvement class types)
+  (when (class? class)
+    ;; class A a | -> a has one instance, whose type a is
+    (when (and (pair? (class-fundeps class)) (null? (cdr types))
+	       (pair? (class-instances class)) (null? (cdr (class-instances class)))
+	       (null? (instance-mp-types (car (class-instances class)))))
+      (mlet (((type _) (ast->ntype/bindings
+			(make-instance-type (car (class-instances class))) '())))
+	(when (and (keeps-binding-tyvars? (car types) type)
+		   (could-unify? (car types) type 32))
+	  (type-unify (car types) type '#f))))
+    (dolist (e (class-equalities class))
+      (let ((left  (reduce-mp-type (instantiate-mp-template/ntype (car e) types)))
+	    (right (reduce-mp-type (instantiate-mp-template/ntype (cdr e) types))))
+	(when (and (not (stuck-family-app? left)) (not (stuck-family-app? right))
+		   (not (ntype-identical? left right))
+		   (keeps-binding-tyvars? left right)
+		   ;; (what disagrees is reported where the constraint is solved)
+		   (could-unify? left right 32))
+	  (type-unify left right '#f))))))
+
+(define (class-improves-by-superclasses? class depth)
+  (and (class? class)
+       (or (pair? (class-equalities class))
+	   (and (pair? (class-fundeps class)) (null? (class-tyvars class)))
+	   (lisp:some (lambda (c) (pair? (class-equalities c))) (class-super* class))
+	   (lisp:some (lambda (s)
+			(let ((c (tuple-2-1 s)))
+			  (or (pair? (class-equalities c))
+			      (lisp:some (lambda (c) (pair? (class-equalities c)))
+					 (class-super* c)))))
+		      (class-mp-supers class))
+	   (and (> depth 0)
+		(lisp:some (lambda (s)
+			     (let ((c (tuple-2-1 s)))
+			       (and (class? c) (not (forall-super-template? s))
+				    (or (pair? (class-fundeps c))
+					(class-improves-by-superclasses? c (1- depth))))))
+			   (class-mp-mp-supers class))))))
+
+(define (improve-placeholders-by-superclasses placeholders)
+  (dolist (p placeholders)
+    (cond ((mp-placeholder? p)
+	   (when (class-improves-by-superclasses? (mp-placeholder-class p) 4)
+	     (improve-by-superclasses (mp-placeholder-class p) (mp-placeholder-types p))))
+	  ((and (dict-placeholder? p) (class? (dict-placeholder-class p)))
+	   (let ((class (dict-placeholder-class p)) (type (prune (placeholder-tyvar p))))
+	     (when (and (ntyvar? type) (class-improves-by-superclasses? class 4))
+	       (dolist (c (cons class (class-super* class)))
+		 (superclass-equality-improvement c (list type))))))
+	  ((method-placeholder? p)
+	   (let ((class (method-var-class (method-placeholder-method p)))
+		 (type (prune (placeholder-tyvar p))))
+	     (when (and (class? class) (ntyvar? type)
+			(class-improves-by-superclasses? class 4))
+	       (dolist (c (cons class (class-super* class)))
+		 (superclass-equality-improvement c (list type)))))))))
+
+(define (improve-mp-placeholders placeholders . vars)
+  (dynamic-let ((*binding-tyvars*
+		 (if (pair? vars)
+		     (lisp:mapcan (lambda (v)
+				    (ntype-free-tyvars (remove-recursive-type (var-type v))))
+				  (car vars))
+		     '())))
+    (improve-placeholders-by-superclasses placeholders))
   (let ((mps '()))
     (dolist (p placeholders)
       (when (and (mp-placeholder? p)
@@ -814,10 +911,13 @@
 
 ;;; The let ?x = e around placeholder P for ?x (one of P's local parameters),
 ;;; or #f: uses of ?x under different ones are not of one type.
+(define (implicit-parameter-class? class)
+  (and (eq? (def-name class) '|IP|)
+       (eq? class (prelude-modern-def '|IP|))))
+
 (define (implicit-parameter-binding p)
   (let ((class (mp-placeholder-class p)))
-    (and (eq? (def-name class) '|IP|)
-	 (eq? class (prelude-modern-def '|IP|))
+    (and (implicit-parameter-class? class)
 	 (lisp:find-if
 	  (lambda (param)
 	    (and (eq? (mp-param-class param) class)
@@ -931,7 +1031,12 @@
 		 (eq? (mp-placeholder-exp p) '#f))
 	(let ((class (mp-placeholder-class p))
 	      (types (mp-placeholder-types p)))
-	  (when (and (some (function mp-type-generic?) types)
+	  (when (and (or (some (function mp-type-generic?) types)
+			 ;; ?x :: Int of a top-level function without a
+			 ;; signature: its callers give ?x
+			 (and (null? (dynamic *enclosing-decls*))
+			      (implicit-parameter-class? class)
+			      (not (implicit-parameter-binding p))))
 		     ;; (a quantified constraint is made where it is wanted)
 		     (not (qc-class? class))
 		     ;; a polymorphic argument's context gives it
@@ -1222,6 +1327,7 @@
 	       (setf classes (cfam-component-classes
 			      (reduce-mp-type (car (mp-param-types param))) tyvar classes 8)))
 	      ((and (null? (cdr (mp-param-types param)))
+		    (null? (cdddr param))   ; (not a match's: existential-pcon)
 		    (eq? (prune (car (mp-param-types param))) tyvar))
 	       (push (mp-param-class param) classes)))))
     classes))
@@ -1719,8 +1825,9 @@
 		(instantiate-gtype/mp (or (var-signature dict-var)
 					  (var-type dict-var)))))
 	  (type-unify dict-type expected
-	    (type-error "Internal error: dictionary type of ~A ~A."
-			(instance-class inst) (instance-mp-types inst)))
+	    (type-error "The instance ~A is wanted, and its context does not hold here."
+			(**mp-context (**class/def (instance-class inst))
+				      (instance-mp-types inst))))
 	  ;; the head's matched types, by name: a variable of the instance
 	  ;; that no method type mentions (n in Get ('S n) l r with
 	  ;; get :: l -> r) is bound only this way

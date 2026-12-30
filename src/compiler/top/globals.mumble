@@ -284,6 +284,14 @@
 (define *constraint-families* '())
 (define *kind-result-constraint?* '#f)
 
+;;; Whether the data type being parsed has a kind, data T .. :: kind; the
+;;; GADT constructors whose result may be written with a synonym
+;;; (parser/typedecl-parser.mumble); and the constructors with a
+;;; multi-parameter constraint (tdecl/alg-syn.mumble).
+(define *type-decl-kind-given?* '#f)
+(define *deferred-gadt-constrs* '())
+(define *mp-context-constructors* '())
+
 ;;; The family equations parsed, (tuple lhs rhs) each (typedecl-parser
 ;;; .mumble, decl-parser.mumble), and the variables of the class whose body
 ;;; is being parsed.

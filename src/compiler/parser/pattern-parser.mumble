@@ -70,7 +70,9 @@
   (make record-pat
 	(con pcon)
 	(fields (parse-field-bindings
-		 (function parse-pat) "`='" "record pattern"
+		 (lambda ()
+		   (if (view-pattern-follows?) (parse-view-pattern) (parse-pat)))
+		 "`='" "record pattern"
 		 (lambda (name)
 		   (make var-pat (var (make var-ref (name name) (infix? '#f)
 					    (var *undefined-def*)))))))))
@@ -239,8 +241,17 @@
   (if (pattern-signature-follows?)
       (begin
 	(advance-token)
-	(make sig-pat (pattern pat) (signature (parse-signature))))
+	(make sig-pat (pattern pat) (signature (pattern-signature (parse-signature)))))
       pat))
+
+;;; (x :: forall a. t): the whole type is a polytype, x polymorphic.
+(define (pattern-signature sig)
+  (if (null? (signature-foralls sig))
+      sig
+      (make signature (context '())
+	    (type (make forall-type (tyvars (signature-foralls sig))
+			(context (signature-context sig)) (mcontext (signature-mcontext sig))
+			(type (signature-type sig)))))))
 
 (define (parse-pat-list term)  ;; , separated
   ;; (an element may be a view pattern, as in parentheses: JHC's
@@ -507,7 +518,8 @@
 
 (define (scan-for-view-arrow depth)
   (token-case
-   (-> (eqv? depth 0))
+   ;; (one in brackets is a signature's or an inner view's)
+   (-> (or (eqv? depth 0) (scan-for-view-arrow depth)))
    ;; a lambda's -> is its own: \x -> e is an expression, not a view
    (\\ (and (skip-lambda-arrow 0) (scan-for-view-arrow depth)))
    ((\( \[) (scan-for-view-arrow (1+ depth)))
@@ -642,8 +654,8 @@
 (define (at-pattern-synonym?)
   (and (at-varid-named? "pattern")
        (or (memq (peek-1-type) '(conid \())
-	   ;; pattern x :> xs = ... (an infix operator synonym)
-	   (and (eq? (peek-1-type) 'varid) (eq? (peek-2-type) 'consym)))
+	   ;; pattern x :> xs = ... or x `Cons` xs (an infix synonym)
+	   (and (eq? (peek-1-type) 'varid) (memq (peek-2-type) '(consym \`))))
        (language-extension? "PatternSynonyms")))
 
 (define (parse-pattern-synonym)
@@ -653,10 +665,16 @@
 	  (and (eq-token? '\() (eq? (peek-1-type) 'consym)
 	       (eq? (peek-2-type) '\)) (pattern-signature-after-op?)))
       (parse-pattern-synonym-signature)
-      (let* ((infix? (and (eq-token? 'varid) (eq? (peek-1-type) 'consym)))
-	     ;; pattern x :> xs = ... (an infix operator synonym)
+      (let* ((infix? (and (eq-token? 'varid) (memq (peek-1-type) '(consym \`))))
+	     ;; pattern x :> xs = ... or x `Cons` xs (an infix synonym)
 	     (left (and infix? (token->symbol)))
-	     (name (if infix? (token->symbol/con) (con->symbol)))
+	     (name (cond ((not infix?) (con->symbol))
+			 ((eq-token? '\`)
+			  (advance-token)
+			  (let ((name (con->symbol)))
+			    (require-token \` (signal-missing-token "`\``" "pattern synonym"))
+			    name))
+			 (else (token->symbol/con))))
 	     (record? (and (not infix?) (eq-token? '\{)))
 	     (params (cond (infix?
 			    (list left (token->symbol)))
@@ -671,7 +689,12 @@
 	  (dolist (f params)
 	    (push (record-synonym-selector name params f) *pattern-builders*)))
 	(token-case
-	 (= (let ((pat (parse-pat)))
+	 (= (let ((pat (if (language-extension? "OverloadedLists")
+			   ;; ([p, q] is a view pattern then)
+			   (parse-synonym-pattern name)
+			   (parse-pat))))
+	      ;; (pattern Nil = [] :: [a]: its type is inferred)
+	      (skip-kind-annotation)
 	      (push (pattern-synonym-entry name params pat) *pattern-synonyms*)
 	      (push (pattern-builder name params (pattern->exp pat))
 		    *pattern-builders*)))
@@ -705,7 +728,7 @@
 (define (parse-pattern-synonym-signature)
   (let ((names (parse-pattern-synonym-names)))
     (require-token \:\: (signal-missing-token "`::'" "pattern synonym signature"))
-    (let ((signature (parse-signature)))
+    (let ((signature (parse-pattern-signature)))
       (when (not (eq? *token* '=>))
 	(dolist (n names)
 	  (push (cons n (signature-type signature)) *pattern-synonym-types*)
@@ -720,6 +743,22 @@
 				 names))
 		      (signature signature))
 		*pattern-builders*)))))
+
+;;; forall as. CReq => forall bs. CProv => t: the builder's type has both
+;;; contexts.  (b ~ Bool in CProv is applied: Tru :: () => b ~ Bool =>
+;;; Exp b is built at Exp Bool.)
+(define (parse-pattern-signature)
+  (let* ((foralls  (skip-explicit-forall))
+	 (required (parse-optional-context))
+	 (foralls2 (skip-explicit-forall))
+	 (provided (parse-optional-context)))
+    (mlet (((assertions equalities) (split-equalities (append required provided)))
+	   ((contexts mcontexts) (split-contexts assertions))
+	   (type (parse-type)))
+      (apply-equalities
+       equalities
+       (make signature (context contexts) (type type) (mcontext mcontexts)
+	     (foralls (append foralls foralls2)))))))
 
 (define (parse-pattern-synonym-names)
   (let ((name (con->symbol)))
@@ -766,6 +805,12 @@
 	((eq-token? '\,) (advance-token) (parse-record-synonym-fields))
 	((eq-token? 'varid)
 	 (let ((v (token->symbol)))
+	   (cons v (parse-record-synonym-fields))))
+	;; (an operator field: P {(+++), a})
+	((eq-token? '\()
+	 (advance-token)
+	 (let ((v (token->symbol)))
+	   (require-token \) (signal-missing-token "`)'" "record pattern synonym"))
 	   (cons v (parse-record-synonym-fields))))
 	(else (signal-missing-token "`}'" "record pattern synonym"))))
 
@@ -849,6 +894,20 @@
 	;; the - of a negative literal, (-1)
 	((is-type? 'pp-pat-negated p) (make negate))
 	((is-type? 'bang-pat p) (pattern->exp (bang-pat-pattern p)))
+	;; C {f = p, g = q}
+	((and (is-type? 'record-pat p)
+	      (not (lisp:some (lambda (b) (eq? (tuple-2-1 b) '|..|)) (record-pat-fields p))))
+	 (make record-con
+	       (con (make con-ref (name (pcon-name (record-pat-con p)))
+			  (con (pcon-con (record-pat-con p))) (infix? '#f)))
+	       (fields (map (lambda (b)
+			      (tuple (copy-var-ref (tuple-2-1 b)) (pattern->exp (tuple-2-2 b))))
+			    (record-pat-fields p)))))
+	;; OverloadedLists' [p, q]
+	((and (is-type? 'view-pat p)
+	      (is-type? 'list-pat (view-pat-pattern p))
+	      (language-extension? "OverloadedLists"))
+	 (overloaded-list (pattern->exp (view-pat-pattern p))))
 	((is-type? 'sig-pat p) (pattern->exp (sig-pat-pattern p)))
 	;; $(p) or [q|text|]: $(yalePatExp p) (Language.Haskell.TH.YaleSplice)
 	((is-type? 'splice-pat p)

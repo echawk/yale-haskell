@@ -1,0 +1,3 @@
+Fix (C 'a' (Fix (C 'b' (Fix N))))
+(8,Fix,DataType {tycon = "Main.Fix", datarep = AlgRep [Fix]})
+9
