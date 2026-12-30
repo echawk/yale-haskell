@@ -21,6 +21,7 @@
     (cons (make entity-abbreviated (name '|WrappedMonad|))
     (cons (make entity-abbreviated (name '|IP|))
     (cons (make entity-abbreviated (name '|TypeEquality|))
+    (cons (make entity-abbreviated (name '|Type|))
     (cons (make entity-datatype (name '|CallStack|)
 		(constructors '(|;EmptyCallStack| |;PushCallStack| |;FreezeCallStack|)))
     (cons (make entity-datatype (name '|SrcLoc|) (constructors '(|;SrcLoc|)))
@@ -36,7 +37,7 @@
 		 ;; GHC.Stack's
 		 |callStackText| |callSiteText| |srcLocPackage|
 		 |srcLocModule| |srcLocFile| |srcLocStartLine|
-		 |srcLocStartCol| |srcLocEndLine| |srcLocEndCol|)))))))))))
+		 |srcLocStartCol| |srcLocEndLine| |srcLocEndCol|))))))))))))
 
 ;;; Things initialized there:
 ;;;  all tables in the module structure

@@ -194,10 +194,10 @@
     (cond ((at-varid-named? "family") (parse-type-family-decl))
 	  (else (advance-token) (parse-type-equation)))
     (terminate-topdecl mod-ast in-layout? 'topdecl))
-   ;; RoleAnnotations (GHC): type role T nominal representational;
-   ;; roles only restrict coerce, whose check does without them
+   ;; RoleAnnotations (GHC): type role T nominal representational
+   ;; (type/roles.mumble)
    ((no-advance satisfies at-role-annotation?)
-    (skip-to-decl-end)
+    (push-decl-list (parse-role-annotation) (module-role-annotations mod-ast))
     (terminate-topdecl mod-ast in-layout? 'topdecl))
    ;; TypeData (GHC): type data T = C1 | C2 declares C1 and C2 for types
    ;; only; here a data type, its constructors promoted (DataKinds)
@@ -391,6 +391,37 @@
        (eq? (peek-1-type) 'varid)
        (equal? (peek-1-text) "role")
        (memq (peek-2-type) '(conid \())))
+
+;;; type role T r1 .. rn
+(define (parse-role-annotation)
+  (advance-token)			; type
+  (advance-token)			; role
+  (let ((head (parse-role-head))
+	(roles '()))
+    (do () ((not (or (eq-token? 'varid) (at-type-wildcard?))))
+      (let ((role (if (at-type-wildcard?) '#f (role-named (car *token-args*)))))
+	(when (eq? role 'none)
+	  (phase-error 'bad-role
+	    "There is no role `~A': a role is nominal, representational or phantom, or _."
+	    (car *token-args*)))
+	(push role roles)
+	(advance-token)))
+    (cons head (reverse roles))))
+
+(define (role-named s)
+  (cond ((string=? s "nominal") 'nominal)
+	((string=? s "representational") 'representational)
+	((string=? s "phantom") 'phantom)
+	(else 'none)))
+
+(define (parse-role-head)
+  (save-parser-context
+   (token-case
+    (tycon (tycon->ast))
+    (\( (let ((name (type-operator-name)))
+	  (require-token \) (signal-missing-token "`)'" "role annotation"))
+	  (make tycon (name name) (def *undefined-def*) (args '()))))
+    (else (signal-missing-token "<tycon>" "role annotation")))))
 
 (define (at-data-family-decl?)
   (and (haskell98?) (memq *token* '(|data| |newtype|))

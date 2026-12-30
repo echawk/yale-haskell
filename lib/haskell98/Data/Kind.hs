@@ -2,5 +2,6 @@
 -- (kinds are inferred), so these only need to exist for imports.
 module Data.Kind (Type, Constraint) where
 
-data Type
+import PreludeModern (Type)
+
 data Constraint

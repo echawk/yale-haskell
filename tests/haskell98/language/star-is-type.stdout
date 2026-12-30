@@ -1,0 +1,5 @@
+Maybe [(Bool,Char)]
+"Maybe Char"
+*
+Char
+Just 1

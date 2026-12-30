@@ -62,12 +62,11 @@
 			 (else
 			  (format '#f "~A~%~A~%~A" ns (def-module def) occ)))
 		   ""))))
-	  ;; whether the module defines the name, a value's or a type's
+	  ;; whether the module defines the name: t, d or v (its namespace), a
+	  ;; space and the name
 	  ((string=? what "own-name")
-	   (let ((name (string->symbol arg)))
-	     (if (and parent
-		      (or (parent-defines? #\t name parent) (parent-defines? #\d name parent)
-			  (parent-defines? #\v name parent)))
+	   (let ((name (string->symbol (substring arg 2 (string-length arg)))))
+	     (if (and parent (parent-defines? (string-ref arg 0) name parent))
 		 "yes" "")))
 	  ((string=? what "fixity")
 	   ;; NAMESPACE, MODULE and NAME, a line each
@@ -149,9 +148,8 @@
 			    '(|PreludeModern| |Prelude| |PreludeCore|)))))
 	  ((string-starts? "GHC.Internal." modname)
 	   (or (reify-builtin occ)
-	       (reify-find keys *core-symbols*)
 	       (lisp:some (lambda (k)
-			    (let ((d (ghc-internal-def k)))
+			    (let ((d (th-global-name-def modname k)))
 			      (and d (not (eq? d *undefined-def*)) d)))
 			  keys)))
 	  (else

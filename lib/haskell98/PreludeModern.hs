@@ -24,7 +24,7 @@ module PreludeModern (
     Traversable(traverse, sequenceA, mapM, sequence),
     mapM_, sequence_, concat, concatMap, and, or, any, all, notElem,
     find, maximumBy, minimumBy, WrappedMonad(WrapMonad, unwrapMonad),
-    IP(ip), TypeEquality, QuantifiedConstraint, ConstraintApply,
+    IP(ip), TypeEquality, QuantifiedConstraint, ConstraintApply, Type,
     CallStack(EmptyCallStack, PushCallStack, FreezeCallStack),
     SrcLoc(SrcLoc, srcLocPackage, srcLocModule, srcLocFile, srcLocStartLine,
            srcLocStartCol, srcLocEndLine, srcLocEndCol),
@@ -520,6 +520,9 @@ callSites (FreezeCallStack s)    = callSites s
 callSiteText :: ([Char], SrcLoc) -> [Char]
 callSiteText (f, SrcLoc p m file l c _ _) =
   f ++ ", called at " ++ file ++ ":" ++ show l ++ ":" ++ show c ++ " in " ++ p ++ ":" ++ m
+
+-- The kind of types, * too (Data.Kind exports it).
+data Type
 
 -- A given equality on a type family's application (SubstArg a ~ a, F a
 -- ~ Int), kept as this class's constraint: wanted, its types are unified

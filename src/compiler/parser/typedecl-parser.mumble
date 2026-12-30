@@ -1107,6 +1107,7 @@
 			    (mcontext mcontexts)
 			    (families (map (lambda (e) (tycon-name (tuple-2-1 e)))
 					   (lisp:ldiff *family-equations* equations-before)))
+			    (equations (reverse (lisp:ldiff *family-equations* equations-before)))
 			    (head-equalities? head-equalities?)
 			    (general-types general-types))))
      (else (signal-missing-token "<tycon>" "instance declaration"))))))
