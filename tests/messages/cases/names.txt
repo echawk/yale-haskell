@@ -194,7 +194,7 @@ sort = 1
 main = print sort
 --- 1
 redefine-import.hs:3:14: error: [AMBIGUOUS-NAME]
-    Ambiguous occurrence sort: it could refer to Main.sort or Data.List.sort.
+    Ambiguous occurrence `sort': it could refer to Main.sort or Data.List.sort.
     Use a qualified name.
   |
 3 | main = print sort
@@ -204,7 +204,7 @@ map = 1
 main = print map
 --- 1
 prelude-clash.hs:2:14: error: [AMBIGUOUS-NAME]
-    Ambiguous occurrence map: it could refer to Prelude.map or Main.map.
+    Ambiguous occurrence `map': it could refer to Prelude.map or Main.map.
     Use a qualified name.
   |
 2 | main = print map
@@ -218,3 +218,12 @@ two-methods.hs:1:27: error: [MULTIPLE-DEFINITION-IN-MODULE]
   |
 1 | class C a where { m :: a; m :: a }
   |                           ^^^^^^
+### not-the-preludes
+main = print (range (1, 2))
+--- 1
+not-the-preludes.hs:1:15: error: [UNDEFINED-SYMBOL]
+    The variable `range' is not in scope.
+    `range' is in Data.Ix: import Data.Ix (range).
+  |
+1 | main = print (range (1, 2))
+  |               ^^^^^

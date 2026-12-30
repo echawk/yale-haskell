@@ -336,6 +336,10 @@
 	   (signal-no-dictionary (placeholder-class p) '())
 	   (setf (placeholder-exp p) (no-dictionary-exp))
 	   deferred)
+	  ;; the class's only instance is for every type (instance All Show xs
+	  ;; => AllShow xs, at the xs that a GADT's constructor hides)
+	  ((only-instance-for-all p type)
+	   (process-catch-all (only-instance-for-all p type) type p deferred decls))
 	  (else
 	   ;; Since default types are monotypes, no new vars will
 	   ;; be added to old-placeholders
@@ -550,6 +554,14 @@
 				 (lisp:gethash var *checked-signature-vars*)))
 		    (map (function var-ref-var)
 			 (collect-pattern-vars (valdef-lhs decl))))
+	 inst)))
+
+;;; The catch-all instance of placeholder P's class if it has no other, or #f.
+(define (only-instance-for-all p type)
+  (let ((inst (catch-all-instance (placeholder-class p) (ntyvar-literal-kind type))))
+    (and inst
+	 (null? (cdr (instance-tyvars inst)))
+	 (null? (cdr (class-instances (placeholder-class p))))
 	 inst)))
 
 ;;; C at an application of a type variable, through C's instance C (t a).

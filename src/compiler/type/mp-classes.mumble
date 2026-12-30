@@ -1544,7 +1544,8 @@
 ;;; A signature has them as constraints of their own
 ;;; (util/signature.mumble's with-mp-mp-superclasses).
 (define (constraint-supers c args)
-  (if (not (eqv? (length args) (length (class-tyvars c))))
+  ;; (a one-parameter class has no list of variables)
+  (if (not (eqv? (length args) (max 1 (length (class-tyvars c)))))
       '()
       (append
        (lisp:mapcan
@@ -2306,7 +2307,7 @@
 	       (and (qc-class? (car g))
 		    (mlet (((hclass hargs tyvars _) (qc-instantiate (cadr g))))
 		      (and hclass
-			   (or (eq? hclass class) (memq class (class-super* hclass)))
+			   (qc-head-gives? hclass class)
 			   (not (eq? (qc-match-list hargs types tyvars '()) 'fail))))))
 	     (dynamic *given-mp-constraints*)))
 
@@ -2319,7 +2320,7 @@
       (when (not found)
 	(mlet (((hclass hargs tyvars mps) (qc-instantiate (car g))))
 	  ;; (or a superclass of its head's: Curry gives NonDet, KiCS2's)
-	  (when (and hclass (or (eq? hclass class) (memq class (class-super* hclass))))
+	  (when (and hclass (qc-head-gives? hclass class))
 	    (let ((env (qc-match-list hargs types tyvars '())))
 	      (when (not (eq? env 'fail))
 		(setf found (list g tyvars mps env hclass class))))))))
@@ -2352,8 +2353,27 @@
 	  (let ((code (**app/l (**var/def (cdr g)) (reverse args)))
 		(hclass (list-ref found 4))
 		(class (list-ref found 5)))
-	    (values (if (eq? hclass class) code (**dsel/dict hclass class code))
-		    deferred))))
+	    (values (qc-head-dict code hclass class) deferred))))
+
+;;; Whether the head's class HCLASS gives CLASS: it, a superclass of it, or
+;;; Functor or Applicative of a Monad (monad-implied-class?).
+(define (qc-head-gives? hclass class)
+  (or (eq? hclass class)
+      (memq class (class-super* hclass))
+      (and (monad-implied-class? class)
+	   (context-implies-monad-class? (list hclass) class))))
+
+(define (qc-head-dict code hclass class)
+  (cond ((eq? hclass class) code)
+	((memq class (class-super* hclass)) (**dsel/dict hclass class code))
+	(else
+	 ;; (through WrappedMonad's instance, as process-mp-placeholder-1)
+	 (**app (dict-ref-code
+		 (lookup-instance (prelude-modern-def '|WrappedMonad|) class))
+		(let ((implying (implying-class class)))
+		  (if (eq? hclass implying)
+		      code
+		      (**dsel/dict hclass implying code)))))))
 
 ;;; A wanted quantified constraint: \d1 .. dn -> the head's dictionary,
 ;;; the polytype's variables new ones given the premises by d1 .. dn

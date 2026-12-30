@@ -1446,7 +1446,7 @@
     (dump-def-slots class class dexp
 		    (super super* tyvar method-vars selectors kind
 		     n-methods dict-size tyvars fundeps mp-supers mp-mp-supers equalities
-		     families kinds))))
+		     families kinds fixity))))
 
 
 ;;;==================================================================

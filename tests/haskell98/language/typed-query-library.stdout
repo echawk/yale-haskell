@@ -1,0 +1,8 @@
+(users.id = posts.user_id AND 18 < users.age)
+["hello","bye"]
+(1,"p1")
+(Just (Identity 3),Just (Identity [1,2]),Nothing,Just 1)
+True
+4
+ok
+failed: [0,1,27,32]

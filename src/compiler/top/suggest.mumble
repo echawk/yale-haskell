@@ -198,6 +198,8 @@
     ("Data.Kind" "Type" "Constraint")
     ("Data.Proxy" "Proxy")
     ("Data.Array" "Array" "listArray" "accumArray" "bounds")
+    ("Data.Ix" "Ix" "range" "index" "inRange" "rangeSize")
+    ("Data.Complex" "Complex" "realPart" "imagPart" "mkPolar" "cis" "magnitude")
     ("Control.Applicative" "Alternative" "liftA2" "liftA3" "optional" "<|>" "ZipList")
     ("Control.Monad"
      "when" "unless" "forM" "forM_" "forever" "replicateM" "replicateM_"

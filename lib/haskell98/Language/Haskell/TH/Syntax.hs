@@ -220,6 +220,7 @@ module Language.Haskell.TH.Syntax (
 import Prelude
 import Data.Data hiding (Fixity(..))
 import Data.IORef
+import Control.Monad (filterM)
 import qualified Control.Exception
 import System.IO.Unsafe (unsafePerformIO)
 import Control.Monad.IO.Class (MonadIO(..))
@@ -385,19 +386,37 @@ instance Quasi IO where
       DataConI _ t _  -> return t
       ClassOpI _ t _  -> return t
       _               -> fail ("reifyType " ++ showName n ++ ": not a value")
-  -- (the class's instances whose head matches the type's constructor)
+  -- (those whose head unifies with the types)
   qReifyInstances cls ts = do
     i <- reifyIO cls
-    case (i, ts) of
-      (ClassI _ insts, [t]) ->
-        return [d | d@(InstanceD _ _ (AppT _ h) _) <- insts, headCon h == headCon t]
-      _ -> return []
-    where headCon (AppT f _) = headCon f
-          headCon (ConT c)   = Just (nameBase c)
-          headCon ListT      = Just "[]"
-          headCon (TupleT k) = Just (show k)
-          headCon ArrowT     = Just "->"
-          headCon _          = Nothing
+    case i of
+      ClassI _ insts -> filterM (\d -> matches id (headArgs d)) insts
+      -- (a family's instances match the types: F Int is not F a's)
+      FamilyI (OpenTypeFamilyD _) insts -> filterM (\d -> matches rigid (headArgs d)) insts
+      FamilyI (DataFamilyD _ _ _) insts -> filterM (\d -> matches rigid (headArgs d)) insts
+      -- (type D a = C a)
+      TyConI (TySynD _ tvs body)
+        | (ConT c, args) <- unapplied (substType (zip (map bndrName tvs) ts) body)
+        -> qReifyInstances c (args ++ drop (length tvs) ts)
+      _ -> fail ("reifyInstances: " ++ showName cls
+                 ++ " is not a class or the name of a type family")
+    where
+      matches asked args = do
+        args' <- mapM expandSynonyms args
+        ts'   <- mapM expandSynonyms ts
+        return (length args' == length ts' && unifiable (zip (map instVars args') (map asked ts')))
+      headArgs (InstanceD _ _ h _)             = snd (unapplied h)
+      headArgs (TySynInstD (TySynEqn _ h _))   = snd (unapplied h)
+      headArgs (DataInstD _ _ h _ _ _)         = snd (unapplied h)
+      headArgs (NewtypeInstD _ _ h _ _ _)      = snd (unapplied h)
+      headArgs _                               = []
+      -- an instance's variables are not the asked types'
+      instVars = onVars (\v -> VarT (mkName ('%' : nameBase v)))
+      rigid    = onVars (\v -> ConT (mkName ('?' : showName v)))
+      onVars f t = case t of
+        VarT v    -> f v
+        AppT g a  -> AppT (onVars f g) (onVars f a)
+        _         -> t
   -- (a data type's parameter is phantom when no constructor's field
   -- mentions it, else representational, even under a type variable
   -- (GHC: nominal in f a); anything else's nominal)
@@ -3416,13 +3435,102 @@ sexpInfo (SList [SAtom "classop", n, t, c]) =
   do { n' <- sexpName n; t' <- sexpType t; c' <- sexpName c; return (ClassOpI n' t' c') }
 sexpInfo (SList [SAtom "class", n, SList tvs, SList supers, SList methods, SList insts]) =
   do { n' <- sexpName n; vs <- mapM sexpTv tvs; ss <- mapM sexpName supers
-     ; ms <- mapM method methods; is <- mapM sexpType insts
+     ; ms <- mapM method methods; is <- mapM inst insts
      ; let tvTypes = [VarT (mkName v) | SStr v <- tvs]
-     ; return (ClassI (ClassD [foldl AppT (ConT s) tvTypes | s <- ss] n' vs [] ms)
-                      [InstanceD Nothing [] (AppT (ConT n') t) [] | t <- is]) }
+     ; return (ClassI (ClassD [foldl AppT (ConT s) tvTypes | s <- ss] n' vs [] ms) is) }
   where method (SList [m, t]) = do { m' <- sexpName m; t' <- sexpType t; return (SigD m' t') }
         method _ = Nothing
+        inst (SList [SAtom "inst", SList ps, t]) =
+          do { ps' <- mapM sexpType ps; t' <- sexpType t; return (InstanceD Nothing ps' t' []) }
+        inst _ = Nothing
+sexpInfo (SList [SAtom "family", SAtom what, n, SList tvs, SList insts]) =
+  do { n' <- sexpName n; vs <- mapM sexpTv tvs
+     ; let hd = TypeFamilyHead n' vs NoSig Nothing
+     ; case what of
+         "open"   -> do { is <- mapM eqn insts; return (FamilyI (OpenTypeFamilyD hd) (map TySynInstD is)) }
+         "closed" -> do { is <- mapM eqn insts; return (FamilyI (ClosedTypeFamilyD hd is) []) }
+         _        -> do { is <- mapM dat insts; return (FamilyI (DataFamilyD n' vs Nothing) is) } }
+  where eqn (SList [SAtom "eq", l, r]) = do { l' <- sexpType l; r' <- sexpType r; return (TySynEqn Nothing l' r') }
+        eqn _ = Nothing
+        dat (SList [SAtom "data", l, d]) = do
+          l' <- sexpType l
+          d' <- sexpDec d
+          case d' of
+            DataD _ _ _ _ cs _   -> return (DataInstD [] Nothing l' Nothing cs [])
+            NewtypeD _ _ _ _ c _ -> return (NewtypeInstD [] Nothing l' Nothing c [])
+            _                    -> Nothing
+        dat _ = Nothing
 sexpInfo _ = Nothing
+
+-- Types, for reifyInstances
+
+unapplied :: Type -> (Type, [Type])
+unapplied t0 = go t0 [] where
+  go t args = case t of
+    AppT f a       -> go f (a : args)
+    AppKindT f _   -> go f args
+    SigT t' _      -> go t' args
+    ParensT t'     -> go t' args
+    InfixT a n b   -> (ConT n, a : b : args)
+    UInfixT a n b  -> (ConT n, a : b : args)
+    ForallT _ _ t' -> go t' args
+    _              -> (t, args)
+
+bndrName :: TyVarBndr flag -> Name
+bndrName (PlainTV v _)    = v
+bndrName (KindedTV v _ _) = v
+
+substType :: [(Name, Type)] -> Type -> Type
+substType env t = case t of
+  VarT v        -> maybe t id (lookup v env)
+  AppT f a      -> AppT (substType env f) (substType env a)
+  SigT t' k     -> SigT (substType env t') k
+  ParensT t'    -> ParensT (substType env t')
+  InfixT a n b  -> InfixT (substType env a) n (substType env b)
+  UInfixT a n b -> UInfixT (substType env a) n (substType env b)
+  ForallT vs ps t' -> ForallT vs ps (substType env t')
+  _             -> t
+
+-- A type in one form: its synonyms expanded, and only AppT applying.
+expandSynonyms :: Type -> IO Type
+expandSynonyms t = case unapplied t of
+  (ConT n, args) -> do
+    syn <- primTHQuery "synonym" ("tc\n" ++ maybe "" id (nameModule n) ++ "\n" ++ nameBase n)
+    i <- if null syn then return Nothing else fmap Just (reifyIO n)
+    case i of
+      Just (TyConI (TySynD _ tvs body)) | length args >= length tvs ->
+        let (now, later) = splitAt (length tvs) args
+        in expandSynonyms (foldl AppT (substType (zip (map bndrName tvs) now) body) later)
+      _ -> applied (builtin n) args
+  (h, args) -> applied h args
+  where
+    applied h args = do { args' <- mapM expandSynonyms args; return (foldl AppT h args') }
+    builtin n = case nameBase n of
+      "[]" -> ListT; "List" -> ListT; "->" -> ArrowT; "FUN" -> ArrowT
+      "()" -> TupleT 0; "Unit" -> TupleT 0
+      '(' : cs | all (== ',') (init' cs) -> TupleT (length cs)
+      _ -> ConT n
+    init' cs = take (length cs - 1) cs
+
+-- Whether each pair of types, as expandSynonyms gives them, can be made
+-- equal at once.
+unifiable :: [(Type, Type)] -> Bool
+unifiable = go [] where
+  go _ [] = True
+  go env ((a, b) : rest) = case (walk env a, walk env b) of
+    (VarT v, VarT w) | v == w -> go env rest
+    (VarT v, t) -> not (occurs env v t) && go ((v, t) : env) rest
+    (t, VarT v) -> not (occurs env v t) && go ((v, t) : env) rest
+    (AppT f x, AppT g y) -> go env ((f, g) : (x, y) : rest)
+    (ConT m, ConT n) -> nameBase m == nameBase n && go env rest
+    (PromotedT m, PromotedT n) -> nameBase m == nameBase n && go env rest
+    (s, t) -> s == t && go env rest
+  walk env t@(VarT v) = maybe t (walk env) (lookup v env)
+  walk _ t = t
+  occurs env v t = case walk env t of
+    VarT w   -> v == w
+    AppT f x -> occurs env v f || occurs env v x
+    _        -> False
 
 sexpDec :: SExp -> Maybe Dec
 sexpDec (SList [SAtom "data", n, SList tvs, SList cons]) =

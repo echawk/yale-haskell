@@ -249,6 +249,9 @@
    ;; item ~ Item full in ListLike full item is (1 . (Item 0))
    ;; (tdecl/class.mumble's class-equalities-templates)
    (equalities (type list) (default '()))
+   ;; an operator's (infixl 1 :=>; top/symbol-table.mumble's
+   ;; type-operator-fixity)
+   (fixity (type (maybe fixity)) (default '#f))
    ))
 
 ;;; Since instances are not named there is no need to include def.  
