@@ -33,7 +33,7 @@ Main>
 2 | g 2 = bar
   |       ^^^
 Main> 
-Main> *** Exception: <interactive>:1:1: Non-exhaustive patterns in function h
+Main> *** Exception: <interactive>:1:1-7: Non-exhaustive patterns in function h
 Main> *** Exception: stop
 CallStack (from HasCallStack):
   error, called at <interactive>:1:1 in main:Main

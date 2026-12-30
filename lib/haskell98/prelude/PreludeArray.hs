@@ -27,6 +27,7 @@ data  Assoc a b =  a := b  deriving (Eq, Ord, Ix, Show, Read)
 data  Array a b = MkArray (a,a) {-#STRICT#-}
                                        (Vector (Box b)) {-#STRICT#-}
 				       deriving ()
+type role Array nominal representational
 
 array		:: (Ix a) => (a,a) -> [(a,b)] -> Array a b
 listArray	:: (Ix a) => (a,a) -> [b] -> Array a b

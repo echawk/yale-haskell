@@ -207,6 +207,11 @@
    ;; a data family's data instance (data instance Vec Bool = ...): the
    ;; family (tdecl/alg-syn.mumble's process-family-equations)
    (data-family (type t) (default '#f))
+   ;; the roles of its parameters, nominal representational or phantom, once
+   ;; they are asked for (type/roles.mumble), and those type role gives (#f
+   ;; for one that it leaves open)
+   (roles (type list) (default '()))
+   (role-annotation (type list) (default '()))
    (implemented-by-lisp? (type bool) (default '#f) (bit #t))
    ))
 

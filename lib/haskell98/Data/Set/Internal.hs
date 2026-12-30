@@ -312,8 +312,9 @@ data Set a    = Bin {-# UNPACK #-} !Size !a !(Set a) !(Set a)
 
 type Size     = Int
 
-#ifdef __GLASGOW_HASKELL__
 type role Set nominal
+
+#ifdef __GLASGOW_HASKELL__
 
 -- | @since 0.6.6
 deriving instance Lift a => Lift (Set a)

@@ -120,6 +120,13 @@
   (throw-exception (make-io-error kind location description
 			     (handle-name-for-error handle) handle)))
 
+;; (src/base/base-runtime.lisp, loaded after the Prelude is compiled)
+(predefine (throw-arith-error code))
+
+;;; PreludePrims.hi's primArithError.
+(define (prim.throw-arith-error code)
+  (throw-arith-error code))
+
 (predefine (handle-name-for-error h))
 (predefine (native-pathname name))
 ;; the masking state (src/base/concurrent-runtime.lisp)

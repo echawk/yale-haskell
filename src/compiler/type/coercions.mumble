@@ -5,18 +5,24 @@
 ;;; (coerce (3 :: Int) :: Bool).  GHC solves Coercible a b; here the types that
 ;;; surely are represented differently are refused, once the types around the
 ;;; coerce are known, and what nothing decides is let through: a type
-;;; family, a variable still to be decided, a parameter whose role an
-;;; annotation could have changed, a match of a GADT or a constraint that
-;;; could say that the two are the same after all.
+;;; family, a variable still to be decided, a match of a GADT or a constraint
+;;; that could say that the two are the same after all.
 
 (define *coercions* '())          ; (object inner outer givens?) of the module
 
 (define *via-derivings* '())      ; (class place gtype), gtype VIA -> T
 
+;;; What types-apart? came across: (constructor . a newtype's that the module
+;;; does not import), or (nominal . a type constructor and a position in it, or #f).
+(define *apart-because* '#f)
+
 (define (forget-coercions)
   (setf *coercions* '()))
 
+(define *method-coercions* '())   ; (method class place type T), type VIA's -> T's
+
 (define (forget-via-derivings)
+  (setf *method-coercions* '())
   (setf *via-derivings* '()))
 
 ;;; deriving C via VIA of a type T, VIA the type NODE: C's methods are
@@ -35,9 +41,44 @@
 	     (tyvars (collect-tyvars type)))
 	(dolist (v tyvars) (setf (ntyvar-read-only? v) '#t))
 	(when (types-apart? via to '#t 16)
+	  ;; (its methods are not looked at then)
+	  (setf *method-coercions*
+		(lisp:remove-if (lambda (m)
+				  (and (eq? (cadr m) (car d))
+				       (eq? (list-ref m 4) (ntycon-tycon to))))
+				*method-coercions*))
 	  (recover-type-error (lambda (return) (funcall return '#f))
 	    (with-type-error-handler (wrong-via (car d) (cadr d) via to tyvars) ()
 	      (type-error/conflict via to))))))))
+
+;;; deriving C of a newtype, by its field's instance or via another type: the
+;;; methods are coerced, each at its own type.  A type of the method under a
+;;; type family, a type variable or a nominal parameter (Set) must be the same.
+
+(define (remember-method-coercion method class place type def)
+  (push (list method class place type def) *method-coercions*))
+
+(define (check-method-coercions)
+  (let ((all *method-coercions*))
+    (setf *method-coercions* '())
+    (dolist (m (reverse all))
+      (let* ((type (prune (instantiate-gtype (ast->gtype '() (cadddr m)))))
+	     (via  (car (ntycon-args type)))
+	     (to   (cadr (ntycon-args type)))
+	     (tyvars (collect-tyvars type)))
+	(dolist (v tyvars) (setf (ntyvar-read-only? v) '#t))
+	(when (types-apart? via to '#t 16)
+	  (recover-type-error (lambda (return) (funcall return '#f))
+	    (with-type-error-handler (wrong-method-coercion m via to tyvars) ()
+	      (type-error/conflict via to))))))))
+
+(define (wrong-method-coercion m via to tyvars)
+  (name-signature-tyvars (reverse tyvars))
+  (describe-type-error (caddr m) '(all)
+    (format '#f "~A cannot be derived from another type's instance: its method ~A cannot be coerced"
+	    (cadr m) (car m))
+    (format '#f "  from ~A" (type->string via))
+    (format '#f "  to   ~A" (type->string to))))
 
 (define (wrong-via class place via to tyvars)
   (name-signature-tyvars (reverse tyvars))
@@ -68,8 +109,9 @@
 (define (check-coercions var tyvars)
   (let ((wrong '()) (keep '()))
     (dolist (c *coercions*)
+      (setf *apart-because* '#f)
       (if (and (not (cadddr c)) (types-apart? (cadr c) (caddr c) var 16))
-	  (push c wrong)
+	  (push (append c (list *apart-because*)) wrong)
 	  (push c keep)))
     (setf *coercions* (if var (reverse keep) '()))
     (dolist (c wrong)
@@ -83,10 +125,26 @@
     (name-signature-tyvars tyvars))
   (let ((from (type->string (cadr c)))
 	(to   (type->string (caddr c))))
-    (describe-type-error (node-place (car c)) '(all)
+    (lisp:apply (function describe-type-error) (node-place (car c)) '(all)
       "`coerce' is for types that differ in newtypes only, and here goes"
       (format '#f "  from ~A" from)
-      (format '#f "  to   ~A" to))))
+      (format '#f "  to   ~A" to)
+      (coercion-hint (list-ref c 4)))))
+
+(define (coercion-hint why)
+  (cond ((not why) '())
+	((eq? (car why) 'constructor)
+	 (list (format '#f "The constructor ~A of ~A is not in scope, so it counts as a type of its own."
+		       (cdr why) (con-alg (cdr why)))))
+	((cdr why)
+	 (let ((def (cadr why)))
+	   (list (format '#f "The parameter ~Aof ~A must be the same type (its role is nominal)."
+			 (if (and (algdata? def) (> (length (algdata-tyvars def)) (cddr why)))
+			     (string-append (symbol->string (list-ref (algdata-tyvars def) (cddr why))) " ")
+			     "")
+			 def))))
+	(else
+	 (list "What a type variable is applied to must be the same type."))))
 
 ;;; Whether T1 and T2 surely are represented differently.
 
@@ -101,6 +159,7 @@
 		  (or (not new1) (rep-apart? t1 t2 rigid? depth))
 		  (or (not new2) (rep-apart? t2 t1 rigid? depth)))))
 	  ((not rigid?) '#f)
+	  ((and (ntyapp? t1) (ntyapp? t2)) (applications-apart? t1 t2 rigid? depth))
 	  ((and (rigid-tyvar? t1) (rigid-tyvar? t2)) (not (eq? t1 t2)))
 	  ((and (rigid-tyvar? t1) (ntycon? t2)) (rigid-apart? t1 t2 depth))
 	  ((and (rigid-tyvar? t2) (ntycon? t1)) (rigid-apart? t2 t1 depth))
@@ -121,7 +180,25 @@
 
 (define (newtype-application? type)
   (let ((def (ntycon-tycon type)))
-    (or (not (algdata? def)) (algdata-newtype? def))))
+    (or (not (algdata? def))
+	(and (algdata-newtype? def)
+	     (or (null? (algdata-constrs def))
+		 (constructor-in-scope? (car (algdata-constrs def))))))))
+
+;;; coerce sees through a newtype whose constructor the module could use.
+(define (constructor-in-scope? con)
+  (let ((found? (def-prelude? con)))
+    (dolist (m *modules-in-check*)
+      (when (eq? (def-module con) (module-name m))
+	(setf found? '#t))
+      (when (not found?)
+	(table-for-each (lambda (key def)
+			  (declare (ignore key))
+			  (when (eq? def con) (setf found? '#t)))
+			(module-symbol-table m))))
+    (when (not found?)
+      (setf *apart-because* (cons 'constructor con)))
+    found?))
 
 ;;; A newtype's field against the other type; a newtype that is not applied to
 ;;; all it takes, or whose constructor hides something, says nothing.
@@ -136,51 +213,23 @@
 	  (else
 	   (lisp:some (lambda (a b)
 			(incf i)
-			(and (types-apart? a b rigid? (1- depth))
-			     (parameter-held? (ntycon-tycon t1) i '())))
+			(case (parameter-role (ntycon-tycon t1) i)
+			  ((representational) (types-apart? a b rigid? (1- depth)))
+			  ((nominal)
+			   (and (nominally-apart? a b rigid?)
+				(begin (setf *apart-because* (cons 'nominal (cons (ntycon-tycon t1) i)))
+				       '#t)))
+			  (else '#f)))
 		      args1 args2)))))
 
-;;; Whether a value of type constructor DEF holds one of its Ith
-;;; parameter's type, or of a type made from it: no phantom.  #f where
-;;; that isn't sure.
-
-(define (parameter-held? def i above)
-  (cond ((or (eq? def (core-symbol "Arrow")) (eq? def (core-symbol "List"))) '#t)
-	((not (algdata? def)) '#f)
-	((algdata-real-tuple? def) '#t)
-	((lisp:member (cons def i) above :test (function equal?)) '#f)
-	(else
-	 (let ((above (cons (cons def i) above)))
-	   (lisp:some
-	    (lambda (con)
-	      (and (not (con-gadt? con)) (null? (con-existential con))
-		   (let* ((ctype  (instantiate-gtype (con-signature con)))
-			  (fields (list-head (arrow-argument-types ctype) (con-arity con)))
-			  (result (arrow-result-type ctype (con-arity con)))
-			  (v      (and (ntycon? result)
-				       (> (length (ntycon-args result)) i)
-				       (prune (lisp:nth i (ntycon-args result))))))
-		     (and v (ntyvar? v)
-			  (lisp:some (lambda (ty) (type-holds? ty v above)) fields)))))
-	    (algdata-constrs def))))))
-
-(define (arrow-result-type type n)
-  (let ((type (prune type)))
-    (if (eqv? n 0)
-	type
-	(arrow-result-type (cadr (ntycon-args type)) (1- n)))))
-
-(define (type-holds? type tyvar above)
-  (let ((type (prune (expand-ntype-synonym (prune type)))))
-    (cond ((eq? type tyvar) '#t)
-	  ((ntyapp? type)
-	   (or (eq? (prune (ntyapp-fun type)) tyvar)
-	       (lisp:some (lambda (a) (occurs-in-type tyvar a)) (ntyapp-args type))))
-	  ((and (ntycon? type) (not (family-app? type)))
-	   (let ((i -1))
-	     (lisp:some (lambda (a)
-			  (incf i)
-			  (and (type-holds? a tyvar above)
-			       (parameter-held? (ntycon-tycon type) i above)))
-			(ntycon-args type))))
-	  (else '#f))))
+;;; f a and f b, f the same type variable, whose parameter may be nominal.
+(define (applications-apart? t1 t2 rigid? depth)
+  (let ((fun1 (prune (ntyapp-fun t1)))  (fun2 (prune (ntyapp-fun t2)))
+	(args1 (ntyapp-args t1))        (args2 (ntyapp-args t2)))
+    (and (eqv? (length args1) (length args2))
+	 (ntyvar? fun1)
+	 (rigid-tyvar? fun1)
+	 (or (types-apart? fun1 fun2 rigid? (1- depth))
+	     (and (lisp:some (lambda (a b) (nominally-apart? a b rigid?)) args1 args2)
+		  (begin (setf *apart-because* (cons 'nominal '#f))
+			 '#t))))))

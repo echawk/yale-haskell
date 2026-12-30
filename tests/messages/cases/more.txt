@@ -114,7 +114,7 @@ implicit-where.hs:2:1: error: [IMPLICIT-PARAMETER-WHERE]
     An implicit parameter cannot be bound for several guards; use let ?x = .. in each.
   |
 2 | f x | x > 0 = ?y | otherwise = 2 where ?y = 1
-  | ^
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ### stage
 {-# LANGUAGE TemplateHaskell #-}
 import Language.Haskell.TH

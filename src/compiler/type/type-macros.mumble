@@ -46,6 +46,7 @@
 (define *type-error-handlers* '())
 (define *type-error-recovery* '())
 (define *type-checked-modules* '())   ; the names of those being checked
+(define *modules-in-check* '())       ; and the modules
 (define *type-error-seen?* '#f)       ; in them
 (define *reported-ambiguities* '())   ; type variables (default.mumble)
 ;;; ((variable . n) . class) of what signal-no-dictionary has reported.

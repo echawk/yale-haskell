@@ -81,3 +81,184 @@ derive-via-another-type.hs:3:43: error: [TYPE-ERROR]
   |
 3 | deriving via (Maybe a) instance Show a => Show (P a)
   |                                           ^^^^
+### coerce-nominal-parameters --ghc2021
+{-# LANGUAGE RoleAnnotations, TypeFamilies #-}
+import Data.Coerce
+import qualified Data.Map as M
+import qualified Data.Set as S
+newtype Age = Age Int deriving (Eq, Ord)
+type role Key nominal
+data Key a = Key a
+type family F a
+type instance F Int = Char
+type instance F Age = Bool
+data D a = D (F a)
+keys :: M.Map Int Char -> M.Map Age Char
+keys = coerce
+inner :: Maybe (S.Set Int) -> Maybe (S.Set Age)
+inner = coerce
+annotated :: Key Int -> Key Age
+annotated = coerce
+family :: D Int -> D Age
+family = coerce
+unknown :: g Int -> g Age
+unknown = coerce
+main = print 1
+--- 1
+coerce-nominal-parameters.hs:13:8: error: [TYPE-ERROR]
+    `coerce' is for types that differ in newtypes only, and here goes
+      from Map Int Char
+      to   Map Age Char
+    The parameter k of Map must be the same type (its role is nominal).
+   |
+13 | keys = coerce
+   |        ^^^^^^
+coerce-nominal-parameters.hs:15:9: error: [TYPE-ERROR]
+    `coerce' is for types that differ in newtypes only, and here goes
+      from Maybe (Set Int)
+      to   Maybe (Set Age)
+    The parameter a of Set must be the same type (its role is nominal).
+   |
+15 | inner = coerce
+   |         ^^^^^^
+coerce-nominal-parameters.hs:17:13: error: [TYPE-ERROR]
+    `coerce' is for types that differ in newtypes only, and here goes
+      from Key Int
+      to   Key Age
+    The parameter a of Key must be the same type (its role is nominal).
+   |
+17 | annotated = coerce
+   |             ^^^^^^
+coerce-nominal-parameters.hs:19:10: error: [TYPE-ERROR]
+    `coerce' is for types that differ in newtypes only, and here goes
+      from D Int
+      to   D Age
+    The parameter a of D must be the same type (its role is nominal).
+   |
+19 | family = coerce
+   |          ^^^^^^
+coerce-nominal-parameters.hs:21:11: error: [TYPE-ERROR]
+    `coerce' is for types that differ in newtypes only, and here goes
+      from g Int
+      to   g Age
+    What a type variable is applied to must be the same type.
+   |
+21 | unknown = coerce
+   |           ^^^^^^
+### coerce-constructor-not-imported --ghc2021
+import Data.Coerce
+import Data.IORef
+import Data.Monoid (Sum)
+total :: [Sum Int] -> [Int]
+total = coerce
+ref :: IORef Int -> IORef Bool
+ref = coerce
+main = print 1
+--- 1
+coerce-constructor-not-imported.hs:5:9: error: [TYPE-ERROR]
+    `coerce' is for types that differ in newtypes only, and here goes
+      from [Sum Int]
+      to   [Int]
+    The constructor Sum of Sum is not in scope, so it counts as a type of its own.
+  |
+5 | total = coerce
+  |         ^^^^^^
+coerce-constructor-not-imported.hs:7:7: error: [TYPE-ERROR]
+    `coerce' is for types that differ in newtypes only, and here goes
+      from IORef Int
+      to   IORef Bool
+    The constructor IORef of IORef is not in scope, so it counts as a type of its own.
+  |
+7 | ref = coerce
+  |       ^^^^^^
+### derived-method-not-coercible --ghc2021
+{-# LANGUAGE TypeFamilies, DerivingVia #-}
+import qualified Data.Set as S
+class Members a where { members :: S.Set a }
+instance Members Int where { members = S.empty }
+newtype Age = Age Int deriving Members
+class Result a where { type R a; result :: a -> R a }
+instance Result Int where { type R Int = Bool; result = (> 0) }
+class Sized f where { size :: S.Set (f Int) -> Int }
+instance Sized Maybe where { size = S.size }
+newtype M a = M (Maybe a) deriving Sized via Maybe
+main = print 1
+--- 1
+derived-method-not-coercible.hs:5:9: error: [TYPE-ERROR]
+    Members cannot be derived from another type's instance: its method members cannot be coerced
+      from Set Int
+      to   Set Age
+  |
+5 | newtype Age = Age Int deriving Members
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+derived-method-not-coercible.hs:10:9: error: [TYPE-ERROR]
+    Sized cannot be derived from another type's instance: its method size cannot be coerced
+      from Set (Maybe Int) -> Int
+      to   Set (M Int) -> Int
+   |
+10 | newtype M a = M (Maybe a) deriving Sized via Maybe
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+### role-annotations --ghc2021
+{-# LANGUAGE RoleAnnotations #-}
+type role Weak phantom
+data Weak a = Weak a
+type role Applied representational representational
+data Applied f a = Applied (f a)
+type role Twice nominal
+type role Twice nominal
+data Twice a = Twice
+type role Few nominal
+data Few a b = Few
+type role Same nominal
+type Same a = a
+type role Maybe nominal
+type role C representational
+class C a where { m :: a }
+main = print 1
+--- 1
+role-annotations.hs:2:11: error: [ROLE-MISMATCH]
+    The parameter a of Weak cannot be phantom: its constructors make it representational.
+  |
+2 | type role Weak phantom
+  |           ^^^^
+role-annotations.hs:4:11: error: [ROLE-MISMATCH]
+    The parameter a of Applied cannot be representational: its constructors make it nominal.
+  |
+4 | type role Applied representational representational
+  |           ^^^^^^^
+role-annotations.hs:7:11: error: [DUPLICATE-ROLE-ANNOTATION]
+    Twice has more than one role annotation.
+  |
+7 | type role Twice nominal
+  |           ^^^^^
+role-annotations.hs:9:11: error: [ROLE-COUNT]
+    Few has 2 parameters, and its role annotation gives 1 role.
+  |
+9 | type role Few nominal
+  |           ^^^
+role-annotations.hs:11:11: error: [BAD-ROLE-ANNOTATION]
+    Same is a type synonym: only a data type, a newtype or a class has a role annotation.
+   |
+11 | type role Same nominal
+   |           ^^^^
+role-annotations.hs:13:11: error: [ROLE-ANNOTATION-ELSEWHERE]
+    This role annotation is for Maybe, which this module does not declare.
+   |
+13 | type role Maybe nominal
+   |           ^^^^^
+role-annotations.hs:14:11: error: [CLASS-ROLE]
+    The parameters of a class (C) are nominal, unless IncoherentInstances is on.
+   |
+14 | type role C representational
+   |           ^
+### role-misspelt --ghc2021
+{-# LANGUAGE RoleAnnotations #-}
+type role T nominl
+data T a = T
+main = print 1
+--- 1
+role-misspelt.hs:2:11: error: [BAD-ROLE]
+    There is no role `nominl': a role is nominal, representational or phantom, or _.
+  |
+2 | type role T nominl
+  |           ^

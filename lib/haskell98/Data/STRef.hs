@@ -7,6 +7,7 @@ import STBase (ST, unsafeIOToST)
 import Data.IORef
 
 newtype STRef s a = STRef (IORef a)
+type role STRef nominal representational
 
 instance Eq (STRef s a) where
   STRef a == STRef b = a == b

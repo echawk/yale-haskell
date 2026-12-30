@@ -17,6 +17,7 @@ import PreludeModern (Semigroup((<>)), Monoid(mempty), Applicative(pure), (<$>),
 import ControlDeepSeqBase (NFData(rnf))
 
 newtype HashMap k v = HashMap (IM.IntMap [(k, v)])
+type role HashMap nominal representational
 
 buckets :: HashMap k v -> IM.IntMap [(k, v)]
 buckets (HashMap m) = m

@@ -28,7 +28,7 @@ two-bindings.hs:1:1: error: [MULTIPLE-BINDINGS]
     The name x appears more than once in a function or pattern binding.
   |
 1 | f x x = 1
-  | ^
+  | ^^^^^^^^^
 ### tyvar-scope
 data T = T a
 main = print 1

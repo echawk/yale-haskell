@@ -15,6 +15,7 @@ import PreludeModern (Semigroup((<>)), Monoid(mempty))
 import ControlDeepSeqBase (NFData(rnf))
 
 newtype HashSet a = HashSet (M.HashMap a ())
+type role HashSet nominal
 
 toMap :: HashSet a -> M.HashMap a ()
 toMap (HashSet m) = m

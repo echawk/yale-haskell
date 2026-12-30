@@ -246,6 +246,8 @@
   (setf (module-classes mod) (append (module-classes mod) (module-classes new)))
   (setf (module-instances mod) (append (module-instances mod) (module-instances new)))
   (setf (module-fixities mod) (append (module-fixities mod) (module-fixities new)))
+  (setf (module-role-annotations mod)
+	(append (module-role-annotations mod) (module-role-annotations new)))
   (setf (module-pattern-synonyms mod)
 	(append (module-pattern-synonyms mod) (module-pattern-synonyms new)))
   (setf (module-foreign-imports mod)

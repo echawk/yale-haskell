@@ -401,9 +401,10 @@
     (do () ((not (or (eq-token? 'varid) (at-type-wildcard?))))
       (let ((role (if (at-type-wildcard?) '#f (role-named (car *token-args*)))))
 	(when (eq? role 'none)
-	  (phase-error 'bad-role
-	    "There is no role `~A': a role is nominal, representational or phantom, or _."
-	    (car *token-args*)))
+	  (remember-context head
+	    (phase-error 'bad-role
+	      "There is no role `~A': a role is nominal, representational or phantom, or _."
+	      (car *token-args*))))
 	(push role roles)
 	(advance-token)))
     (cons head (reverse roles))))
