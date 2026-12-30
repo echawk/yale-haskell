@@ -1033,13 +1033,15 @@
 				      (name-qualifier (symbol->string (class-ref-name class)))))
 			 (parse-where-decls)))
 	   ;; InstanceSigs (GHC): a method's signature in the instance is
-	   ;; dropped (GHC checks it against the instance's type), but one
+	   ;; dropped but for a check against the instance's type; one
 	   ;; with a forall names the method's own type variables, which
 	   ;; scope over its body (*instance-method-sigs*)
 	   (when (haskell98?)
 	     (dolist (d decls)
-	       (when (and (is-type? 'signdecl d)
-			  (not (null? (signature-foralls (signdecl-signature d)))))
+	       (when (is-type? 'signdecl d)
+		 (when (null? (ast-node-line-number (signdecl-signature d)))
+		   (setf (ast-node-line-number (signdecl-signature d))
+			 (ast-node-line-number d)))
 		 (dolist (v (signdecl-vars d))
 		   (push (tuple class (tuple (var-ref-name v) (signdecl-signature d)))
 			 *instance-method-sigs*))))

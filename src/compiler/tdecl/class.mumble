@@ -349,7 +349,8 @@
 					  c))
 				      at-var)
 				 (signature-mcontext signature))))))
-	     (let* ((eqs (class-variable-equalities signature class-tyvars))
+	     (let* ((dropped? (pair? (assq signature *signature-equalities*)))
+		    (eqs (class-variable-equalities signature class-tyvars))
 		    ;; an equality on a class variable (IsBase t ~ b): the
 		    ;; class's constraint at it, BUMP t (IsBase t), so that a
 		    ;; use decides the instance
@@ -376,6 +377,7 @@
  	       (dolist (var-ref (signdecl-vars decl))
 	         (let ((var (var-ref-var var-ref)))
 		   (setf (var-type var) gtype)
+		   (setf (method-var-equality-dropped? var) dropped?)
 		   (setf (method-var-method-signature var) signature)))))))
 	  (else  ; decl must be a default definition
 	   (let ((vars (collect-pattern-vars (valdef-lhs decl))))
@@ -400,6 +402,9 @@
 		     (when (not (eq? (method-var-default method-var) '#f))
 		       (signal-multiple-definition-of-default method-name))
 		     (setf (method-var-default method-var) default-var)
+		     (when (or (method-var-equality-dropped? method-var)
+			       (assq (def-name method-var) default-sigs))
+		       (push default-var *vars-missing-equalities*))
 		     (let* ((dsig (assq (def-name method-var) default-sigs))
 			    (sig (if dsig
 				     (tuple-2-2 dsig)

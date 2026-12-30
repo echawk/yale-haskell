@@ -98,7 +98,10 @@
   (slots
    (class (type class) (uninitialized? #t))
    (default (type (maybe var)) (uninitialized? #t))
-   (method-signature (type signature) (uninitialized? #t))))
+   (method-signature (type signature) (uninitialized? #t))
+   ;; its declared type had an equality that is substituted away in the
+   ;; signature above (b ~ F t, b the class's: tdecl/class.mumble)
+   (equality-dropped? (type bool) (default '#f))))
 
 
 ;;; A data constructor

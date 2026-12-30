@@ -267,6 +267,7 @@
  (remember-context decl
   (fresh-type lhs-type
     (let ((old-placeholders (dynamic *placeholders*))
+	  (givens-before *local-givens-count*)
 	  (all-vars (map (lambda (x) (var-ref-var x))
 			    (collect-pattern-vars (valdef-lhs decl)))))
      (setf (dynamic *placeholders*) '())
@@ -399,7 +400,82 @@
 	    (generalize-overloaded-type decl '() mp-constraints))
 	(setf (dynamic *placeholders*)
 	      (process-placeholders
-	       (dynamic *placeholders*) old-placeholders (list decl)))))))))
+	       (dynamic *placeholders*) old-placeholders (list decl)))
+	(finish-family-equalities decl all-vars (eqv? givens-before *local-givens-count*))))))))
+
+;;; The equations of type families still undecided when DECL is typed.  Those
+;;; its signature's constraints decide are done.  At the top level, one
+;;; between types with no variables but the signature's will never be
+;;; decided, and is an error: h :: a -> F a -> Char; h _ x = x.  (Not
+;;; where a match gave constraints of its own, NO-LOCAL-GIVENS?, which are
+;;; out of scope here.)
+(define (finish-family-equalities decl vars no-local-givens?)
+  (when (not (null? *deferred-family-equalities*))
+    (setf *deferred-family-equalities*
+	  (lisp:remove-if (lambda (p) (mp-type-equal? (car p) (cdr p)))
+			  *deferred-family-equalities*))
+    (when (null? (dynamic *enclosing-decls*))
+      (let ((pairs *deferred-family-equalities*)
+	    (fixed (lisp:mapcan
+		    (lambda (v)
+		      (map (function prune) (signature-tyvars-outside-families v)))
+		    vars)))
+	(setf *deferred-family-equalities* '())
+	(when (and no-local-givens? (not (rigid-checks-off?))
+		   (every (function var-signature) vars)
+		   (not (lisp:some (lambda (v)
+				     (or (memq v *vars-missing-equalities*)
+					 ;; (an instance's dictionary: not checked)
+					 (string-starts? "dict-" (symbol->string (def-name v)))))
+				   vars)))
+	  (let ((bad (lisp:find-if
+		      (lambda (p)
+			(every (lambda (v) (memq v fixed))
+			       (append (ntype-free-tyvars (car p)) (ntype-free-tyvars (cdr p)))))
+		      pairs)))
+	    (when bad
+	      (dynamic-let ((*printed-tyvar-names*
+			     (append (lisp:mapcan (function signature-tyvars-with-names) vars)
+				     (dynamic *printed-tyvar-names*))))
+		(remember-context decl
+		  (type-error "The types ~A and ~A do not match:~%~
+			       nothing says what the type family's application is."
+			      (car bad) (cdr bad)))))))))))
+
+;;; The type variables of VAR's signature, as it was checked, that it has
+;;; outside of families' applications.  (One that only a family's argument
+;;; has is a kind here: Demote k, k known from an instance's (s :: Symbol).)
+(define (signature-tyvars-outside-families var)
+  (let ((found '()) (sig (var-signature var)))
+    (gtyvars-outside-families (gtype-type sig) (lambda (n) (push n found)))
+    (dolist (c (gtype-mcontext sig))
+      (dolist (ty (tuple-2-2 c))
+	(gtyvars-outside-families ty (lambda (n) (push n found)))))
+    (let ((n -1) (res '()))
+      (dolist (tv (lisp:gethash var *checked-signature-vars*))
+	(incf n)
+	(when (memv n found) (push tv res)))
+      res)))
+
+(define (gtyvars-outside-families type found)
+  (cond ((gtyvar? type) (funcall found (gtyvar-varnum type)))
+	((ntyvar? type) '#f)
+	((ntycon? type)
+	 (when (not (family-app? type))
+	   (dolist (a (ntycon-args type)) (gtyvars-outside-families a found))))
+	((ntyapp? type)
+	 (gtyvars-outside-families (ntyapp-fun type) found)
+	 (dolist (a (ntyapp-args type)) (gtyvars-outside-families a found)))
+	((gtype? type) (gtyvars-outside-families (gtype-type type) found))
+	(else '#f)))
+
+;;; ((type-variable . name) ...) of VAR's signature as it was checked.
+(define (signature-tyvars-with-names var)
+  (let ((tyvars (lisp:gethash var *checked-signature-vars*))
+	(names (gtype-tyvar-names (var-signature var))))
+    (if (eqv? (length tyvars) (length names))
+	(map (lambda (tv n) (cons (prune tv) n)) tyvars names)
+	'())))
 
 ;;; The right hand side typed with each variable of the binding at its
 ;;; signature, then given back the type its left hand side gave it.

@@ -22,6 +22,9 @@
 ;;; EqProof <- match t1 t2), which the types here do not tell from its being
 ;;; the rigid one: nothing is said then.
 (define *gadt-match-count* 0)
+;;; .. and how many times a match, or an argument's polymorphic type, gave
+;;; constraints that hold only there (report-family-equalities)
+(define *local-givens-count* 0)
 (define *app-argument-matches* 0)   ; as the application's argument began
 
 ;;; The types of a GADT clause's soft-typed variable uses, not generalized

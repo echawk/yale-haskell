@@ -742,6 +742,11 @@
 	       'fail
 	       (funcall match (ntycon-args type)
 			(lambda (args) (**ntycon (ntycon-tycon type) args)))))
+	  ;; F a b, F of one parameter: the type F a applied to b
+	  ((and (family-app? type)
+		(>= (- (length (ntycon-args type)) n) (family-arity (ntycon-tycon type))))
+	   (funcall match (ntycon-args type)
+		    (lambda (args) (**ntycon (ntycon-tycon type) args))))
 	  ((and (ntyapp? type) (>= (length (ntyapp-args type)) n))
 	   (funcall match (ntyapp-args type)
 		    (lambda (args)
