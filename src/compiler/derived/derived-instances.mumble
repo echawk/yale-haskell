@@ -350,7 +350,8 @@
 	       ((and (haskell98?) (algdata-newtype? alg))
 		(add-newtype-derived-instance alg class))
 	       (else
-		(signal-not-derivable class)))
+		(remember-context (definition-decl alg)
+		  (signal-not-derivable class))))
   insts)
 
 ;;; DerivingStrategies (GHC), parser/typedecl-parser.mumble:
@@ -647,9 +648,10 @@
       alg)))
 
 (define (signal-not-derivable class)
-  (recoverable-error 'not-derivable
-    "Class ~A is not one of the classes that permits derived instances."
-    class))
+  (phase-error 'not-derivable
+    "Instances of the class ~A cannot be derived, but for a newtype's~%~
+     with GeneralizedNewtypeDeriving, and empty ones with DeriveAnyClass."
+    (def-name class)))
 
 
 ;; This adds a provisional instance template.  Of course, there may already
@@ -670,10 +672,10 @@
 	   insts))))
 
 (define (signal-instance-exists alg cls)
-  (recoverable-error 'instance-exists
-    "An instance for type ~A in class ~A already exists;~%~
-     the deriving clause is being ignored."
-    alg cls))
+  (remember-context (definition-decl alg)
+    (phase-error 'instance-exists
+      "There is an instance ~A ~A already, so it cannot be derived."
+      (def-name cls) (symbol->string (def-name alg)))))
 
 ;;; This updates all instance contexts for an algdata.  Each derivable
 ;;; instance generates a recursive context for every field.  If a

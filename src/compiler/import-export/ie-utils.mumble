@@ -156,14 +156,16 @@
 		   (setf (table-entry *fixity-table* op) fixity)))
 		((or (eq? def '#f) (not (eq? *module-name* (def-module def))))
 		 ;;; ***This is WRONG!  Inner fixities may be found.
-		 (signal-non-local-fixity op))
+		 (remember-context fixity-decl
+		   (signal-non-local-fixity op)))
 		((var? def)
 		 (setf (var-fixity def) fixity)
 		 (setf (table-entry *fixity-table* op) fixity))
 		((con? def)
 		 (setf (con-fixity def) fixity)
 		 (setf (table-entry *fixity-table* op) fixity))
-		(else (signal-fixity-not-var/con op))))))))
+		(else (remember-context fixity-decl
+			(signal-fixity-not-var/con op)))))))))
 
 
 (define (local-type-operator? name)

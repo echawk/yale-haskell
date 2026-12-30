@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Wrong programs and what the compiler says of them.
+
+    tests/messages/run-tests [-j N] [-v] [--update] [NAME ...]
+
+Each file cases/*.txt holds many small programs, each with the whole of what
+bin/yale-haskell prints for it (stdout, then stderr) and its exit status:
+
+    ### NAME [OPTION ...]
+    the program
+    --- EXIT STATUS
+    the output
+
+A case may be one that compiles: a warning, or a program near a wrong one.
+"\\x01" and the like in a program stand for that character, and a last line
+"\\c" for a file that does not end with a newline.  NAMEs select cases.
+--update writes what the compiler prints into the files: read the difference
+(git diff) before committing it, as the wording is ours and only a person can
+say that a message names the mistake.
+
+Every message the compiler has should have a case; tools/coverage/run lists
+those that have none.
+"""
+
+import argparse
+import concurrent.futures
+import difflib
+import glob
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+EXE = os.path.join(ROOT, os.environ.get('YALE_HASKELL_EXE') or 'bin/yale-haskell')
+
+
+class Case:
+    def __init__(self, heading, program, status, output):
+        words = heading.split()
+        self.heading, self.name, self.options = heading, words[0], words[1:]
+        self.program, self.status, self.output = program, status, output
+
+    def text(self):
+        return f'### {self.heading}\n{self.program}--- {self.status}\n{self.output}'
+
+    def source(self):
+        text = re.sub(r'\\x([0-1][0-9a-f])', lambda m: chr(int(m.group(1), 16)), self.program)
+        return text[:-len('\n\\c\n')] if text.endswith('\n\\c\n') else text
+
+    def run(self):
+        """(exit status, output)"""
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, self.name + '.hs'), 'w', encoding='utf-8', newline='') as f:
+                f.write(self.source())
+            try:
+                done = subprocess.run([EXE, *self.options, self.name + '.hs'], cwd=d,
+                                      stdin=subprocess.DEVNULL, capture_output=True,
+                                      timeout=120, check=False)
+            except subprocess.TimeoutExpired:
+                return 'timeout', ''
+        parts = [part.decode('utf-8', 'replace') for part in (done.stdout, done.stderr)]
+        text = ''.join(p if not p or p.endswith('\n') else p + '\n' for p in parts)
+        return str(done.returncode), text
+
+
+def load(path):
+    with open(path, encoding='utf-8') as f:
+        text = f.read()
+    start = text.index('### ')
+    cases = []
+    for block in re.split(r'^### ', text[start:], flags=re.M)[1:]:
+        heading, rest = block.split('\n', 1)
+        m = re.search(r'^--- ?(.*)\n', rest, flags=re.M)
+        if m:
+            cases.append(Case(heading, rest[:m.start()], m.group(1), rest[m.end():]))
+        else:       # a new case, before --update
+            cases.append(Case(heading, rest, '', ''))
+    return text[:start], cases
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n', maxsplit=1)[0])
+    parser.add_argument('-j', type=int, default=os.cpu_count())
+    parser.add_argument('-v', action='store_true')
+    parser.add_argument('--update', action='store_true')
+    parser.add_argument('names', nargs='*')
+    args = parser.parse_args()
+
+    files = [(path, *load(path)) for path in sorted(glob.glob(os.path.join(HERE, 'cases', '*.txt')))]
+    cases = [c for _, _, cs in files for c in cs if not args.names or c.name in args.names]
+    names = [c.name for _, _, cs in files for c in cs]
+    for name in sorted({n for n in names if names.count(n) > 1}):
+        sys.exit(f'two cases are called {name}')
+    failed = 0
+    with concurrent.futures.ThreadPoolExecutor(args.j) as pool:
+        for case, (status, output) in zip(cases, pool.map(Case.run, cases)):
+            if (status, output) == (case.status, case.output):
+                if args.v:
+                    print('pass ', case.name)
+                continue
+            if args.update:
+                case.status, case.output = status, output
+                continue
+            failed += 1
+            print('FAIL ', case.name)
+            sys.stdout.writelines(difflib.unified_diff(
+                [f'exit {case.status}\n'] + case.output.splitlines(True),
+                [f'exit {status}\n'] + output.splitlines(True), 'expected', 'printed'))
+    if args.update:
+        for path, head, cs in files:
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(head + ''.join(c.text() for c in cs))
+        return 0
+    print(f'{len(cases) - failed} passed, {failed} failed')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

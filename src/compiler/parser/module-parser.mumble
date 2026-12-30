@@ -146,7 +146,7 @@
    (|import| (let ((import (parse-import)))
 	       (if (eq? state 'import)
 		   (push-decl-list import (module-imports mod-ast))
-		   (signal-misplaced-import)))
+		   (remember-context import (signal-misplaced-import))))
 	     (terminate-topdecl mod-ast in-layout? state))
    (|infix| (terminate-topdecl mod-ast in-layout?
 			       (parse-fixity 'n mod-ast state)))
@@ -406,8 +406,8 @@
     (advance-token)))
 
 (define (signal-misplaced-import)
-  (parser-error 'misplaced-import
-		"The import declaration is misplaced."))
+  (phase-error 'misplaced-import
+    "Import declarations come before all others."))
 
 (define (signal-multiple-defaults)
   (parser-error 'multiple-defaults
@@ -758,7 +758,7 @@
 
 (define (signal-bad-fixity)
   (parser-error 'bad-fixity
-		"Expecting fixity value of 0 - 9."))
+		"An operator's precedence is a digit, 0 to 9."))
 
 (define (signal-misplaced-fixity)
   (parser-error 'misplaced-fixity "The fixity declaration is misplaced."))

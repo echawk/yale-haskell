@@ -1,0 +1,210 @@
+Syntax, and operators' precedences.
+
+### leftover
+module Main where { main = print 1 } foo
+--- 1
+leftover.hs:1:38: error: [MISSING-MODULE]
+    Missing `module', or leftover junk after module definition.
+    Found: `foo'
+  |
+1 | module Main where { main = print 1 } foo
+  |                                      ^^^
+### late-import
+main = print 1
+import Data.List
+--- 1
+late-import.hs:2:8: error: [MISPLACED-IMPORT]
+    Import declarations come before all others.
+  |
+2 | import Data.List
+  |        ^^^^^^^^^
+### two-defaults
+default (Int)
+default (Integer)
+main = print 1
+--- 1
+two-defaults.hs:2:18: error: [MULTIPLE-DEFAULTS]
+    There are multiple default declarations.
+    Found: the end of the line (the next one begins a new item)
+  |
+2 | default (Integer)
+  |                  ^
+### bad-fixity
+infixl 10 +++
+a +++ b = a
+main = print 1
+--- 1
+bad-fixity.hs:1:11: error: [BAD-FIXITY]
+    An operator's precedence is a digit, 0 to 9.
+    Found: `+++'
+  |
+1 | infixl 10 +++
+  |           ^^^
+### arity
+f 0 = 1
+f x y = 2
+main = print 1
+--- 1
+arity.hs:2:10: error: [MULTIPLE-DEFINITIONS-ARITY-MISMATCH]
+    Definition of f does not match arity of previous definition.
+    Found: the end of the line (the next one begins a new item)
+  |
+2 | f x y = 2
+  |          ^
+### missing-brace
+main = do { print 1
+--- 1
+missing-brace.hs:2:1: error: [MISSING-BRACE]
+    Missing `}'.
+    Found: the end of the file
+### constructors
+data T = 
+main = print 1
+--- 1
+constructors.hs:1:9: error: [INVALID-SYNTAX]
+    Invalid syntax where a type is expected.
+    Found: the end of the line (the next one begins a new item)
+  |
+1 | data T = 
+  |         ^
+### dup-tyvars
+data T a a = T a
+main = print 1
+--- 1
+dup-tyvars.hs:1:12: error: [UNIQUE-TYVARS-REQUIRED]
+    A type variable appears twice in the head of the declaration.
+    Found: `='
+  |
+1 | data T a a = T a
+  |            ^
+### dup-synonym-tyvars
+type T a a = a
+main = print 1
+--- 1
+dup-synonym-tyvars.hs:1:12: error: [UNIQUE-TYVARS-REQUIRED]
+    A type variable appears twice in the head of the declaration.
+    Found: `='
+  |
+1 | type T a a = a
+  |            ^
+### not-simple
+type T Int = Int
+main = print 1
+--- 1
+not-simple.hs:1:12: error: [NOT-SIMPLE]
+    The head of a type synonym declaration is a name and type variables.
+    Found: `='
+  |
+1 | type T Int = Int
+  |            ^
+### synonym-context
+type Eq a => T a = [a]
+main = print 1
+--- 1
+synonym-context.hs:1:18: error: [NO-CONTEXT-IN-SYNONYM]
+    A type synonym has no context.
+    Found: `='
+  |
+1 | type Eq a => T a = [a]
+  |                  ^
+### fixity-in-instance
+data T = T
+instance Eq T where
+  infix 4 ==
+  _ == _ = True
+main = print 1
+--- 1
+fixity-in-instance.hs:3:9: error: [FIXITY-IN-INSTANCE]
+    An instance declaration has no fixity declarations.
+  |
+3 |   infix 4 ==
+  |         ^^^^
+### section-prec
+main = print (map (1 + 2 *) [1])
+--- 1
+section-prec.hs:1:19: error: [SECTION-PRECEDENCE-CONFLICT]
+    Operators in section body have lower precedence than section operator *.
+  |
+1 | main = print (map (1 + 2 *) [1])
+  |                   ^^^^^^^^^
+### section-prec2
+main = print (map (* 1 + 2) [1])
+--- 1
+section-prec2.hs:1:19: error: [SECTION-PRECEDENCE-CONFLICT]
+    Operators in section body have lower precedence than section operator *.
+  |
+1 | main = print (map (* 1 + 2) [1])
+  |                   ^^^^^^^^^
+### nonassoc
+main = print (1 == 2 == 3)
+--- 1
+nonassoc.hs:1:14: error: [PRECEDENCE-CONFLICT]
+    The operators == and == appear consecutively, but they have the same
+    precedence and are not either both left or both right associative.
+    You must add parentheses to avoid a precedence conflict.
+  |
+1 | main = print (1 == 2 == 3)
+  |              ^^^^^^^^^^^^^
+### mixed-assoc
+infixl 5 +++
+infixr 5 ***
+a +++ b = a
+a *** b = b
+main = print (1 +++ 2 *** 3)
+--- 1
+mixed-assoc.hs:5:14: error: [PRECEDENCE-CONFLICT]
+    The operators +++ and *** appear consecutively, but they have the same
+    precedence and are not either both left or both right associative.
+    You must add parentheses to avoid a precedence conflict.
+  |
+5 | main = print (1 +++ 2 *** 3)
+  |              ^^^^^^^^^^^^^^^
+### minus
+main = print (1 * -2)
+--- 1
+minus.hs:1:14: error: [MINUS-PRECEDENCE-CONFLICT]
+    A minus sign has the precedence of a binary -, 6, too low for an
+    argument of the operator before it: put parentheses around the
+    negative expression.
+  |
+1 | main = print (1 * -2)
+  |              ^^^^^^^^
+### minus-pat
+f - 1 = 2
+main = print 1
+--- 0
+1
+### n-plus-k
+{-# LANGUAGE NPlusKPatterns #-}
+f Just n+1 = 2
+main = print 1
+--- 1
+n-plus-k.hs:2:9: error: [MISSING-TOKEN]
+    Missing `=' or `|' in a definition.
+    Found: `+'
+  |
+2 | f Just n+1 = 2
+  |         ^
+### arrow-command
+{-# LANGUAGE Arrows #-}
+import Control.Arrow
+f = proc x -> x + 1
+main = print 1
+--- 1
+arrow-command.hs:3:20: error: [ARROW-COMMAND]
+    This is not a command (proc notation has f -< e, f -<< e, do, let, if, case,
+    (| e c .. |), an operator between commands, and \p -> c applied).
+    Found: the end of the line (the next one begins a new item)
+  |
+3 | f = proc x -> x + 1
+  |                    ^
+### th-quote
+{-# LANGUAGE TemplateHaskell #-}
+import Language.Haskell.TH
+main = runQ [d| pattern P = 1 |] >>= print
+--- 1
+th-quote.hs:3:25: error: [UNDEFINED-SYMBOL]
+    The constructor `P' is not in scope.
+  |
+3 | main = runQ [d| pattern P = 1 |] >>= print
+  |                         ^

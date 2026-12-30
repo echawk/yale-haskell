@@ -462,7 +462,10 @@
     (cond
      ((and (eq? (car reason) 'missing-constraint) (gtype? (var-signature var))
 	   (lisp:position (cadr reason) sig-vars :key (function prune)))
-      (describe-type-error/list '#f '()
+      (describe-type-error/list
+	(let ((inst (instance-defining var)))
+	  (and inst (eq? var (instance-dictionary inst)) (node-place inst)))
+	'()
 	(missing-constraint-lines
 	 var (lisp:position (cadr reason) sig-vars :key (function prune))
 	 (caddr reason))))
@@ -581,15 +584,56 @@
   (let* ((name  (source-name (def-name var)))
 	 (tyvar (symbol->string (gtyvar->symbol i)))
 	 (sig   (var-signature var))
-	 (needs (map (lambda (c) (format '#f "~A ~A" (def-name c) tyvar)) classes)))
-    (list (format '#f "The definition of `~A' needs ~A, which its signature does not give."
-		  name (join-words needs))
-	  (format '#f "  Declared: ~A :: ~A" name sig)
-	  (format '#f "  Perhaps:  ~A :: ~A" name
-		  (make gtype
-			(context (add-to-context (gtype-context sig) i classes))
-			(mcontext (gtype-mcontext sig))
-			(type (gtype-type sig)))))))
+	 (needs (map (lambda (c) (format '#f "~A ~A" (def-name c) tyvar)) classes))
+	 (inst  (instance-defining var)))
+    (cond ((and inst (eq? var (instance-dictionary inst)))
+	   ;; the superclasses' dictionaries are what a dictionary needs
+	   (list (format '#f "The instance ~A needs ~A in its context, as an instance~%~
+			     of a superclass of ~A does."
+			 (instance-head-string inst) (join-words needs)
+			 (def-name (instance-class inst)))))
+	  ((and inst (memq (string->symbol tyvar) (instance-source-tyvars inst)))
+	   (list (format '#f "The method `~A' needs ~A, which the context of the instance~%~
+			     ~A does not give."
+			 name (join-words needs) (instance-head-string inst))))
+	  (else
+	   (list (format '#f "The definition of `~A' needs ~A, which its signature does not give."
+			 name (join-words needs))
+		 (format '#f "  Declared: ~A :: ~A" name sig)
+		 (format '#f "  Perhaps:  ~A :: ~A" name
+			 (make gtype
+			       (context (add-to-context (gtype-context sig) i classes))
+			       (mcontext (gtype-mcontext sig))
+			       (type (gtype-type sig)))))))))
+
+;;; The instance of this module that VAR is the dictionary or a method of.
+(define (instance-defining var)
+  (let ((module (locate-module (def-module var))))
+   (and module
+    (lisp:find-if
+		(lambda (inst)
+		  (and (algdata? (instance-algdata inst))
+		       (or (eq? var (instance-dictionary inst))
+			   (lisp:find var (instance-methods inst)
+				      :key (lambda (m) (tuple-2-2 m))))))
+		(module-instance-defs module)))))
+
+;;; The names that the source gives an instance's type variables, which are
+;;; a-12 by now (use-signature-names).
+(define (instance-source-tyvars inst)
+  (map (lambda (tyvar)
+	 (let* ((s (symbol->string tyvar))
+		(i (lisp:position #\- s)))
+	   (if i (string->symbol (substring s 0 i)) tyvar)))
+       (instance-tyvars inst)))
+
+(define (instance-head-string inst)
+  (if (null? (instance-head-args inst))
+      (lisp:format '#f "~A (~A~{ ~A~})" (def-name (instance-class inst))
+	      (symbol->string (def-name (instance-algdata inst)))
+	      (instance-source-tyvars inst))
+      (format '#f "~A ~A" (def-name (instance-class inst))
+	      (symbol->string (def-name (instance-algdata inst))))))
 
 (define (add-to-context context i classes)
   (let ((n -1))

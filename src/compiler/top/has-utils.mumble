@@ -9,6 +9,11 @@
 (define (has-con-prefix? string)
   (char=? (string-ref string 0) '#\;))
 
+;;; The name in the source of a definition called SYMBOL.
+(define (shown-name symbol)
+  (let ((s (symbol->string symbol)))
+    (if (has-con-prefix? s) (remove-con-prefix s) s)))
+
 (define (add-con-prefix/symbol sym)
   (string->symbol (add-con-prefix (symbol->string sym))))
 

@@ -1630,6 +1630,9 @@
 	line)))
 
 (define (gather-string-chars)
+  (if *at-eof?* '() (gather-string-chars-1)))
+
+(define (gather-string-chars-1)
   (char-case *char*
     (#\\
       (let ((ch (lex-escaped-char '#t)))

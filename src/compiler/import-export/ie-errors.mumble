@@ -63,7 +63,8 @@
 
 (define (check-duplicates l entity)
   (when (not (null? (find-duplicates l)))
-    (signal-duplicate-names-in-entity entity)))
+    (remember-context entity
+      (signal-duplicate-names-in-entity entity))))
 
 ;;; There are a ton of possible errors in import-export.  All error
 ;;; calls are found here:
@@ -198,7 +199,7 @@
 
 (define (signal-duplicate-names-in-entity entity)
   (fatal-error 'duplicate-names-in-entity
-    "The entity specification ~a includes duplicate names."
+    "~a names something twice."
     entity))
 
 (define (signal-export-method-var name)
@@ -212,11 +213,11 @@
      (def-name def) name))
 
 (define (signal-non-local-fixity op)
-  (recoverable-error 'fixity-must-be-local
-     "The fixity for ~A will be ignored since it is not defined in this module"
-     op))
+  (phase-error 'fixity-must-be-local
+     "There is a fixity declaration for ~A, which this module does not define."
+     (shown-name op)))
 
 (define (signal-fixity-not-var/con op)
-  (recoverable-error 'fixity-requires-var-or-con
-     "The fixity for ~A will be ignored since it is not a value or constructor"
-     op))
+  (phase-error 'fixity-requires-var-or-con
+     "There is a fixity declaration for ~A, which is not a function or constructor."
+     (shown-name op)))

@@ -269,7 +269,7 @@
 	(list (make guarded-rhs (guard (make omitted-guard)) (rhs rhs)))))
    (\| (parse-guarded-rhs))
    (else
-    (signal-missing-token "`=' or `|'" "rhs of valdef"))))
+    (signal-missing-token "`=' or `|'" "a definition"))))
 
 (define (parse-guarded-rhs) ; assume just past |
  (trace-parser guard

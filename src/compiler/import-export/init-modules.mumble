@@ -79,7 +79,8 @@
 	      (signal-undefined-module-import name))
 	    (setf (import-decl-module import) imported-mod))
 	(when (eq? name *module-name*)
-	  (signal-self-import name))))
+	  (remember-context import
+	    (signal-self-import name)))))
     (cond ((eq? (module-exports *module*) 'none)
 	   ;; module M () where (parser/module-parser.mumble)
 	   (setf (module-exports *module*) '()))
