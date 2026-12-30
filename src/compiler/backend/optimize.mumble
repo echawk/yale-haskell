@@ -179,6 +179,7 @@
 		(*lambda-depth*               0)
 		(*local-bindings*             '())
 		(*forced-vars*                '())
+		(*known-tags*                 '())
 		(*do-inline-optimizations*
 		  (do-optimization? 'inline))
 		(*do-constant-optimizations*
@@ -987,6 +988,58 @@
 		(add-forced-var (first-forced-by-test e))))
 	(dynamic *forced-vars*))
       (add-forced-var (first-forced-by-test test))))
+
+;;; What the tests around an expression tell of variables: entries
+;;; (var con . yes?), VAR is or is not a CON.  In then, x is a K in the
+;;; first branch and no K in the second:
+;;;
+;;;   if is-constructor/K x then .. else ..
+;;;
+;;; So another test of x there is known, and the case it was made for (a
+;;; function's missing patterns, head's empty list) goes.
+
+(define *known-tags* '())
+
+;;; The entries with those of TEST, which came out as YES?.
+(define (tags-known-by test yes?)
+  (cond ((and (is-type? 'flic-is-constructor test)
+	      (is-type? 'flic-ref (flic-is-constructor-exp test)))
+	 (cons (cons (flic-ref-var (flic-is-constructor-exp test))
+		     (cons (flic-is-constructor-con test) yes?))
+	       (dynamic *known-tags*)))
+	((is-type? 'flic-ref test)
+	 (cons (cons (flic-ref-var test) (cons (core-symbol "True") yes?))
+	       (dynamic *known-tags*)))
+	((is-type? 'flic-and test)
+	 (cond (yes?
+		(dynamic-let ((*known-tags* (dynamic *known-tags*)))
+		  (dolist (e (flic-and-exps test))
+		    (setf (dynamic *known-tags*) (tags-known-by e '#t)))
+		  (dynamic *known-tags*)))
+	       ((null? (cdr (flic-and-exps test)))
+		(tags-known-by (car (flic-and-exps test)) '#f))
+	       (else (dynamic *known-tags*))))
+	(else (dynamic *known-tags*))))
+
+;;; Is EXP, a variable, a CON?  yes, no, or '#f: not known.
+(define (known-tag exp con)
+  (and (is-type? 'flic-ref exp)
+       (not (null? (dynamic *known-tags*)))
+       (let ((var    (flic-ref-var exp))
+	     (not-it '())
+	     (answer '#f))
+	 (dolist (e (dynamic *known-tags*))
+	   (when (and (not answer) (eq? (car e) var)
+		      (eq? (con-alg (cadr e)) (con-alg con)))
+	     (cond ((cddr e) (setf answer (if (eq? (cadr e) con) 'yes 'no)))
+		   ((eq? (cadr e) con) (setf answer 'no))
+		   (else (push (cadr e) not-it)))))
+	 (cond (answer answer)
+	       ((and (not (null? not-it))
+		     (every (lambda (c) (or (eq? c con) (memq c not-it)))
+			    (algdata-constrs (con-alg con))))
+		'yes)
+	       (else '#f)))))
 
 ;;; The arguments x e of seq: x is evaluated within e.
 
@@ -2205,12 +2258,14 @@
 	  (flic-and
 	   ;; Flatten nested ands.
 	   (record-hack 'and-compress)
-	   (optimize-and-exps
-	    (cdr exps)
-	    (nconc (nreverse (flic-and-exps exp)) result)))
+	   (dynamic-let ((*known-tags* (tags-known-by exp '#t)))
+	     (optimize-and-exps
+	      (cdr exps)
+	      (nconc (nreverse (flic-and-exps exp)) result))))
 	  (else
 	   ;; No optimization possible.
-	   (optimize-and-exps (cdr exps) (cons exp result)))
+	   (dynamic-let ((*known-tags* (tags-known-by exp '#t)))
+	     (optimize-and-exps (cdr exps) (cons exp result))))
 	  ))))
 
 
@@ -2281,11 +2336,21 @@
 		       exp
 		       (look-for-redundant-tests (flic-and-exps exp) result))
 		     result)
-	       (optimize-case-block-exps sym (cdr exps) result))
+	       (dynamic-let ((*known-tags* (tags-known-by-clause sym (car result))))
+		 (optimize-case-block-exps sym (cdr exps) result)))
 	      (else
 	       ;; No optimization possible.
 	       (optimize-case-block-exps sym (cdr exps) (cons exp result)))
 	      ))))
+
+
+;;; What is known after CLAUSE, and TEST (return-from SYM e), did not return.
+(define (tags-known-by-clause sym clause)
+  (if (and (is-type? 'flic-and clause)
+	   (eqv? (length (flic-and-exps clause)) 2)
+	   (is-return-from-block? sym (cadr (flic-and-exps clause))))
+      (tags-known-by (car (flic-and-exps clause)) '#f)
+      (dynamic *known-tags*)))
 
 
 ;;; Look for case-block tests that are known to be either true or false
@@ -2382,11 +2447,13 @@
 ;;; Obvious simplification on if
 
 (define-optimize flic-if (object)
-  (let* ((test-exp  (optimize (flic-if-test-exp object)))
+  (let* ((test-exp  (known-bool (optimize (flic-if-test-exp object))))
 	 (forced    (add-forced-var (first-forced-by-test test-exp)))
-	 (then-exp  (dynamic-let ((*forced-vars* (forced-by-tests test-exp)))
+	 (then-exp  (dynamic-let ((*forced-vars* (forced-by-tests test-exp))
+				  (*known-tags* (tags-known-by test-exp '#t)))
 		      (optimize (flic-if-then-exp object))))
-	 (else-exp  (dynamic-let ((*forced-vars* forced))
+	 (else-exp  (dynamic-let ((*forced-vars* forced)
+				  (*known-tags* (tags-known-by test-exp '#f)))
 		      (optimize (flic-if-else-exp object)))))
     (cond ((seq-app? test-exp)
 	   ;; if seq x c then a else b  =>  seq x (if c then a else b)
@@ -2599,11 +2666,24 @@
 
 ;;; Do similar stuff for is-constructor.
 
+;;; EXP, or if it is a variable known to be True or False, that.
+(define (known-bool exp)
+  (let ((known (known-tag exp (core-symbol "True"))))
+    (cond ((not known) exp)
+	  ((eq? known 'yes) (make-flic-pack (core-symbol "True")))
+	  (else (make-flic-pack (core-symbol "False"))))))
+
 (define-optimize flic-is-constructor (object)
   (let ((con      (flic-is-constructor-con object))
 	(exp      (optimize (flic-is-constructor-exp object)))
-	(exp-con  '#f))
-    (cond ((and (setf exp-con (is-constructor-app? exp))
+	(exp-con  '#f)
+	(known    '#f))
+    (cond ((setf known (known-tag exp con))
+	   (record-hack 'is-constructor-known)
+	   (make-flic-pack (if (eq? known 'yes)
+			       (core-symbol "True")
+			       (core-symbol "False"))))
+	  ((and (setf exp-con (is-constructor-app? exp))
 		(foldable-constructor-test? exp))
 	   ;; The expression is a constructor application.  Its strict
 	   ;; fields are evaluated first: is-constructor/U (U x y), x
