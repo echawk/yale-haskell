@@ -1165,6 +1165,52 @@
 	(else
 	 (process-mp-placeholder-1 p deferred decls))))
 
+;;; What a type that is GHC.TypeLits' TypeError msg says, or #f.
+(define (custom-type-error type)
+  (let ((ty (prune (expand-ntype-synonym (prune type)))))
+    (and (ntycon? ty) (type-error-family? (ntycon-tycon ty))
+	 (pair? (ntycon-args ty))
+	 (or (error-message-text (car (ntycon-args ty)))
+	     (format '#f "~A" ty)))))
+
+(define (type-error-family? def)
+  (and (eq? (def-name def) '|TypeError|) (eq? (def-module def) '|GHC.TypeLits|)))
+
+;;; A promoted ErrorMessage as text, or #f for one that is not known yet.
+(define (error-message-text type)
+  (let ((ty (prune (expand-ntype-synonym (prune type)))))
+    (and (ntycon? ty)
+	 (let ((args (ntycon-args ty)))
+	   (case (def-name (ntycon-tycon ty))
+	     ((|'Text|)
+	      (and (pair? args)
+		   (ntype-literal-string (prune (expand-ntype-synonym (prune (car args)))))))
+	     ((|'ShowType|)
+	      (and (pair? args)
+		   (let ((shown (prune (expand-ntype-synonym (prune (car (lisp:last args)))))))
+		     (type->string shown))))
+	     ((|':<>:| |':$$:|)
+	      (and (pair? args) (pair? (cdr args))
+		   (let ((a (error-message-text (car args)))
+			 (b (error-message-text (cadr args))))
+		     (and a b
+			  (if (eq? (def-name (ntycon-tycon ty)) '|':<>:|)
+			      (string-append a b)
+			      (string-append a (string #\newline) b))))))
+	     (else '#f))))))
+
+;;; The first custom type error written in TYPE, a signature's: f :: TypeError
+;;; (..), or in an argument.
+(define (written-type-error type)
+  (let ((ty (prune type)))
+    (cond ((ntycon? ty)
+	   (if (type-error-family? (ntycon-tycon ty))
+	       (custom-type-error ty)
+	       (lisp:some (function written-type-error) (ntycon-args ty))))
+	  ((ntyapp? ty)
+	   (lisp:some (function written-type-error) (cons (ntyapp-fun ty) (ntyapp-args ty))))
+	  (else '#f))))
+
 ;;; A constraint family's constraint (Agda's All KillRange (Domains t)):
 ;;; the enclosing binding's, or the family application reduced, its
 ;;; dictionary that of the constraints it reduces to: () the unit, a tuple
@@ -1194,7 +1240,11 @@
      (else
 	(let ((reduced (prune (expand-ntype-synonym
 			       (**ntycon (class-constraint-family class) types)))))
-	  (cond ((and (ntycon? reduced) (family-app? reduced))
+	  (cond ((custom-type-error reduced)
+		 (setf (placeholder-exp p) (**con/def (core-symbol "UnitConstructor")))
+		 (phase-error 'custom-type-error "~A" (custom-type-error reduced))
+		 deferred)
+		((and (ntycon? reduced) (family-app? reduced))
 		 (if (some (function mp-type-non-generic?) types)
 		     (cons p deferred)
 		     (begin (signal-unresolved-mp-constraint p) deferred)))

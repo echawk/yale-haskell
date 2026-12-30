@@ -1136,7 +1136,9 @@
 		       (let ((n (parse-kind-arrows)))
 			 ;; a family of constraints (NewtypeErr a b ::
 			 ;; Constraint): tdecl/alg-syn.mumble's family-name?
-			 (when *kind-result-constraint?*
+			 ;; (GHC.TypeLits' TypeError :: k is a constraint too)
+			 (when (or *kind-result-constraint?*
+				   (and (tycon? head) (eq? (tycon-name head) '|TypeError|)))
 			   (push (tycon-name head) *constraint-families*))
 			 n))
 		      ((at-family-result-signature?)

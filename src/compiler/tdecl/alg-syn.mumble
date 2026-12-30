@@ -642,7 +642,18 @@
   (when (memq (def-name def) *constraint-families*)
     (setf rhs (class-applications-as-literals rhs)))
   (resolve-type-1 rhs '() '#t)
-  (cond ((not (every (function tyvar?) (tycon-args lhs)))
+  (cond ((not (eqv? (length (tycon-args lhs))
+		    (lisp:count-if-not
+		     (lambda (v) (string-starts? "k%" (symbol->string v)))
+		     (synonym-args def))))
+	 (remember-context lhs
+	   (phase-error 'associated-default
+	     "The default for ~A gives it ~A arguments, and its declaration ~A."
+	     (tycon-name lhs) (length (tycon-args lhs))
+	     (lisp:count-if-not
+	      (lambda (v) (string-starts? "k%" (symbol->string v)))
+	      (synonym-args def)))))
+	((not (every (function tyvar?) (tycon-args lhs)))
 	 (remember-context lhs
 	   (phase-error 'associated-default
 	     "The default for ~A must be at type variables: type ~A a = .."

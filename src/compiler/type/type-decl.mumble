@@ -421,6 +421,10 @@
 		      (map (function prune) (signature-tyvars-outside-families v)))
 		    vars)))
 	(setf *deferred-family-equalities* '())
+	(dolist (p pairs)
+	  (let ((text (or (custom-type-error (car p)) (custom-type-error (cdr p)))))
+	    (when text
+	      (remember-context decl (type-error "~A" text)))))
 	(when (and no-local-givens? (not (rigid-checks-off?))
 		   (every (function var-signature) vars)
 		   (not (lisp:some (lambda (v)
@@ -430,8 +434,17 @@
 				   vars)))
 	  (let ((bad (lisp:find-if
 		      (lambda (p)
-			(every (lambda (v) (memq v fixed))
-			       (append (ntype-free-tyvars (car p)) (ntype-free-tyvars (cdr p)))))
+			(and (every (lambda (v) (memq v fixed))
+				    (append (ntype-free-tyvars (car p))
+					    (ntype-free-tyvars (cdr p))))
+			     ;; foo :: F a ~ a => G a (F a) -> (): the given
+			     ;; equality is between types with a in them
+			     (not (and (lisp:some (lambda (g)
+						    (and (class? (car g))
+							 (type-equality-class? (car g))))
+						  (dynamic *given-mp-constraints*))
+				       (or (occurs-in-itself? (car p) (cdr p))
+					   (occurs-in-itself? (cdr p) (car p)))))))
 		      pairs)))
 	    (when bad
 	      (dynamic-let ((*printed-tyvar-names*
@@ -442,11 +455,21 @@
 			       nothing says what the type family's application is."
 			      (car bad) (cdr bad)))))))))))
 
+;;; Whether type variable T1 is in T2, another type.
+(define (occurs-in-itself? t1 t2)
+  (let ((v (prune t1)))
+    (and (ntyvar? v) (memq v (ntype-free-tyvars t2)))))
+
 ;;; The type variables of VAR's signature, as it was checked, that it has
 ;;; outside of families' applications.  (One that only a family's argument
 ;;; has is a kind here: Demote k, k known from an instance's (s :: Symbol).)
 (define (signature-tyvars-outside-families var)
-  (let ((found '()) (sig (var-signature var)))
+  (if (var-signature var)
+      (signature-tyvars-outside-families-1 var (var-signature var))
+      '()))
+
+(define (signature-tyvars-outside-families-1 var sig)
+  (let ((found '()))
     (gtyvars-outside-families (gtype-type sig) (lambda (n) (push n found)))
     (dolist (c (gtype-mcontext sig))
       (dolist (ty (tuple-2-2 c))
@@ -802,12 +825,34 @@
 
 (predefine (check-coercions var tyvars))  ; in coercions.mumble
 
+;;; [S a] ~ [Char] gives S a ~ Char.
+(define (equality-givens-by-part givens)
+  (lisp:mapcan
+   (lambda (g)
+     (if (and (class? (car g)) (type-equality-class? (car g))
+	      (pair? (cdr g)) (pair? (cddr g)))
+	 (let ((t1 (prune (expand-ntype-synonym (prune (cadr g)))))
+	       (t2 (prune (expand-ntype-synonym (prune (caddr g))))))
+	   (if (and (ntycon? t1) (ntycon? t2)
+		    (not (family-app? t1)) (not (family-app? t2))
+		    (same-tycon? (ntycon-tycon t1) (ntycon-tycon t2))
+		    (eqv? (length (ntycon-args t1)) (length (ntycon-args t2))))
+	       (let ((parts (map (lambda (a b) (list (car g) a b))
+				 (ntycon-args t1) (ntycon-args t2))))
+		 (append parts (equality-givens-by-part parts)))
+	       '()))
+	 '()))
+   givens))
+
 (define (check-var-signature var sig)
   (mlet (((sig-type sig-vars givens) (signature-instance-for-check var sig)))
+    (let ((text (written-type-error sig-type)))
+      (when text (type-error "~A" text)))
     ;; the signature's multi-parameter constraints, for fundep
     ;; improvement before defaulting (mp-classes.mumble)
     (setf (dynamic *given-mp-constraints*)
-	  (append givens (equality-class-givens sig sig-vars givens)
+	  (append givens (equality-givens-by-part givens)
+		  (equality-class-givens sig sig-vars givens)
 		  (dynamic *given-mp-constraints*)))
     (dolist (tyvar sig-vars)
       (setf (ntyvar-read-only? tyvar) '#t))
