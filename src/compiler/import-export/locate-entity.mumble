@@ -267,7 +267,8 @@
 		 ;; T(f, ...): record fields of a datatype
 		 ((and (algdata? def) (feature? 'records))
 		  (match-group-names
-		   (require-complete-algdata (gather-algdata-group name def))
+		   (bundle-names (entity-class-methods entity) entity
+				 (require-complete-algdata (gather-algdata-group name def)))
 		   (entity-class-methods entity)
 		   entity "constructor or field"))
 		 ;; T() of a synonym (generic-data's DCat())
@@ -280,8 +281,9 @@
 	   (let ((names (entity-datatype-constructors entity))
 		 (group (gather-data-family-group name def)))
 	     (if (memq '|..| names)
-		 group
-		 (match-group-names group names entity "constructor"))))
+		 (bundle-pattern-synonyms entity group)
+		 (match-group-names (bundle-names names entity group)
+				    names entity "constructor"))))
 	  ((and (is-type? 'entity-class entity) (data-family? def))
 	   (match-group-names (gather-data-family-group name def)
 			      (entity-class-methods entity) entity
@@ -360,14 +362,23 @@
 ;;; parser/pattern-parser.mumble) join T's group, so that importing T(..)
 ;;; brings them (containers' Seq (Empty, (:<|), (:|>))).
 (define (bundle-pattern-synonyms entity group)
+  (bundle-names (entity-datatype-constructors entity) entity group))
+
+(define (bundle-names names entity group)
   (if (eq? group 'not-found)
       group
       (let ((extra '()))
-	(dolist (n (entity-datatype-constructors entity))
+	(dolist (n names)
 	  (when (and (not (eq? n '|..|)) (not (assq n (cdr group)))
 		     (not (renamed-field-name n group)))
 	    (let* ((b (pattern-builder-name n))
 		   (def (resolve-toplevel-name b)))
+	      ;; (or a field f of a record pattern synonym P{f}: A(foo))
+	      (when (and (not (var? def))
+			 (lisp:some (lambda (syn) (memq n (cadr syn)))
+				    (module-pattern-synonyms *module*)))
+		(setf b n)
+		(setf def (resolve-toplevel-name n)))
 	      (if (var? def)
 		  (push (tuple b def) extra)
 		  (signal-missing-constituent entity n "constructor or pattern")))))

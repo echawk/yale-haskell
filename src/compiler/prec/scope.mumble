@@ -1598,9 +1598,12 @@
 		       (con *undefined-def*) (infix? '#f))
 		 (map (lambda (f)
 			(let ((b (synonym-field-binding f (record-con-fields object))))
-			  (if b
-			      (tuple-2-2 b)
-			      (**abort (missing-field-message f)))))
+			  (cond (b (tuple-2-2 b))
+				;; P {..}: from the local variable f
+				((and (record-wildcard? (record-con-fields object))
+				      (lisp:some (lambda (frame) (assq f frame)) env))
+				 (**var f))
+				(else (**abort (missing-field-message f))))))
 		      fields))
 	(desugar-record-con-1 object env))))
 

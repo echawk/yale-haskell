@@ -21,6 +21,11 @@
 
 ;;; Unary minus needs checking to avoid things like a*-a.
 
+;;; The operator of the section being parsed.  Between operators of one
+;;; precedence only the operand's associativity counts (GHC, unlike the
+;;; Report): (`f` g . h) is (`f` (g . h)), for f infixl 9 and . infixr 9.
+(define *section-operator* '#f)
+
 (define (massage-pp-exp-list exps)
  (let* ((first-term (car exps))
         (last-term (car (last exps)))
@@ -32,7 +37,11 @@
 		     ((eq? type 'section-r)
 		      (append exps (list (make void))))
 		     (else exps)))
-	(parsed-exp (parse-pp-list '#f exps1)))
+	(parsed-exp (dynamic-let ((*section-operator*
+				   (cond ((eq? type 'section-l) first-term)
+					 ((eq? type 'section-r) last-term)
+					 (else '#f))))
+		      (parse-pp-list '#f exps1))))
    (if (eq? type 'exp)
        parsed-exp
        (if (or (not (app? parsed-exp))
@@ -297,9 +306,12 @@
 		       (else
 			(signal-precedence-conflict op1 op2)
 			'#t))
-		 (begin
+		 (cond
+		   ((and (eq? op1 (dynamic *section-operator*)) (eq? a2 'r)) '#f)
+		   ((and (eq? op2 (dynamic *section-operator*)) (eq? a1 'l)) '#t)
+		   (else
 		   (signal-precedence-conflict op1 op2)
-		   '#t))))
+		   '#t)))))
 	  )))
 	     
 (define (get-op-fixity op)

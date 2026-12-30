@@ -62,16 +62,29 @@
 ;;; field f' of C, in place, so that the variables collected here are the
 ;;; pattern's (the scope phase desugars the explicit fields).
 
+(predefine (record-synonym-fields name))   ; prec/scope.mumble
+
 (define (expand-record-pat-wildcard pat)
   (let ((fields  (record-pat-fields pat)))
     (when (lisp:some (lambda (b) (eq? (tuple-2-1 b) '|..|)) fields)
       (let* ((pcon  (record-pat-con pat))
-	     (con   (if (eq? (pcon-con pcon) *undefined-def*)
-			(lookup-toplevel-name (pcon-name pcon))
-			(pcon-con pcon)))
+	     (con   (cond ((not (eq? (pcon-con pcon) *undefined-def*))
+			   (pcon-con pcon))
+			  ((record-synonym-fields (pcon-name pcon)) '#f)
+			  (else (lookup-toplevel-name (pcon-name pcon)))))
 	     (given (map (lambda (b) (var-ref-name (tuple-2-1 b)))
 			 (lisp:remove '|..| fields :key (function tuple-2-1))))
 	     (new   '()))
+	;; P {..} of a record pattern synonym
+	(when (not (con? con))
+	  (dolist (name (or (record-synonym-fields (pcon-name pcon)) '()))
+	    (when (not (memq name given))
+	      (push (tuple (make var-ref (name name) (infix? '#f)
+				 (var *undefined-def*))
+			   (make var-pat (var (make var-ref (name name)
+						    (infix? '#f)
+						    (var *undefined-def*)))))
+		    new))))
 	(when (con? con)
 	  (dolist (label (con-field-labels con))
 	    ;; a DuplicateRecordFields field f%T binds f

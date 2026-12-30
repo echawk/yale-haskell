@@ -680,7 +680,10 @@
 	  (dolist (f params)
 	    (push (record-synonym-selector name params f) *pattern-builders*)))
 	(token-case
-	 (= (let ((pat (parse-pat)))
+	 (= (let ((pat (if (language-extension? "OverloadedLists")
+			   ;; ([p, q] is a view pattern then)
+			   (parse-synonym-pattern name)
+			   (parse-pat))))
 	      ;; (pattern Nil = [] :: [a]: its type is inferred)
 	      (skip-kind-annotation)
 	      (push (pattern-synonym-entry name params pat) *pattern-synonyms*)
@@ -716,7 +719,7 @@
 (define (parse-pattern-synonym-signature)
   (let ((names (parse-pattern-synonym-names)))
     (require-token \:\: (signal-missing-token "`::'" "pattern synonym signature"))
-    (let ((signature (parse-signature)))
+    (let ((signature (parse-pattern-signature)))
       (when (not (eq? *token* '=>))
 	(dolist (n names)
 	  (push (cons n (signature-type signature)) *pattern-synonym-types*)
@@ -731,6 +734,22 @@
 				 names))
 		      (signature signature))
 		*pattern-builders*)))))
+
+;;; forall as. CReq => forall bs. CProv => t: the builder's type has both
+;;; contexts.  (b ~ Bool in CProv is applied: Tru :: () => b ~ Bool =>
+;;; Exp b is built at Exp Bool.)
+(define (parse-pattern-signature)
+  (let* ((foralls  (skip-explicit-forall))
+	 (required (parse-optional-context))
+	 (foralls2 (skip-explicit-forall))
+	 (provided (parse-optional-context)))
+    (mlet (((assertions equalities) (split-equalities (append required provided)))
+	   ((contexts mcontexts) (split-contexts assertions))
+	   (type (parse-type)))
+      (apply-equalities
+       equalities
+       (make signature (context contexts) (type type) (mcontext mcontexts)
+	     (foralls (append foralls foralls2)))))))
 
 (define (parse-pattern-synonym-names)
   (let ((name (con->symbol)))
@@ -777,6 +796,12 @@
 	((eq-token? '\,) (advance-token) (parse-record-synonym-fields))
 	((eq-token? 'varid)
 	 (let ((v (token->symbol)))
+	   (cons v (parse-record-synonym-fields))))
+	;; (an operator field: P {(+++), a})
+	((eq-token? '\()
+	 (advance-token)
+	 (let ((v (token->symbol)))
+	   (require-token \) (signal-missing-token "`)'" "record pattern synonym"))
 	   (cons v (parse-record-synonym-fields))))
 	(else (signal-missing-token "`}'" "record pattern synonym"))))
 
@@ -860,6 +885,20 @@
 	;; the - of a negative literal, (-1)
 	((is-type? 'pp-pat-negated p) (make negate))
 	((is-type? 'bang-pat p) (pattern->exp (bang-pat-pattern p)))
+	;; C {f = p, g = q}
+	((and (is-type? 'record-pat p)
+	      (not (lisp:some (lambda (b) (eq? (tuple-2-1 b) '|..|)) (record-pat-fields p))))
+	 (make record-con
+	       (con (make con-ref (name (pcon-name (record-pat-con p)))
+			  (con (pcon-con (record-pat-con p))) (infix? '#f)))
+	       (fields (map (lambda (b)
+			      (tuple (copy-var-ref (tuple-2-1 b)) (pattern->exp (tuple-2-2 b))))
+			    (record-pat-fields p)))))
+	;; OverloadedLists' [p, q]
+	((and (is-type? 'view-pat p)
+	      (is-type? 'list-pat (view-pat-pattern p))
+	      (language-extension? "OverloadedLists"))
+	 (overloaded-list (pattern->exp (view-pat-pattern p))))
 	((is-type? 'sig-pat p) (pattern->exp (sig-pat-pattern p)))
 	;; $(p) or [q|text|]: $(yalePatExp p) (Language.Haskell.TH.YaleSplice)
 	((is-type? 'splice-pat p)
