@@ -123,7 +123,9 @@
 					      con-type exist-mcontext)))
 	      (setf (con-signature con) con-signature)
 	      (when (not (and (null? exist-context) (null? exist-mcontext)))
-		(add-existential-fields con exist-context con-signature))))
+		(add-existential-fields con exist-context con-signature))
+	      (when (not (null? exist-mcontext))
+		(push (list con exist-sig con-context) *mp-context-constructors*))))
 	  (update-slots algdata def
 	    (n-constr (length constrs))
 	    (constrs constr-defs)
@@ -405,6 +407,34 @@
 	(dolist (ty (mp-context-types c))
 	  (resolve-type-1 ty '() '#t))))
     sig))
+
+;;; The constructors with a multi-parameter constraint, (con signature
+;;; context), whose superclasses are constraints of theirs too: LC l a
+;;; gives Show (l a) in a match, as it does in a signature.  Added when the
+;;; classes' superclasses are known.
+(define *mp-context-constructors* '())
+
+(define (add-constructor-mp-superclasses)
+  (let ((cons (reverse *mp-context-constructors*)))
+    (setf *mp-context-constructors* '())
+    (dolist (c cons)
+      (let* ((con      (car c))
+	     (sig      (cadr c))
+	     (context  (caddr c))
+	     (n        (length (signature-context sig)))
+	     (m        (length (signature-mcontext sig))))
+	(add-mp-superclass-contexts sig)
+	(when (not (and (eqv? n (length (signature-context sig)))
+			(eqv? m (length (signature-mcontext sig)))))
+	  ;; (without the fields that it has for the constraints given)
+	  (let ((k (length (con-existential con))))
+	    (setf (con-arity con) (- (con-arity con) k))
+	    (setf (con-types con) (list-tail (con-types con) k))
+	    (setf (con-slot-strict? con) (list-tail (con-slot-strict? con) k)))
+	  (setf (con-signature con)
+		(ast->gtype (append (signature-context sig) context)
+			    (signature-type sig) (signature-mcontext sig)))
+	  (add-existential-fields con (signature-context sig) (con-signature con)))))))
 
 (define (add-existential-fields con exist-context signature)
   (let ((entries (append

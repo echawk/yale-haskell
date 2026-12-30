@@ -259,7 +259,9 @@
 	  ;; result's NFData o, Agda's BackendWithOpts: existentials.mumble)
 	  ((and (ntyvar? type)
 		(not (dict-params-give? (placeholder-class p) (ntyvar-dict-params type)))
-		(pattern-local-given-gives? (placeholder-class p) type))
+		(pattern-local-given-gives? (placeholder-class p) type)
+		;; (not the match's around P: another clause's dictionary)
+		(not (given-class-params p type decls)))
 	   (let ((given (pattern-local-given-params type)))
 	     (setf (placeholder-exp p)
 		   (if (dict-placeholder? p)
@@ -756,6 +758,12 @@
 		   (signal-unresolved-app-constraint ntype p)))))
 	 ((and (ntyvar? ntype)
 	       (not (dict-params-give? class (ntyvar-dict-params ntype)))
+	       (given-type-gives? class edecls ntype decls))
+	  ;; given by a match around (a GADT constructor's Show o)
+	  (setf dict (**app dict (dict-reference-code
+				  class (given-type-dict-params edecls ntype decls)))))
+	 ((and (ntyvar? ntype)
+	       (not (dict-params-give? class (ntyvar-dict-params ntype)))
 	       (cfam-given-component (**dict-placeholder class ntype edecls var)
 				     class (list ntype) decls))
 	  ;; out of a constraint family's given constraint
@@ -878,7 +886,23 @@
 (define (given-app-dict-params p type decls)
   (given-type-dict-params (placeholder-enclosing-decls p) type decls))
 
+;;; What the matches and polymorphic arguments around the placeholder being
+;;; processed give at TYPE, as (class . var).
+(define (local-type-dict-params type)
+  (let ((res '()))
+    (dolist (param (dynamic *local-mp-params*))
+      (when (and (class? (mp-param-class param))
+		 (pair? (mp-param-types param))
+		 (null? (cdr (mp-param-types param)))
+		 (mp-type-equal? (car (mp-param-types param)) type))
+	(push (tuple (mp-param-class param) (mp-param-var param)) res)))
+    (reverse res)))
+
 (define (given-type-dict-params edecls type decls)
+  (append (local-type-dict-params type)
+	  (given-type-dict-params-1 edecls type decls)))
+
+(define (given-type-dict-params-1 edecls type decls)
   (let ((decl (find-enclosing-decl edecls decls)))
     (if (eq? decl '#f)
 	'()

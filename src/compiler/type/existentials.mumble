@@ -44,12 +44,29 @@
 	    (when (or (not (ntyvar? v))
 		      (memq v seen)
 		      (ungiven-context? v)
-		      (occurs-in-type v rhs-type)
-		      (occurs-in-type/l v arg-types)
-		      (occurs-in-type/l v (dynamic *opened-scope*)))
+		      (occurs-in-expanded-type? v rhs-type)
+		      (lisp:some (lambda (ty) (occurs-in-expanded-type? v ty)) arg-types)
+		      (lisp:some (lambda (ty) (occurs-in-expanded-type? v ty))
+				 (dynamic *opened-scope*)))
 	      (with-type-error-handler (existential-escapes (car o) v rhs-type) ()
 		(type-error/conflict v rhs-type)))
 	    (push v seen)))))))
+
+;;; Whether V occurs in TYPE, its synonyms and families' applications
+;;; expanded: not in Funny v, type Funny a = Bool.
+(define (occurs-in-expanded-type? v type)
+  (and (occurs-in-type v type)
+       (occurs-in-expanded-type-1? v type)))
+
+(define (occurs-in-expanded-type-1? v type)
+  (let ((type (prune type)))
+    (cond ((ntyvar? type) (eq? type v))
+	  ((ntycon? type)
+	   (let ((ty (prune (expand-ntype-synonym type))))
+	     (cond ((not (ntycon? ty)) (occurs-in-expanded-type-1? v ty))
+		   (else (lisp:some (lambda (a) (occurs-in-expanded-type-1? v a))
+				    (ntycon-args ty))))))
+	  (else (occurs-in-type v type)))))
 
 ;;; Returns the constructor reference with its dictionary placeholders,
 ;;; and its type.
@@ -99,6 +116,7 @@
 		 ;; a constraint on the result's variable (K :: NFData o =>
 		 ;; .. -> T o, Agda's BackendWithOpts): given in the match,
 		 ;; the variable still the scrutinee's
+		 (push (list (tuple-2-1 e) (list tv) d) (dynamic *local-mp-params*))
 		 (push (list tv (tuple-2-1 e) d (car (dynamic *enclosing-decls*)))
 		       *pattern-local-givens*))
 		(entry

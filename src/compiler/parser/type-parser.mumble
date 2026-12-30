@@ -165,7 +165,8 @@
 
 (define (type-operator-here?)
   (or (and (memq *token* '(consym varsym))
-	   (not (mem-string (car *token-args*) '("~" ":")))
+	   (not (string=? (car *token-args*) ":"))
+	   (not (tilde-here?))
 	   ;; (a prefix ! is a strictness flag: lexer.mumble's bang-shaped?)
 	   (not (and (string=? (car *token-args*) "!") (pair? (cdr *token-args*))))
 	   ;; (NoStarIsType: GHC.TypeLits' multiplication)

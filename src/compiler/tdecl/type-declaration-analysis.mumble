@@ -51,6 +51,7 @@
     (when (eq? ty 'cyclic) (signal-recursive-synonyms vals)))
   ;; Build the class heirarchy
   (compute-super-classes modules)
+  (add-constructor-mp-superclasses)
   ;; Convert class declarations and instance declarations to definitions.
   (walk-modules modules
    (lambda ()

@@ -25,12 +25,11 @@ newtype-two-constructors.hs:1:22: error: [BAD-NEWTYPE]
 data T a where { A :: Int -> Maybe a }
 main = print 1
 --- 1
-gadt-result.hs:2:38: error: [GADT-RESULT]
+gadt-result.hs:2:18: error: [GADT-RESULT]
     A GADT constructor's result must be T applied to 1 types.
-    Found: `}'
   |
 2 | data T a where { A :: Int -> Maybe a }
-  |                                      ^
+  |                  ^
 ### context-2010 --haskell2010
 data Eq a => T a = A a
 main = print 1
