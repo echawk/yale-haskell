@@ -157,19 +157,13 @@
   (when (and (eq? (def-name class) '|HasField|)
 	     (eq? (def-module class) '|GHC.Records|)
 	     (eqv? (length types) 3))
-    (let ((field (ntype-symbol-string (car types)))
+    (let ((field (ntype-symbol-string (reduce-mp-type (car types))))
 	  (type (reduce-mp-type (cadr types))))
       (when (and field (ntycon? type) (algdata? (ntycon-tycon type)))
 	(add-has-field-instance class field (ntycon-tycon type)))))
   (class-instances class))
 
 ;;; The string of a type-level literal, or #f.
-(define (ntype-symbol-string ty)
-  (let ((ty (reduce-mp-type ty)))
-    (and (ntycon? ty) (eq? (ntycon-tycon ty) (core-symbol "TypeSymbol"))
-	 (pair? (ntycon-args ty))
-	 (ntype-promoted-string (car (ntycon-args ty))))))
-
 (define (add-has-field-instance class field alg)
   (let* ((name (string->symbol field))
 	 (selector (lisp:some

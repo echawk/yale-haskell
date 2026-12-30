@@ -506,7 +506,6 @@
 ;;; context), whose superclasses are constraints of theirs too: LC l a
 ;;; gives Show (l a) in a match, as it does in a signature.  Added when the
 ;;; classes' superclasses are known.
-(define *mp-context-constructors* '())
 
 (define (add-constructor-mp-superclasses)
   (let ((cons (reverse *mp-context-constructors*)))

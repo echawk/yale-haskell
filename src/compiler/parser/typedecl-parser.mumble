@@ -1,5 +1,7 @@
 ;;; File: parser/typedecl-parser     Author: John
 
+(predefine (gentyvar root))   ; in tdecl/class.mumble
+
 (define (parse-type-decl interface?)
  (save-parser-context
   (let* ((sig (parse-signature))
@@ -247,9 +249,6 @@
 (define (gadt-result-message)
   "A GADT constructor's result must be ~A applied to ~A types.")
 
-(define *type-decl-kind-given?* '#f)   ; data T .. :: kind
-
-(define *deferred-gadt-constrs* '())
 
 ;;; The constructors whose result was not the data type's own name: the
 ;;; module's SYNONYMS (synonym-decls) say what it is.
@@ -990,8 +989,8 @@
 
 (define (parse-instance-decl interface?)
  (save-parser-context
-  (mlet ((_ (skip-explicit-forall))   ; instance forall a. C a => ..
-	 ((assertions equalities) (split-equalities (parse-optional-context)))
+  (skip-explicit-forall)   ; instance forall a. C a => ..
+  (mlet (((assertions equalities) (split-equalities (parse-optional-context)))
 	 ((contexts mcontexts) (split-contexts assertions))
 	 (equations-before *family-equations*)
 	 (decls '())

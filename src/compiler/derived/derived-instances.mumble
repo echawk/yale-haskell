@@ -6,6 +6,8 @@
 
 (define *di-context-changed* '#f)
 
+(predefine (lookup-toplevel-name name))   ; in prec/scope.mumble
+
 (define (add-derived-instances modules)
   (setf (dynamic *anyclass-instances*) '())
   (let ((insts '())
@@ -56,7 +58,7 @@
 	(let* ((class-ref (tuple-2-1 d))
 	       (via?      (and (pair? (tuple-2-2 d)) (eq? (car (tuple-2-2 d)) '%via)))
 	       (stand?    (and (pair? (tuple-2-2 d)) (eq? (car (tuple-2-2 d)) '%stand)))
-	       (stand-args (if stand? (caddr (tuple-2-2 d)) '()))
+	       (stand-args0 (if stand? (caddr (tuple-2-2 d)) '()))
 	       (stand-ctx (if stand? (cadddr (tuple-2-2 d)) '()))
 	       (stand-mp (if (and stand? (> (length (tuple-2-2 d)) 4))
 			     (list-ref (tuple-2-2 d) 4)
@@ -66,9 +68,9 @@
 	       (target0   (if (or via? stand? strategy) (cadr (tuple-2-2 d)) (tuple-2-2 d)))
 	       ;; a data family's instance: its data type, at the arguments
 	       ;; its own variables have
-	       (family    (and stand? (data-family-instance-head target0 stand-args)))
+	       (family    (and stand? (data-family-instance-head target0 stand-args0)))
+	       (stand-args (if family (cdr family) stand-args0))
 	       (target    (if family (car family) target0))
-	       (_         (when family (setf stand-args (cdr family))))
 	       (alg       (synonym-algdata
 			   (if (algdata? target)
 			       target
