@@ -39,6 +39,9 @@
   (unit existentials
 	(require type-macros)
 	(source-filename "existentials.mumble"))
+  (unit roles
+	(require type-macros)
+	(source-filename "roles.mumble"))
   (unit coercions
 	(require type-macros)
 	(source-filename "coercions.mumble"))

@@ -16,6 +16,7 @@ import System.IO.Unsafe (unsafePerformIO, unsafeFixIO)
 import GHC.PrimOps (RealWorld)
 
 newtype ST s a = ST (IO a)
+type role ST nominal representational
 
 -- GHC.Exts' (the State# token's), so that the two are one type
 

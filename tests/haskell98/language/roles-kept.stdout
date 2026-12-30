@@ -1,0 +1,14 @@
+Tagged 'x'
+Tagged (Age 1)
+Key 3
+fromList [('a',Age 1)]
+True :&: Age 2
+Rec (Age 1) End
+[Just (Age 1)]
+Const 'c'
+Just (Age 1)
+6
+(True,2)
+Just 2
+Age 5
+True

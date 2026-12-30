@@ -63,9 +63,13 @@ arrEleBottom :: a
 arrEleBottom = error "MArray: undefined array element"
 
 data STArray s i e = STArray (i, i) Int (MutArr e)
+type role STArray nominal nominal representational
 data IOArray i e = IOArray (i, i) Int (MutArr e)
+type role IOArray nominal representational
 data STUArray s i e = STUArray (i, i) Int (MutArr e)
+type role STUArray nominal nominal nominal
 data IOUArray i e = IOUArray (i, i) Int (MutArr e)
+type role IOUArray nominal nominal
 
 type UArray = Array
 

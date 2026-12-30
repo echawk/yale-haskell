@@ -4,11 +4,15 @@
 
 (predefine (forget-coercions))
 (predefine (check-via-derivings))
+(predefine (check-method-coercions))
+(predefine (process-role-annotations))    ; in roles.mumble
 (predefine (check-family-instances))
 (predefine (check-coercions var tyvars))  ; in coercions.mumble
 
 (define (do-haskell-type-check object modules)
   (type-init modules)
+  (setf *type-checked-modules* modules)
+  (walk-modules modules (function process-role-annotations))
   (when (is-type? 'let object) ; may be void
     (dynamic-let ((*non-generic-tyvars* '())
 		  (*placeholders* '())
@@ -18,6 +22,7 @@
          (process-placeholders (dynamic *placeholders*) '() '())
 	 (check-coercions '#f '()))))
   (check-via-derivings)
+  (check-method-coercions)
   (check-family-instances)
   'done)
 

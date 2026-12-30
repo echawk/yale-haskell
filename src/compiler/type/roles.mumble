@@ -1,0 +1,233 @@
+;;; roles.mumble -- the roles of a type's parameters (GHC's Coercible)
+;;;
+;;; A parameter of T is nominal, representational or phantom: T a and T b
+;;; are represented alike when a and b are the same type, when they are
+;;; represented alike, or whatever they are.  A role is what the fields say, or
+;;; more than that when an annotation does (type role Set nominal).
+
+(predefine (rigid-tyvar? type))  ; in coercions.mumble
+
+(define (max-role a b)
+  (cond ((or (eq? a 'nominal) (eq? b 'nominal)) 'nominal)
+	((or (eq? a 'representational) (eq? b 'representational)) 'representational)
+	(else 'phantom)))
+
+;;; The role of the Ith parameter of the type constructor DEF; #f where it is
+;;; not known (a primitive type's).
+
+(define (parameter-role def i)
+  (cond ((fixed-role def))
+	((not (algdata? def)) '#f)
+	(else
+	 (when (null? (algdata-roles def))
+	   (infer-roles (list def)))
+	 (if (< i (length (algdata-roles def)))
+	     (list-ref (algdata-roles def) i)
+	     '#f))))
+
+;;; The role of every parameter of DEF, for a type without fields to go by; #f
+;;; for others.
+
+(define (fixed-role def)
+  (cond ((or (eq? def (core-symbol "Arrow")) (eq? def (core-symbol "List")))
+	 'representational)
+	((synonym? def) 'nominal)	; a type family
+	((not (algdata? def)) '#f)
+	((algdata-real-tuple? def) 'representational)
+	((algdata-data-family def) 'nominal)
+	;; a primitive type: Ref, what an IORef has; castPtr is a coerce
+	((and (null? (algdata-constrs def)) (primitive-module? (def-module def)))
+	 (if (memq (def-name def) '(|Ptr| |FunPtr|)) 'phantom 'representational))
+	(else '#f)))
+
+;;; (the runtime's types are declared in interfaces of such names)
+(define (primitive-module? name)
+  (let* ((s (symbol->string name))
+	 (n (string-length s)))
+    (and (> n 5) (string=? (substring s (- n 5) n) "Prims"))))
+
+;;; The roles of DEFS and of the types in their fields whose roles are not known
+;;; yet: at first all phantom, then what the fields say until that is stable.
+
+(define (infer-roles defs)
+  (let ((group '()) (todo defs) (changed? '#t))
+    (do () ((null? todo))
+      (let ((def (pop todo)))
+	(when (and (null? (algdata-roles def)) (not (fixed-role def))
+		   (not (memq def group)))
+	  (push def group)
+	  (dolist (con (algdata-constrs def))
+	    (dolist (type (con-types con))
+	      (setf todo (append (field-algdatas type) todo)))))))
+    (dolist (def group)
+      (setf (algdata-roles def)
+	    (annotated-roles def (map (lambda (_) 'phantom) (algdata-tyvars def)))))
+    (do () ((not changed?))
+      (setf changed? '#f)
+      (dolist (def group)
+	(let ((roles (annotated-roles def (field-roles def))))
+	  (when (not (equal? roles (algdata-roles def)))
+	    (setf changed? '#t)
+	    (setf (algdata-roles def) roles)))))))
+
+(define (annotated-roles def roles)
+  (if (null? (algdata-role-annotation def))
+      roles
+      (map (lambda (a r) (or a r)) (algdata-role-annotation def) roles)))
+
+;;; The data types in TYPE (of a declaration).
+(define (field-algdatas type)
+  (cond ((tycon? type)
+	 (let ((rest (lisp:mapcan (function field-algdatas) (tycon-args type)))
+	       (def  (tycon-def type)))
+	   (cond ((algdata? def) (cons def rest))
+		 ((and (synonym? def) (not (synonym-family? def)) (synonym-body def))
+		  (append (field-algdatas (synonym-body def)) rest))
+		 (else rest))))
+	((tyapp? type)
+	 (append (field-algdatas (tyapp-fun type))
+		 (lisp:mapcan (function field-algdatas) (tyapp-args type))))
+	((forall-type? type) (field-algdatas (forall-type-type type)))
+	(else '())))
+
+;;; The roles DEF's constructors give its parameters.
+
+(define (field-roles def)
+  (let ((roles (map (lambda (_) 'phantom) (algdata-tyvars def))))
+    (dolist (con (algdata-constrs def))
+      (mlet (((ctype tyvars) (instantiate-gtype/newvars (con-signature con))))
+	(let* ((marks   (map (lambda (v) (cons v 'phantom)) tyvars))
+	       (args    (arrow-argument-types ctype))
+	       (args    (if (> (length args) (con-arity con))
+			    (list-head args (con-arity con))
+			    args))
+	       (result  (arrow-result-type ctype (length args)))
+	       (refined (refined-index-positions result))
+	       (i       -1))
+	  (dolist (ty args) (mark-roles ty 'representational marks))
+	  ;; what a constraint is on
+	  (dolist (e (con-existential con))
+	    (if (integer? (tuple-2-2 e))
+		(mark-roles (list-ref tyvars (tuple-2-2 e)) 'nominal marks)
+		(dolist (ty (tuple-2-2 e))
+		  (mark-roles (copy-gtype ty tyvars) 'nominal marks))))
+	  (when (ntycon? result)
+	    (setf roles
+		  (map (lambda (role arg)
+			 (incf i)
+			 (if (memq i refined)
+			     'nominal
+			     (let ((mark (assq (prune arg) marks)))
+			       (if mark (max-role role (cdr mark)) role))))
+		       roles
+		       (if (eqv? (length (ntycon-args result)) (length roles))
+			   (ntycon-args result)
+			   roles)))))))
+    roles))
+
+;;; The marks of TYPE's variables, for a field that has it at ROLE.
+
+(define (mark-roles type role marks)
+  (let ((type (prune (expand-ntype-synonym (prune type)))))
+    (cond ((ntyvar? type)
+	   (let ((mark (assq type marks)))
+	     (when mark
+	       (setf (cdr mark) (max-role role (cdr mark))))))
+	  ((ntyapp? type)
+	   (mark-roles (ntyapp-fun type) role marks)
+	   (dolist (a (ntyapp-args type)) (mark-roles a 'nominal marks)))
+	  ((ntycon? type)
+	   (let ((i -1))
+	     (dolist (a (ntycon-args type))
+	       (incf i)
+	       (case (parameter-role/now (ntycon-tycon type) i)
+		 ((nominal) (mark-roles a 'nominal marks))
+		 ((phantom) '#f)
+		 (else (mark-roles a role marks))))))
+	  ((gtype? type) (mark-roles (gtype-type type) role marks))
+	  (else '#f))))
+
+;;; parameter-role, of a group that is being inferred as far as it is known.
+(define (parameter-role/now def i)
+  (if (and (algdata? def) (pair? (algdata-roles def))
+	   (< i (length (algdata-roles def))))
+      (list-ref (algdata-roles def) i)
+      (parameter-role def i)))
+
+;;; Whether T1 and T2 surely are different types.  RIGID?: a type variable of
+;;; a signature is told apart from others.
+
+(define (nominally-apart? t1 t2 rigid?)
+  (let ((t1 (prune (expand-ntype-synonym (prune t1))))
+	(t2 (prune (expand-ntype-synonym (prune t2)))))
+    (cond ((or (family-app? t1) (family-app? t2)) '#f)
+	  ((and (ntycon? t1) (ntycon? t2))
+	   (or (not (eq? (ntycon-tycon t1) (ntycon-tycon t2)))
+	       (and (eqv? (length (ntycon-args t1)) (length (ntycon-args t2)))
+		    (lisp:some (lambda (a b) (nominally-apart? a b rigid?))
+			       (ntycon-args t1) (ntycon-args t2)))))
+	  ((not rigid?) '#f)
+	  ((and (rigid-tyvar? t1) (rigid-tyvar? t2)) (not (eq? t1 t2)))
+	  ((and (rigid-tyvar? t1) (ntycon? t2)) '#t)
+	  ((and (rigid-tyvar? t2) (ntycon? t1)) '#t)
+	  (else '#f))))
+
+(define (arrow-result-type type n)
+  (let ((type (prune type)))
+    (if (eqv? n 0)
+	type
+	(arrow-result-type (cadr (ntycon-args type)) (1- n)))))
+
+;;; The module's role annotations, (tycon role ...) (parser/module-parser.mumble):
+;;; given to their types before the module's expressions are typed, and checked.
+
+(define (process-role-annotations)
+  (let ((seen '()))
+    (dolist (r (module-role-annotations *module*))
+      (remember-context (car r)
+	(let ((def (resolve-role-type (tycon-name (car r)))))
+	  (cond ((not def) '#f)
+		((memq def seen)
+		 (phase-error 'duplicate-role-annotation
+		   "~A has more than one role annotation." def))
+		(else
+		 (push def seen)
+		 (process-role-annotation def (cdr r)))))))))
+
+(define (resolve-role-type name)
+  (let ((def (resolve-toplevel-name name)))
+    (cond ((or (not def) (eq? def *undefined-def*)
+	       (not (eq? (def-module def) *module-name*)))
+	   (phase-error 'role-annotation-elsewhere
+	     "This role annotation is for ~A, which this module does not declare."
+	     (plain-occ name))
+	   '#f)
+	  ((or (class? def) (algdata? def)) def)
+	  (else
+	   (phase-error 'bad-role-annotation
+	     "~A is ~A: only a data type, a newtype or a class has a role annotation."
+	     def (if (and (synonym? def) (synonym-family? def)) "a type family" "a type synonym"))
+	   '#f))))
+
+(define (process-role-annotation def roles)
+  (let ((n (if (class? def) (max 1 (length (class-tyvars def))) (length (algdata-tyvars def)))))
+    (cond ((not (eqv? n (length roles)))
+	   (phase-error 'role-count
+	     "~A has ~A parameter~A, and its role annotation gives ~A role~A."
+	     def n (if (eqv? n 1) "" "s") (length roles) (if (eqv? (length roles) 1) "" "s")))
+	  ((class? def)
+	   (when (and (lisp:some (lambda (r) (memq r '(representational phantom))) roles)
+		      (not (module-extension? "IncoherentInstances")))
+	     (phase-error 'class-role
+	       "The parameters of a class (~A) are nominal, unless IncoherentInstances is on." def)))
+	  (else
+	   (let ((inferred (begin (infer-roles (list def)) (field-roles def))))
+	     (map (lambda (tyvar given needed)
+		    (when (and given (not (eq? (max-role given needed) given)))
+		      (phase-error 'role-mismatch
+			"The parameter ~A of ~A cannot be ~A: its constructors make it ~A."
+			tyvar def (lisp:string-downcase (symbol->string given))
+			(lisp:string-downcase (symbol->string needed)))))
+		  (algdata-tyvars def) roles inferred)
+	     (setf (algdata-role-annotation def) roles)
+	     (setf (algdata-roles def) (annotated-roles def inferred)))))))

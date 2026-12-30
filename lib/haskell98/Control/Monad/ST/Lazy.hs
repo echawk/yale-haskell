@@ -19,6 +19,7 @@ data State = State
 data Result a = Result a
 
 newtype ST s a = ST (State -> (a, State))
+type role ST nominal representational
 
 unST :: ST s a -> State -> (a, State)
 unST (ST m) = m

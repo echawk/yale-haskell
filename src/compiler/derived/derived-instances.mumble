@@ -435,6 +435,7 @@
 (define *standalone-head-args* '())
 
 (predefine (remember-via-deriving class node type))  ; in type/coercions.mumble
+(predefine (remember-method-coercion method class place type))
 
 (define (add-special-derived-instance alg class strategy)
   (if (and (lookup-instance alg class)
@@ -640,6 +641,8 @@
 		(renamed (rename-ast-tyvars (signature-type sig) ren))
 		(at-via  (substitute-tyvar renamed ctyv via))
 		(at-inst (substitute-tyvar renamed ctyv inst-type)))
+	   (remember-method-coercion m class (node-place (definition-decl (tycon-def inst-type)))
+				     (**arrow-type at-via at-inst))
 	   (**define (def-name m) '()
 	     (**app (make exp-sign
 			  (exp (**var/def (prelude-prim-def '|primUnsafeCoerce|)))
@@ -691,6 +694,9 @@
 	   (add-special-derived-instance alg class 'newtype))
 	  (else
 	   (let ((inst (new-instance class alg (algdata-tyvars alg))))
+	     ;; (for its check of the methods' types)
+	     (via-method-decls class field
+	       (**tycon/def alg (map (function **tyvar) (algdata-tyvars alg))))
 	     (setf (instance-ok? inst) '#t)
 	     (setf (instance-newtype-of inst) under)
 	     (push inst (module-instance-defs *module*)))))))

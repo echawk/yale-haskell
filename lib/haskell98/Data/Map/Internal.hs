@@ -476,9 +476,7 @@ data Map k a  = Bin {-# UNPACK #-} !Size !k a !(Map k a) !(Map k a)
 
 type Size     = Int
 
-#ifdef __GLASGOW_HASKELL__
 type role Map nominal representational
-#endif
 
 #ifdef __GLASGOW_HASKELL__
 -- | @since 0.6.6
