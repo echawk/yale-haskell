@@ -95,7 +95,7 @@ T4235 (the compiler itself failed), YHS-3.4d.
 
 `tools/conformance/ghc_should_fail.py` (YHS-1.10) goes the other way: of GHC's
 `typecheck/should_fail` programs that GHC 9.4.7 refuses, 270 of 678 were let
-through (265 of 679 since kinds are checked, YHS-1.11).  What kind signatures say is not used, unlifted
+through (256 of 679 since YHS-1.13).  What kind signatures say is not used, unlifted
 types are ordinary ones, and conditions that only keep GHC's solver from
 looping are not asked for.
 
