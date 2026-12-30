@@ -155,7 +155,10 @@
 (define-struct const
   (include aexp)
   (slots
-   (overloaded? (type bool) (default '#t) (bit #t))))
+   (overloaded? (type bool) (default '#t) (bit #t))
+   ;; MagicHash: the type a number's #s say it has, |Int| (3#), |Float|
+   ;; (3.0#) or |Double| (3.0##); else #f
+   (hash-type (type (maybe symbol)) (default '#f))))
 
 (define-struct integer-const
   (include const)

@@ -730,7 +730,8 @@
     ;; the signature's multi-parameter constraints, for fundep
     ;; improvement before defaulting (mp-classes.mumble)
     (setf (dynamic *given-mp-constraints*)
-	  (append givens (dynamic *given-mp-constraints*)))
+	  (append givens (equality-class-givens sig sig-vars givens)
+		  (dynamic *given-mp-constraints*)))
     (dolist (tyvar sig-vars)
       (setf (ntyvar-read-only? tyvar) '#t))
     (type-unify (remove-recursive-type (var-type var)) sig-type
@@ -770,7 +771,8 @@
 	   (tyvars (scoped-instance-tyvars v)))
        (if (or (not sig) (null? tyvars))
 	   '()
-	   (gtype-mcontext-at sig tyvars))))
+	   (let ((givens (gtype-mcontext-at sig tyvars)))
+	     (append givens (equality-class-givens sig tyvars givens))))))
    vars))
 
 (define (signature-instance-for-check var sig)

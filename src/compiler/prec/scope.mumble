@@ -795,6 +795,17 @@
 ;;; (v@p).  (Only its outermost constructor is evaluated: the match of
 ;;; p's inner patterns is still lazy.)
 (define (force-strict-bindings decls body)
+  (seq-variables (strict-binding-variables decls) body))
+
+(define (seq-variables vars body)
+  (dolist (v vars)
+    (setf body (**app (**var/def (prelude-seq)) (**var/def v) body)))
+  body)
+
+;;; The variables whose values DECLS' strict bindings evaluate.  !x = e
+;;; with a signature for x becomes x = e, whose x is as polymorphic as its
+;;; signature says; one with a context there is a function, a value already.
+(define (strict-binding-variables decls)
   (strict-local-bindings decls)
   (let ((vars '()))
     (dolist (d decls)
@@ -803,21 +814,24 @@
 		 (lisp:every (lambda (def) (null? (single-fun-def-args def)))
 			     (valdef-definitions d)))
 	(let ((inner (bang-pat-pattern (valdef-lhs d))))
-	  (if (is-type? 'var-pat inner)
-	      (push (var-ref-var (var-pat-var inner)) vars)
-	      (let ((v (create-temp-var 'bang)))
-		(setf (bang-pat-pattern (valdef-lhs d))
-		      (make as-pat (var (**var/def v)) (pattern inner)))
-		(push v vars))))))
-    (dolist (v vars)
-      (setf body (**app (**var/def (prelude-seq)) (**var/def v) body)))
-    body))
+	  (cond ((not (is-type? 'var-pat inner))
+		 (let ((v (create-temp-var 'bang)))
+		   (setf (bang-pat-pattern (valdef-lhs d))
+			 (make as-pat (var (**var/def v)) (pattern inner)))
+		   (push v vars)))
+		((not (var-signature (var-ref-var (var-pat-var inner))))
+		 (push (var-ref-var (var-pat-var inner)) vars))
+		(else
+		 (setf (valdef-lhs d) inner)
+		 (when (not (overloaded-binding? d))
+		   (push (var-ref-var (var-pat-var inner)) vars)))))))
+    vars))
 
 (define (force-strict-bindings/rhs-list decls rhs-list)
-  (strict-local-bindings decls)
-  (when (lisp:some (lambda (d) (and (valdef? d) (is-type? 'bang-pat (valdef-lhs d)))) decls)
-    (dolist (r rhs-list)
-      (setf (guarded-rhs-rhs r) (force-strict-bindings decls (guarded-rhs-rhs r)))))
+  (let ((vars (strict-binding-variables decls)))
+    (when (not (null? vars))
+      (dolist (r rhs-list)
+	(setf (guarded-rhs-rhs r) (seq-variables vars (guarded-rhs-rhs r))))))
   rhs-list)
 
 

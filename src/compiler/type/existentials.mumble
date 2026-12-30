@@ -694,6 +694,14 @@
 			   env)))
 		  (and b (prune (car b)))))))))
 
+;;; What the matches around make of TYPE, a type family's application, or #f
+;;; when it is still one.
+(define (gadt-refined-type type)
+  (and (not (null? (dynamic *gadt-index-refinements*)))
+       (let ((ty (prune (expand-ntype-synonym
+			 (refine-ntype type (gadt-refinement-env))))))
+	 (and (not (family-app? ty)) ty))))
+
 ;;; A signature's type variable that the matches around make equal to TYPE, a
 ;;; constructor's, and that has CLASS, or #f: b, where MkG :: Num a => a ->
 ;;; G [a] is matched at G b and Read b is given, for Read [a]; the instance
@@ -897,9 +905,14 @@
 (define (could-unify? t1 t2 depth)
   (not (eq? (could-unify-1 t1 t2 depth '()) 'fail)))
 
+(define (without-synonym type)
+  (if (and (ntycon? type) (synonym? (ntycon-tycon type)) (not (family-app? type)))
+      (prune (expand-ntype-synonym type))
+      type))
+
 (define (could-unify-1 t1 t2 depth env)
-  (let ((t1 (could-unify-resolve (prune t1) env))
-	(t2 (could-unify-resolve (prune t2) env)))
+  (let ((t1 (without-synonym (could-unify-resolve (prune t1) env)))
+	(t2 (without-synonym (could-unify-resolve (prune t2) env))))
     (cond ((eq? env 'fail) 'fail)
 	  ((<= depth 0) 'fail)
 	  ((eq? t1 t2) env)

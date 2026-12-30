@@ -731,12 +731,23 @@
 ;;; The modules that the LANGUAGE pragmas of the file just lexed import.
 (define *implicit-extension-imports* '())
 
-(define (implicit-extension-imports)
-  (append (if (language-extension? "OverloadedStrings") '(|Data.String|) '())
+(define (implicit-extension-imports file)
+  (append ;; what these mean is PreludeModern's, which only the modern Prelude
+	  ;; brings by itself (?x is its class IP's, do's <*> its Applicative's;
+	  ;; a ~ b and forall x. C (t x) its classes TypeEquality and
+	  ;; QuantifiedConstraint)
+	  (if (and (not (library-source-file? file))
+		   (some (function language-extension?)
+			 '("ImplicitParams" "ApplicativeDo" "QuantifiedConstraints"
+			   "GADTs" "TypeFamilies" "ConstraintKinds")))
+	      '(|PreludeModern|)
+	      '())
+	  (if (language-extension? "OverloadedStrings") '(|Data.String|) '())
 	  (if (language-extension? "OverloadedLists") '(|GHC.IsList|) '())
 	  (if (language-extension? "RecursiveDo") '(|Control.Monad.Fix|) '())
 	  (if (language-extension? "OverloadedLabels") '(|GHC.OverloadedLabels|) '())
 	  (if (language-extension? "MagicHash") '(|GHC.Exts|) '())
+	  (if (language-extension? "StaticPointers") '(|GHC.StaticPtr|) '())
 	  ;; e.f is getField @"f" e, and so is a field several types have
 	  (if (or (language-extension? "OverloadedRecordDot")
 		  (language-extension? "DuplicateRecordFields")
@@ -770,7 +781,7 @@
 			      ;; the imports some extensions add (parser/
 			      ;; module-parser.mumble's wrapup-module)
 			      (setf *implicit-extension-imports*
-				    (implicit-extension-imports))
+				    (implicit-extension-imports file))
 			      (setf *language-extensions* saved)
 			      tokens)))))
 	     (setf (cdr result)

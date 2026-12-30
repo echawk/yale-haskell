@@ -59,6 +59,9 @@
 	    ;; a one-parameter class's multi-parameter superclasses
 	    ;; (class (G.Vector Vector a, M.MVector MVector a) => Unbox a):
 	    ;; templates over its variable, as above
+	    (when (null? class-vars)
+	      (setf (class-equalities def)
+		    (class-equalities-templates (class-decl-equalities c) (list class-var))))
 	    (when (and (null? class-vars) (not (null? mp-super-classes)))
 	      (setf (class-mp-mp-supers def)
 		    (lisp:mapcan
@@ -134,24 +137,23 @@
 	  eqs)
 	'())))
 
-;;; A multi-parameter class's equality superclasses, v ~ t with v one of
-;;; its variables and t a type of them without v (item ~ Item full of
-;;; ListLike full item): (position of v . t's template).  Others are
-;;; dropped.
+;;; A class's equality superclasses that say what a type family's application
+;;; is, as (its value . the application), both templates (mp-super-template):
+;;; item ~ Item full of ListLike full item is (1 . (Item 0)), Elem c ~ Int
+;;; ((Int) . (Elem 0)).  Others are dropped.
 (define (class-equalities-templates equalities class-vars)
   (lisp:mapcan
    (lambda (e)
-     (let ((left (cadr e)) (right (caddr e)))
-       (mlet (((v ty) (if (tyvar? left) (values left right) (values right left))))
-	 (if (and (tyvar? v) (memq (tyvar-name v) class-vars)
-		  (not (tyvar? ty))
-		  (not (memq (tyvar-name v) (ast-tyvar-names ty))))
-	     (let ((template (mp-super-template ty class-vars)))
-	       (if template
-		   (list (cons (locate-in-list (tyvar-name v) class-vars 0) template))
-		   '()))
-	     '()))))
+     (let* ((left  (mp-super-template (cadr e) class-vars))
+	    (right (mp-super-template (caddr e) class-vars)))
+       (cond ((not (and left right)) '())
+	     ((family-template? left) (list (cons right left)))
+	     ((family-template? right) (list (cons left right)))
+	     (else '()))))
    equalities))
+
+(define (family-template? template)
+  (and (pair? template) (synonym? (car template)) (synonym-family? (car template))))
 
 (define (mp-super-template ty class-vars)
   (cond ((tyvar? ty)

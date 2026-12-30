@@ -86,7 +86,7 @@
 				(and (import-decl-qualified? i)
 				     (not (import-decl-as-name i))
 				     (memq (import-decl-module-name i)
-					   (implicit-extension-imports))))
+					   (implicit-extension-imports filename))))
 			      (module-imports new-mod)))
 	(when (not (null? (module-imports new-mod)))
 	  (signal-import-decl-in-extension))

@@ -154,6 +154,27 @@
 	   (dynamic-let ((*printed-gtyvar-names* '()))
 	     (missing-constraint-lines (car sig) (cdr sig) classes))))))
 
+;;; instance a ~ T => C a, the only instance of C: whatever type C is wanted
+;;; at is T, so an unknown one is.  The instance is C T here, marked
+;;; head-equalities? (parser/typedecl-parser.mumble's parse-instance-decl).
+;;; The type for a variable constrained by CLASSES, or #f.
+
+(define (type-from-instance-equality classes)
+  (lisp:some
+   (lambda (class)
+     (let ((all (class-instances class)))
+       (and (pair? all) (null? (cdr all))
+	    (instance-head-equalities? (car all))
+	    (instance-ok? (car all))
+	    (instance-algdata (car all))
+	    (let* ((inst (car all))
+		   (args (if (null? (instance-head-args inst))
+			     (map (lambda (v) (**tyvar v)) (instance-tyvars inst))
+			     (instance-head-args inst))))
+	      (mlet (((types _) (ast->ntype/bindings/l args '())))
+		(**ntycon (instance-algdata inst) types))))))
+   classes))
+
 ;;; One report for each type variable, however many uses it has; and none
 ;;; once a type error has been reported: what it left unknown is not the
 ;;; program's ambiguity.
@@ -177,10 +198,14 @@
   '#f)
 
 (define (maybe-default-ambiguous-tyvar type def module)
-  (let ((classes (ntyvar-context type)))
+  (let* ((classes (ntyvar-context type))
+	 (given (type-from-instance-equality classes)))
   (multiple-value-bind (named conflict?) (named-default-type classes module)
    (cond
     ((null? classes) '#f)     ; this happens only during cleanup after an error
+    (given
+     (instantiate-tyvar type given)
+     '#t)
     (named
      (instantiate-tyvar type named)
      '#t)

@@ -849,13 +849,17 @@
 		  (require-token \) (signal-missing-token "`)'" "instance head"))))
 	     (simple '#f)
 	     (general-types '())
-	     (head-equalities? (and (not (null? equalities)) (not (null? (cdr types))))))
+	     (head-equalities? (and (not (null? equalities)) (pair? types)
+				    (not (null? (cdr types))))))
 	;; equality constraints (instance a ~ Char => IsString [a])
 	(when (and (not (null? equalities)) (not (null? types)))
 	  (mlet (((c m ts) (apply-equalities/instance equalities contexts mcontexts types)))
 	    (setf contexts c)
 	    (setf mcontexts m)
-	    (when (and head-equalities?
+	    ;; instance a ~ T => C a: C's type is T (type/default.mumble)
+	    (when (and (null? (cdr types)) (tyvar? (car types)) (tycon? (car ts)))
+	      (setf head-equalities? '#t))
+	    (when (and head-equalities? (pair? (cdr types))
 		       (lisp:some (function equality-gives-type?) types ts))
 	      (setf general-types types))
 	    (setf types ts)))
@@ -923,6 +927,7 @@
 		  (setf mcontexts (append mcontexts (list m))))))
 	    (setf contexts (lisp:remove-if-not (lambda (c) (memq (context-tyvar c) head-vars))
 					       contexts))))
+	(note-equation-kinds contexts (lisp:ldiff *family-equations* equations-before))
 	(make instance-decl (context contexts) (class class)
 	                    (simple (or simple (car types))) (decls decls)
 			    (types (if simple '() types))
@@ -1068,6 +1073,25 @@
     (token-case
      (\; (parse-family-equations in-layout?))
      (else (close-layout in-layout?) '())))))
+
+;;; instance (KnownSymbol s, ..) => C (s :> r), type F (s :> r) = ..: s of
+;;; the instance's EQUATIONS is a Symbol, so F (Capture a :> r) is another
+;;; instance's (servant's Server).
+(define (note-equation-kinds contexts equations)
+  (when (not (null? equations))
+    (dolist (c contexts)
+      (let ((kind (known-literal-class-kind (class-ref-name (context-class c)))))
+	(when kind
+	  (dolist (e equations)
+	    (note-tyvar-kind (tuple-2-1 e) (context-tyvar c) kind)))))))
+
+(define (note-tyvar-kind type name kind)
+  (cond ((tyvar? type)
+	 (when (eq? (tyvar-name type) name)
+	   (setf (tyvar-kind-name type) kind)))
+	((tycon? type)
+	 (dolist (a (tycon-args type)) (note-tyvar-kind a name kind)))
+	(else '#f)))
 
 ;;; type instance F t1 ... tn = t, or in an instance body type F ... = t
 (define (parse-type-equation)

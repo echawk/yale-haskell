@@ -553,10 +553,33 @@
 	   (and (class? class)
 		(lisp:some (lambda (e)
 			     (and (given-template-matches? (cdr e) types type)
-				  (list-ref types (car e))))
+				  (instantiate-mp-template/ntype (car e) types)))
 			   (class-equalities class)))))
        (dynamic *given-mp-constraints*))
       'stuck))
+
+;;; The constraints of SIG, a signature whose variables are TYVARS, that have
+;;; equality superclasses of their own, or superclasses that have:
+;;; (class ntype) for f :: IntBag c => c -> Int, class (Elem c ~ Int) =>
+;;; IntBag c.  GIVENS are its multi-parameter constraints.
+(define (equality-class-givens sig tyvars givens)
+  (let ((result '()))
+    (let ((add (lambda (class types)
+		 (when (and (class? class) (pair? (class-equalities class)))
+		   (push (cons class types) result)))))
+      (dolist2 (classes (gtype-context sig)) (tyvar tyvars)
+	(dolist (c classes)
+	  (dolist (c1 (cons c (class-super* c)))
+	    (funcall add c1 (list tyvar)))))
+      (dolist (g givens)
+	(dolist (c (mp-constraint-closure (car g) (cdr g)))
+	  (when (not (eq? (car c) (car g)))
+	    (funcall add (car c) (cdr c)))
+	  (when (class? (car c))
+	    (dolist (s (class-mp-supers (car c)))
+	      (dolist (c1 (cons (tuple-2-1 s) (class-super* (tuple-2-1 s))))
+		(funcall add c1 (list (list-ref (cdr c) (tuple-2-2 s))))))))))
+    result))
 
 ;;; PreludeModern's TypeEquality: an equality constraint on a family's
 ;;; application (parser/type-parser.mumble's apply-equalities).
@@ -766,6 +789,12 @@
 		       (not (catch-all-at-positions? (tuple-2-1 found) (tuple-2-1 fd) class)))
 	      (improve-through-instance (tuple-2-1 found) (tuple-2-2 found) types 8
 					(tuple-2-2 fd)))))
+	;; and by what is given where P stands: ?x's type is its let's (the
+	;; innermost one's)
+	(dolist (param (mp-placeholder-local-params p))
+	  (when (and (eq? (mp-param-class param) class)
+		     (memq (implicit-parameter-binding p) (list '#f param)))
+	    (improve-by-fundeps class types (mp-param-types param))))
 	(dolist (q mps)
 	  (when (and (not (eq? p q))
 		     (eq? (mp-placeholder-class q) class)
@@ -1541,7 +1570,28 @@
     (or (find-mp-param-1 (mp-placeholder-local-params p) class types)
 	(and (not (eq? decl '#f))
 	     (or (find-mp-param-1 (valdef-mp-dict-params decl) class types)
+		 (find-mp-param/gadt (valdef-mp-dict-params decl) class types)
 		 (find-only-mp-param (valdef-mp-dict-params decl) class types))))))
+
+;;; The parameter whose types at the determining positions the matches of
+;;; GADT constructors around make equal to TYPES: Has x (Rec xs) b is given
+;;; and Has x (Rec xs1) b wanted, x ': xs matched as x1 ': xs1.
+(define (find-mp-param/gadt params class types)
+  (and (not (null? (dynamic *gadt-index-refinements*)))
+       (let* ((positions (mp-determining-positions class))
+	      (param (lisp:find-if
+		      (lambda (param)
+			(and (eq? (mp-param-class param) class)
+			     (every (lambda (i)
+				      (gadt-equal-types? (list-ref (mp-param-types param) i)
+							 (list-ref types i)))
+				    positions)))
+		      params)))
+	 (when param
+	   (dotimes (i (length types))
+	     (when (not (memv i positions))
+	       (type-unify (list-ref types i) (list-ref (mp-param-types param) i) #f))))
+	 param)))
 
 ;;; A one-parameter class wanted at an application (GEq (f p)), given by
 ;;; the enclosing binding as a subclass at the same type (GOrd (f p),

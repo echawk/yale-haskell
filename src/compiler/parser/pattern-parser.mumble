@@ -850,19 +850,26 @@
 	((is-type? 'pp-pat-negated p) (make negate))
 	((is-type? 'bang-pat p) (pattern->exp (bang-pat-pattern p)))
 	((is-type? 'sig-pat p) (pattern->exp (sig-pat-pattern p)))
+	;; $(p) or [q|text|]: $(yalePatExp p) (Language.Haskell.TH.YaleSplice)
+	((is-type? 'splice-pat p)
+	 (record-splice
+	  (make splice
+		(exp (**app (generated-var-ref '|Language.Haskell.TH.YaleSplice.yalePatExp|)
+			    (splice-exp (splice-pat-splice p)))))))
 	(else (parser-error 'pattern-synonym-not-invertible
 		"A pattern synonym with = needs a pattern that is also an expression; use <- and where."))))
 
 ;;; A literal for another place: the type checker annotates literal
 ;;; nodes, so the builder and each use of a synonym need their own.
 (define (copy-const c)
-  (cond ((is-type? 'integer-const c) (make integer-const (value (integer-const-value c))))
+  (cond ((is-type? 'integer-const c) (make integer-const (value (integer-const-value c))
+					 (hash-type (const-hash-type c))))
 	((is-type? 'char-const c) (make char-const (value (char-const-value c))))
 	((is-type? 'string-const c) (make string-const (value (string-const-value c))))
 	((is-type? 'float-const c)
 	 (make float-const (numerator (float-const-numerator c))
 	       (denominator (float-const-denominator c))
-	       (exponent (float-const-exponent c))))
+	       (exponent (float-const-exponent c)) (hash-type (const-hash-type c))))
 	(else c)))
 
 ;;; A synonym with views and a signature gets, for each parameter whose

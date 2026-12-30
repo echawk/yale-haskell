@@ -1359,12 +1359,25 @@
 
 (define *minus-was-prefix?* '#f)   ; the last - lexed came after a space
 
+;;; The type of the number just lexed, by its #s, as the last of its token's
+;;; arguments (token.mumble): 3# an Int#, 3.0# a Float# and 3.0## a Double#.
+;;; (A Word#'s 3## and ExtendedLiterals' 3#Word8 are any number type's.)
+(define (note-hash-type hashes)
+  (let ((num (car *tokens*)))
+    (when (not (char-upper-case? *char*))
+      (cond ((and (eq? (car num) 'integer) (eqv? hashes 1))
+	     (setf (cddr num) (list '|Int|)))
+	    ((eq? (car num) 'float)
+	     (setf (cddr (cddr num)) (list (if (eqv? hashes 1) '|Float| '|Double|))))))))
+
 (define (lex-magic-hash-suffix before)
   ;; MagicHash: 1#, 2.0## are the literals 1, 2.0, and -1# is
   ;; one negative literal when the - is a prefix (after a space
   ;; or an opening bracket) right before the digits
   (when (and (char=? *char* #\#) (language-extension? "MagicHash"))
-    (do () ((not (char=? *char* #\#))) (advance-char))
+    (let ((hashes 0))
+      (do () ((not (char=? *char* #\#))) (advance-char) (incf hashes))
+      (note-hash-type hashes))
     ;; ExtendedLiterals: 42#Int8, 0xff#Word: the type's name
     ;; is dropped (unboxed types are the boxed ones here)
     (when (and (char-upper-case? *char*)

@@ -29,7 +29,11 @@
   (include type)
   (predicate tyvar?)
   (slots
-   (name (type symbol))))
+   (name (type symbol))
+   ;; in a type family's equation: its kind, |Symbol|, |Nat|, |Char| or
+   ;; |Type|, where a signature or the instance's context tells it, else #f
+   ;; (util/type-utils.mumble's kind-allows?)
+   (kind-name (type (maybe symbol)) (default '#f))))
 
 (define-struct tycon
   (include type)

@@ -242,10 +242,9 @@
    (mp-mp-supers (type (list (tuple class list))) (default '()))
    ;; its associated type families (exported and imported with C(..))
    (families (type (list def)) (default '()))
-   ;; equality superclasses of a multi-parameter class, (position of the
-   ;; variable . its type as a template), as item ~ Item full in ListLike
-   ;; full item: (1 . (Item 0)) (util/signature.mumble's
-   ;; apply-class-equalities)
+   ;; equality superclasses, (type . family application) as templates:
+   ;; item ~ Item full in ListLike full item is (1 . (Item 0))
+   ;; (tdecl/class.mumble's class-equalities-templates)
    (equalities (type list) (default '()))
    ))
 
@@ -288,6 +287,10 @@
    ;; #f, tyvars is (a); it is used at a type no other instance of C is
    ;; for, and its context is on that whole type
    (catch-all? (type bool) (bit #t) (default #f))
+   ;; the kind of a catch-all instance's types where it is known to be
+   ;; another than most, |Symbol| or |Nat| (KnownNat n => C n), else #f
+   ;; (util/type-utils.mumble's kind-allows?)
+   (kind-name (type (maybe symbol)) (default '#f))
    ;; the head's type variables scope over the methods, as under
    ;; ScopedTypeVariables: a derived instance's coerced methods
    ;; (derived-instances.mumble's via-method-decls) name them
