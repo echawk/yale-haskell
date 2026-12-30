@@ -259,10 +259,10 @@
 	  ;; result's NFData o, Agda's BackendWithOpts: existentials.mumble)
 	  ((and (ntyvar? type)
 		(not (dict-params-give? (placeholder-class p) (ntyvar-dict-params type)))
-		(pattern-local-given-gives? (placeholder-class p) type)
+		(pattern-local-given-gives? p type)
 		;; (not the match's around P: another clause's dictionary)
 		(not (given-class-params p type decls)))
-	   (let ((given (pattern-local-given-params type)))
+	   (let ((given (pattern-local-given-params/in-scope p type)))
 	     (setf (placeholder-exp p)
 		   (if (dict-placeholder? p)
 		       (dict-reference-code (dict-placeholder-class p) given)
@@ -333,6 +333,12 @@
 	  ;; give it and does not (mp-classes.mumble's
 	  ;; pending-placeholder-in-family?): no default
 	  ((pending-placeholder-family-given? p type decls)
+	   (signal-no-dictionary (placeholder-class p) '())
+	   (setf (placeholder-exp p) (no-dictionary-exp))
+	   deferred)
+	  ;; or that only the match in another clause or alternative gives
+	  ((lisp:some (lambda (g) (qc-head-gives? (tuple-2-1 g) (placeholder-class p)))
+		      (pattern-local-given-params type))
 	   (signal-no-dictionary (placeholder-class p) '())
 	   (setf (placeholder-exp p) (no-dictionary-exp))
 	   deferred)
@@ -467,6 +473,8 @@
 	  (no-dictionary-exp))
 	(**app (dict-ref-code (lookup-instance wrapped class))
 	       (dict-reference-code (implying-class class) param-vars)))))
+
+(predefine (qc-head-gives? hclass class))   ; in mp-classes.mumble
 
 (define (placeholder->method p param-vars decls)
   (let* ((method (method-placeholder-method p))
@@ -932,8 +940,18 @@
 			     (memq class (class-super* (tuple-2-1 g)))))
 	     (given-type-dict-params edecls type decls)))
 
-;;; Whether a match gives CLASS (or a subclass of it) at TYPE.
-(define (pattern-local-given-gives? class type)
-  (lisp:some (lambda (g) (or (eq? (tuple-2-1 g) class)
-			     (memq class (class-super* (tuple-2-1 g)))))
-	     (pattern-local-given-params type)))
+;;; Whether a match around placeholder P gives its class (or a subclass of
+;;; it) at TYPE.
+(define (pattern-local-given-gives? p type)
+  (let ((class (placeholder-class p)))
+    (lisp:some (lambda (g) (or (eq? (tuple-2-1 g) class)
+			       (memq class (class-super* (tuple-2-1 g)))))
+	       (pattern-local-given-params/in-scope p type))))
+
+;;; (another clause's or alternative's dictionary is not bound where P is)
+(define (pattern-local-given-params/in-scope p type)
+  (lisp:remove-if-not
+   (lambda (g)
+     (lisp:some (lambda (param) (eq? (mp-param-var param) (tuple-2-2 g)))
+		(placeholder-given-locals p)))
+   (pattern-local-given-params type)))

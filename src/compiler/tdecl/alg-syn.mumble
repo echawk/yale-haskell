@@ -141,7 +141,9 @@
 	    (tyvars tyvars)
 	    (signature gtype)
 	    (classes '())
-	    (enum? enum?)
+	    ;; (a constructor that holds only dictionaries, G1 :: Num a => G a,
+	    ;; is not a number)
+	    (enum? (and enum? (every (lambda (con) (null? (con-existential con))) constr-defs)))
 	    (tuple? (and (not (null? constrs)) (null? (cdr constrs))))
 	    (real-tuple? '#f)
 	    (newtype? (data-decl-newtype? data-decl))
