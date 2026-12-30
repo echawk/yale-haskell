@@ -237,7 +237,7 @@
 	   (lisp:with-open-file (port (lisp:ensure-directories-exist
 				       (absolute-filename output))
 				      :direction :output
-				      :if-exists :supersede)
+				      :if-exists (output-if-exists output))
 	     (emit-stages file stages port))
 	   (emit-stages file stages (current-output-port)))))))
 

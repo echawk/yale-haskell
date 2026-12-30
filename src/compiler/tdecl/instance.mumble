@@ -648,8 +648,9 @@
 				       (not (memq tyvar taken)))
 				  tyvar
 				  ;; (shown as TYVAR in messages:
-				  ;; use-signature-names)
-				  (gentyvar (symbol->string tyvar)))))
+				  ;; use-signature-names; -i as a class
+				  ;; loaded from the cache may have a-12)
+				  (gentyvar (string-append (symbol->string tyvar) "-i")))))
 		     (instance-tyvars inst))))
 	  (setf (instance-tyvars inst) (map (function tuple-2-2) new-tyvars))
 	  (setf (instance-head-args inst)

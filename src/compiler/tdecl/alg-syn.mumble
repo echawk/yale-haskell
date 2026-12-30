@@ -234,13 +234,23 @@
 	 (complete? '#t))
     (dolist (con (algdata-constrs alg))
       (let ((i (field-position field con)))
-	(if (eq? i '#f)
-	    (setf complete? '#f)
-	    (push (**alt/simple
-		   (**pcon/def con
-		     (field-pats i (con-source-arity con) (**pat '|sel%v|)))
-		   (**var '|sel%v|))
-		  alts))))
+	(cond ((eq? i '#f)
+	       (setf complete? '#f))
+	      ((hidden-field-type? alg con i)
+	       ;; the value has a type that nothing outside of a match knows
+	       (push (**alt/simple
+		      (**pcon/def con
+			(field-pats i (con-source-arity con) (**wildcard-pat)))
+		      (**abort (format '#f "The field ~A has a type that its constructor ~
+					    hides: use a pattern, not the field's function"
+				       (def-name field))))
+		     alts))
+	      (else
+	       (push (**alt/simple
+		      (**pcon/def con
+			(field-pats i (con-source-arity con) (**pat '|sel%v|)))
+		      (**var '|sel%v|))
+		     alts)))))
     (when (not complete?)
       (push (**alt/simple
 	     (**wildcard-pat)
@@ -248,6 +258,17 @@
 			      (def-name field))))
 	    alts))
     (**define field '(|sel%x|) (**case (**var '|sel%x|) (reverse alts)))))
+
+;;; Whether the type of CON's field I has a type variable of CON's own:
+;;; data Box = forall a. Show a => Box {boxVal :: a}.
+(define (hidden-field-type? alg con i)
+  (and (not (con-gadt? con))
+       ;; (after the dictionaries, where they have been added)
+       (let ((ty (list-ref (con-types con)
+			   (+ i (- (length (con-types con)) (con-source-arity con))))))
+	 (and (not (forall-type? ty))
+	      (not (every (lambda (v) (memq v (algdata-tyvars alg)))
+			  (ast-tyvar-names ty)))))))
 
 ;;; Wildcards for the N arguments of a constructor, with PAT at position I.
 

@@ -753,6 +753,14 @@
 ;;; I/O
 ;;;=====================================================================
 
+;;; A device (-o /dev/null) is written to, not superseded: a superseded file
+;;; is a new one put in the old one's place, which root may do in /dev too.
+(define-mumble-function mumble::output-if-exists (path)
+  (let ((name (namestring path)))
+    (if (and (> (length name) 5) (string= "/dev/" name :end2 5))
+	:append
+	:supersede)))
+
 ;;; Source files are UTF-8; an invalid byte (a Latin-1 comment in an old
 ;;; program, nofib's veritas) reads as U+FFFD instead of an error, as GHC
 ;;; accepts them in comments.
@@ -764,7 +772,7 @@
 
 (define-mumble-function-inline mumble::call-with-output-file (string proc)
   (with-open-file (stream (ensure-directories-exist (expand-filename string))
-			  :direction :output :if-exists :supersede)
+			  :direction :output :if-exists (mumble::output-if-exists string))
     (funcall (the function proc) stream)))
 
 (define-mumble-function-inline mumble::call-with-input-string (string proc)
@@ -789,7 +797,7 @@
 
 (define-mumble-function-inline mumble::open-output-file (string)
   (open (ensure-directories-exist (expand-filename string))
-	:direction :output :if-exists :supersede))
+	:direction :output :if-exists (mumble::output-if-exists string)))
 
 
 (define-mumble-synonym mumble::close-input-port close)

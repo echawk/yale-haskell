@@ -201,6 +201,34 @@
     (when (not (eq? (car reason) 'text))
       (argument-hints object expected actual))))
 
+;;; The pattern PCON's constructor hides a type, which is V here.
+
+(define (existential-escapes pcon v rhs-type)
+  (let ((name (source-name (def-name (pcon-con pcon)))))
+    (describe-type-error (node-place pcon) '(all)
+      (cond ((not (ntyvar? v))
+	     (format '#f "The type that ~A hides may be any type, and is used here as ~A."
+		     name (type->string v)))
+	    ((ungiven-context? v)
+	     (format '#f "The type that ~A hides may be any type, and its use here needs an~%~
+			  instance of ~A."
+		     name (join-words (map (lambda (c) (format '#f "~A" (def-name c)))
+					   (ntyvar-context v)))))
+	    ((occurs-in-type v rhs-type)
+	     (format '#f "The type that ~A hides gets out of this match, whose result has type ~A."
+		     name (type->string rhs-type)))
+	    (else
+	     (format '#f "The type that ~A hides may be any type, and is used here as one~%~
+			  from outside this match."
+		     name))))))
+
+;;; ARG, given for POLY, has one type and not all of its instances.
+
+(define (argument-not-polymorphic arg poly)
+  (describe-type-error (node-place arg) '(all)
+    "This argument is not as polymorphic as its type requires."
+    (labelled-line "Required" (type->string poly) 8)))
+
 ;;; OBJECT applies something that is not a function, of type FN-TYPE.
 
 (define (not-a-function object fn-type)
@@ -484,12 +512,33 @@
 	    (when hint (add-type-error-line hint)))))
      (else
 	(describe-type-error '#f '()
-	  (format '#f "The definition of `~A' does not have the type its signature declares." name)
+	  (format '#f "~A does not have the type its signature declares."
+		  (definition-of var))
 	  (labelled-line "Declared" (format '#f "~A" (var-signature var)) 8)
 	  (labelled-line "Actual"
 			 (dynamic-let ((*printed-gtyvar-names* '()))
 			   (format '#f "~A" (ntype->gtype (remove-type-wrapper (var-type var)))))
 			 8))))))
+
+;;; What defines VAR, which may be an expression with a signature (e :: t is
+;;; let TC1 :: t; TC1 = e in TC1).
+(define (definition-of var)
+  (let ((name (source-name (def-name var))))
+    (if (and (string-starts? "TC" name) (> (string-length name) 2)
+	     (lisp:every (function lisp:digit-char-p) (substring name 2 (string-length name))))
+	"This expression"
+	(format '#f "The definition of `~A'" name))))
+
+;;; VAR's signature has a type variable for what is one type, a variable's
+;;; from outside VAR's definition.
+
+(define (signature-not-general var)
+  (use-signature-names var)
+  (describe-type-error '#f '(all)
+    (format '#f "~A is not as polymorphic as its signature declares:~%~
+		 it uses a variable from outside that has one type."
+	    (definition-of var))
+    (labelled-line "Declared" (format '#f "~A" (var-signature var)) 8)))
 
 (define (decl-var-or-false decl)
   (and (is-type? 'var-pat (valdef-lhs decl))

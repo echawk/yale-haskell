@@ -15,7 +15,40 @@
 ;;; unified with any type (read-only), and the hidden fields are bound to
 ;;; variables that are a's dictionary parameters (ntyvar-dict-params), so
 ;;; that show x selects from the stored dictionary (existential-pcon).
-;;; The type variable escaping the match is not checked.
+;;; That it is a type of its own, and does not get out of the match, is
+;;; checked once the match's right-hand side is typed (check-opened-tyvars).
+
+;;; The constructor patterns of the clause, alternative or lambda being
+;;; checked that open an existential: (pcon . type variables) ...
+(define *opened-tyvars* '())
+(define *opened-scope* '())     ; *non-generic-tyvars* outside of it
+
+(define (remember-opened-tyvars object con-type)
+  (when (not (lisp:some (lambda (e) (type-equality-class? (tuple-2-1 e)))
+			(con-existential (pcon-con object))))
+    (let* ((universal (con-result-tyvars con-type))
+	   (tyvars (lisp:remove-if (lambda (v) (memq v universal))
+				   (collect-tyvars con-type))))
+      (when (not (null? tyvars))
+	(push (cons object tyvars) (dynamic *opened-tyvars*))))))
+
+;;; RHS-TYPE is the type of what the match gives, ARG-TYPES of all that is
+;;; matched.
+(define (check-opened-tyvars rhs-type arg-types)
+  (when (not (dynamic *gadt-match*))
+    (dolist (o (dynamic *opened-tyvars*))
+      (let ((seen '()))
+	(dolist (tv (cdr o))
+	  (let ((v (prune tv)))
+	    (when (or (not (ntyvar? v))
+		      (memq v seen)
+		      (ungiven-context? v)
+		      (occurs-in-type v rhs-type)
+		      (occurs-in-type/l v arg-types)
+		      (occurs-in-type/l v (dynamic *opened-scope*)))
+	      (with-type-error-handler (existential-escapes (car o) v rhs-type) ()
+		(type-error/conflict v rhs-type)))
+	    (push v seen)))))))
 
 ;;; Returns the constructor reference with its dictionary placeholders,
 ;;; and its type.

@@ -452,6 +452,8 @@
 
 (define-type-checker single-fun-def
  (dynamic-let ((*gadt-match* '#f)
+	       (*opened-tyvars* '())
+	       (*opened-scope* (dynamic *non-generic-tyvars*))
 	       (*deferred-polytype-args* (list '()))
 	       (*gadt-refinements* '())
 	       ;; (the arguments' constructors' constraints)
@@ -498,6 +500,7 @@
 	    (when (and sig-result (could-unify? rhs-type sig-result 32))
 	      (type-unify rhs-type sig-result '#f))
 	    (check-deferred-polytype-args (dynamic *deferred-polytype-args*)))
+	  (check-opened-tyvars rhs-type arg-types)
 	  (return-type object (**arrow/l-2 arg-types rhs-type))))))))))
 
 
@@ -741,6 +744,12 @@
       (improve-mp-placeholders/given (dynamic *placeholders*) givens))
     ;; GADTs: right-hand sides that need no refinement (existentials.mumble)
     (gadt-soft-unify var)
+    ;; f x = let { g :: a -> Int; g = x } in ..: x has one type
+    (dolist (tyvar sig-vars)
+      (let ((v (prune tyvar)))
+	(when (and (ntyvar? v) (occurs-in-type/l v (dynamic *non-generic-tyvars*)))
+	  (with-type-error-handler (signature-not-general var) ()
+	    (type-error/conflict v v)))))
     (dolist (tyvar sig-vars)
       (setf (ntyvar-read-only? tyvar) '#f))
     (setf (lisp:gethash var *checked-signature-vars*) sig-vars)
