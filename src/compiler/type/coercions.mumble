@@ -1,0 +1,155 @@
+;;; coercions.mumble -- what coerce may not do
+;;;
+;;; Data.Coerce's coerce has the type a -> b here and does nothing when it
+;;; runs, so a wrong one takes a value of one type for one of another
+;;; (coerce (3 :: Int) :: Bool).  GHC solves Coercible a b; here the types that
+;;; surely are represented differently are refused, once the types around the
+;;; coerce are known, and what nothing decides is let through: a type
+;;; family, a variable still to be decided, a parameter whose role an
+;;; annotation could have changed, a match of a GADT or a constraint that
+;;; could say that the two are the same after all.
+
+(define *coercions* '())          ; (object inner outer givens?) of the module
+
+(define (forget-coercions)
+  (setf *coercions* '()))
+
+(define (remember-coercion object inner outer)
+  (push (list object inner outer (coercion-givens?)) *coercions*))
+
+;;; Whether anything around says of two types that they are the same.
+(define (coercion-givens?)
+  (or (pair? (dynamic *given-mp-constraints*))
+      (pair? (dynamic *gadt-index-refinements*))
+      (pair? (dynamic *local-mp-params*))   ; a match's or a polymorphic argument's
+      (lisp:some
+       (lambda (decl)
+	 (and (is-type? 'valdef decl)
+	      (lisp:some (lambda (v)
+			   (let ((sig (var-signature (var-ref-var v))))
+			     (and (gtype? sig) (pair? (gtype-mcontext sig)))))
+			 (collect-pattern-vars (valdef-lhs decl)))))
+       (dynamic *enclosing-decls*))))
+
+;;; After the module's declarations (VAR #f), and after VAR's signature has
+;;; been checked, while its type variables TYVARS are still told apart.
+
+(define (check-coercions var tyvars)
+  (let ((wrong '()) (keep '()))
+    (dolist (c *coercions*)
+      (if (and (not (cadddr c)) (types-apart? (cadr c) (caddr c) var 16))
+	  (push c wrong)
+	  (push c keep)))
+    (setf *coercions* (if var (reverse keep) '()))
+    (dolist (c wrong)
+      (recover-type-error (lambda (return) (funcall return '#f))
+	(with-type-error-handler (wrong-coercion c var tyvars) ()
+	  (type-error/conflict (cadr c) (caddr c)))))))
+
+(define (wrong-coercion c var tyvars)
+  (when var
+    (use-signature-names var)
+    (name-signature-tyvars tyvars))
+  (let ((from (type->string (cadr c)))
+	(to   (type->string (caddr c))))
+    (describe-type-error (node-place (car c)) '(all)
+      "`coerce' is for types that differ in newtypes only, and here goes"
+      (format '#f "  from ~A" from)
+      (format '#f "  to   ~A" to))))
+
+;;; Whether T1 and T2 surely are represented differently.
+
+(define (types-apart? t1 t2 rigid? depth)
+  (let ((t1 (prune (expand-ntype-synonym (prune t1))))
+	(t2 (prune (expand-ntype-synonym (prune t2)))))
+    (cond ((or (<= depth 0) (family-app? t1) (family-app? t2)) '#f)
+	  ((and (ntycon? t1) (ntycon? t2))
+	   (let ((new1 (newtype-application? t1))
+		 (new2 (newtype-application? t2)))
+	     (and (tycons-apart? t1 t2 rigid? depth)
+		  (or (not new1) (rep-apart? t1 t2 rigid? depth))
+		  (or (not new2) (rep-apart? t2 t1 rigid? depth)))))
+	  ((not rigid?) '#f)
+	  ((and (rigid-tyvar? t1) (rigid-tyvar? t2)) (not (eq? t1 t2)))
+	  ((and (rigid-tyvar? t1) (ntycon? t2)) (rigid-apart? t1 t2 depth))
+	  ((and (rigid-tyvar? t2) (ntycon? t1)) (rigid-apart? t2 t1 depth))
+	  (else '#f))))
+
+;;; (none of whose classes has a superclass that says what it is:
+;;; class Coercible Int a => IsInt a)
+(define (rigid-tyvar? type)
+  (and (ntyvar? type) (ntyvar-read-only? type)
+       (every (lambda (c)
+		(every (lambda (c) (null? (class-mp-mp-supers c)))
+		       (cons c (class-super* c))))
+	      (ntyvar-context type))))
+
+(define (rigid-apart? tyvar type depth)
+  (or (not (newtype-application? type))
+      (rep-apart? type tyvar '#t depth)))
+
+(define (newtype-application? type)
+  (let ((def (ntycon-tycon type)))
+    (or (not (algdata? def)) (algdata-newtype? def))))
+
+;;; A newtype's field against the other type; a newtype that is not applied to
+;;; all it takes, or whose constructor hides something, says nothing.
+(define (rep-apart? newtype other rigid? depth)
+  (let ((rep (newtype-rep-ntype newtype)))
+    (and rep (types-apart? rep other rigid? (1- depth)))))
+
+(define (tycons-apart? t1 t2 rigid? depth)
+  (let ((args1 (ntycon-args t1)) (args2 (ntycon-args t2)) (i -1))
+    (cond ((not (eq? (ntycon-tycon t1) (ntycon-tycon t2))) '#t)
+	  ((not (eqv? (length args1) (length args2))) '#f)
+	  (else
+	   (lisp:some (lambda (a b)
+			(incf i)
+			(and (types-apart? a b rigid? (1- depth))
+			     (parameter-held? (ntycon-tycon t1) i '())))
+		      args1 args2)))))
+
+;;; Whether a value of type constructor DEF holds one of its Ith
+;;; parameter's type, or of a type made from it: no phantom.  #f where
+;;; that isn't sure.
+
+(define (parameter-held? def i above)
+  (cond ((or (eq? def (core-symbol "Arrow")) (eq? def (core-symbol "List"))) '#t)
+	((not (algdata? def)) '#f)
+	((algdata-real-tuple? def) '#t)
+	((lisp:member (cons def i) above :test (function equal?)) '#f)
+	(else
+	 (let ((above (cons (cons def i) above)))
+	   (lisp:some
+	    (lambda (con)
+	      (and (not (con-gadt? con)) (null? (con-existential con))
+		   (let* ((ctype  (instantiate-gtype (con-signature con)))
+			  (fields (list-head (arrow-argument-types ctype) (con-arity con)))
+			  (result (arrow-result-type ctype (con-arity con)))
+			  (v      (and (ntycon? result)
+				       (> (length (ntycon-args result)) i)
+				       (prune (lisp:nth i (ntycon-args result))))))
+		     (and v (ntyvar? v)
+			  (lisp:some (lambda (ty) (type-holds? ty v above)) fields)))))
+	    (algdata-constrs def))))))
+
+(define (arrow-result-type type n)
+  (let ((type (prune type)))
+    (if (eqv? n 0)
+	type
+	(arrow-result-type (cadr (ntycon-args type)) (1- n)))))
+
+(define (type-holds? type tyvar above)
+  (let ((type (prune (expand-ntype-synonym (prune type)))))
+    (cond ((eq? type tyvar) '#t)
+	  ((ntyapp? type)
+	   (or (eq? (prune (ntyapp-fun type)) tyvar)
+	       (lisp:some (lambda (a) (occurs-in-type tyvar a)) (ntyapp-args type))))
+	  ((and (ntycon? type) (not (family-app? type)))
+	   (let ((i -1))
+	     (lisp:some (lambda (a)
+			  (incf i)
+			  (and (type-holds? a tyvar above)
+			       (parameter-held? (ntycon-tycon type) i above)))
+			(ntycon-args type))))
+	  (else '#f))))

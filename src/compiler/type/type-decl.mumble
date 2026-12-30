@@ -723,6 +723,8 @@
 	   sigs))))
 
 
+(predefine (check-coercions var tyvars))  ; in coercions.mumble
+
 (define (check-var-signature var sig)
   (mlet (((sig-type sig-vars givens) (signature-instance-for-check var sig)))
     ;; the signature's multi-parameter constraints, for fundep
@@ -744,6 +746,7 @@
       (improve-mp-placeholders/given (dynamic *placeholders*) givens))
     ;; GADTs: right-hand sides that need no refinement (existentials.mumble)
     (gadt-soft-unify var)
+    (check-coercions var sig-vars)
     ;; f x = let { g :: a -> Int; g = x } in ..: x has one type
     (dolist (tyvar (if (rigid-checks-off?) '() sig-vars))
       (let ((v (prune tyvar)))

@@ -589,11 +589,25 @@
 		  (outer (cadddr entry)))
 	      (dynamic-let ((*gadt-index-refinements*
 			     (if (pair? (cddddr entry)) (car (cddddr entry)) '())))
-		(if (eq? (car entry) 'coerce)
-		    (coercible-unify inner outer 16)
-		    (soft-unify-refined inner outer))))
+		(cond ((not (eq? (car entry) 'coerce))
+		       (soft-unify-refined inner outer))
+		      ;; r <- newIORef (Age 1); .. (coerce r :: IORef Int): r's
+		      ;; type comes from around, the enclosing declaration's
+		      ((and (coercion-waits? inner outer) (outer-decl decl))
+		       (push (list 'coerce (outer-decl decl) inner outer) keep))
+		      (else (coercible-unify inner outer 16)))))
 	    (push entry keep))))
     (setf (dynamic *gadt-cast-types*) (reverse keep))))
+
+(define (coercion-waits? inner outer)
+  (or (monomorphic-tyvar? (prune inner)) (monomorphic-tyvar? (prune outer))))
+
+(define (monomorphic-tyvar? type)
+  (and (ntyvar? type)
+       (occurs-in-type/l type (dynamic *non-generic-tyvars*))))
+
+(define (outer-decl decl)
+  (lisp:find-if (lambda (d) (not (eq? d decl))) (dynamic *enclosing-decls*)))
 
 ;;; INNER and OUTER unified part by part; when they cannot be, or a rigid
 ;;; variable would need a class it lacks, at the types the GADT matches
@@ -758,10 +772,13 @@
 				   (collect-pattern-vars (valdef-lhs (cadr entry)))))))
 	     (dynamic *gadt-cast-types*)))
 
+(predefine (remember-coercion object inner outer))  ; in coercions.mumble
+
 (define (record-coercion object type)
   (let ((type (prune type)))
     (when (and (ntycon? type) (eq? (ntycon-tycon type) (core-symbol "Arrow"))
 	       (not (null? (dynamic *enclosing-decls*))))
+      (remember-coercion object (car (ntycon-args type)) (cadr (ntycon-args type)))
       (push (list 'coerce (car (dynamic *enclosing-decls*))
 		  (car (ntycon-args type)) (cadr (ntycon-args type)))
 	    (dynamic *gadt-cast-types*)))))
