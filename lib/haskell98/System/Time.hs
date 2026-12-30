@@ -5,6 +5,7 @@ module System.Time (module Time, ClockTime(TOD), noTimeDiff, normalizeTimeDiff) 
 
 import Time
 import TimeBase (ClockTime(TOD))
+import System.IO.Unsafe (unsafePerformIO)
 
 noTimeDiff :: TimeDiff
 noTimeDiff = TimeDiff 0 0 0 0 0 0 0
@@ -26,3 +27,7 @@ normalizeTimeDiff td =
   in td { tdYear = fromInteger diffYears, tdMonth = fromInteger diffMonths,
           tdDay = fromInteger diffDays, tdHour = fromInteger diffHours,
           tdMin = fromInteger diffMins, tdSec = fromInteger diffSecs }
+
+-- old-time's: the local date and time, as calendarTimeToString gives it
+instance Show ClockTime where
+  showsPrec _ t = showString (calendarTimeToString (unsafePerformIO (toCalendarTime t)))

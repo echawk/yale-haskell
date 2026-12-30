@@ -347,7 +347,9 @@
 		   (signal-prelude-reimport name (def-module def)))))
 	  ((and (eq? (def-module def) *module-name*)
 		(eq? (def-module old-definition) *module-name*))
-	   (signal-multiple-definition-in-module name *module-name*))
+	   ;; (a constructor's promoted name, 'A, clashes with it: once is enough)
+	   (when (not (string-starts? "'" (symbol->string name)))
+	     (signal-multiple-definition-in-module name *module-name*)))
 	  ((haskell98?)
 	   (install-clashing-definition name def old-definition '#f))
 	  ((eq? (def-module def) *module-name*)
@@ -699,15 +701,6 @@
 	    (search-inherited-tables name (module-inherited-env mod))
 	    res))))
 
-;;; Con-ref's are special in that the naming convention (;Name) ensures
-;;; that if a def is found it must be a con.
-
-(define (resolve-con con-ref)
-  (when (eq? (con-ref-con con-ref) *undefined-def*)
-    (remember-context con-ref
-      (let ((def (fetch-top-def (con-ref-name con-ref) 'con)))
-	(setf (con-ref-con con-ref) def)))))
-
 (define (resolve-class class-ref)
   (when (eq? (class-ref-class class-ref) *undefined-def*)
     (remember-context class-ref
@@ -764,6 +757,14 @@
 (define (resolve-tycon tycon)
   (when (eq? (tycon-name tycon) '|%type-op-chain|)
     (reassociate-type-chain! tycon))
+  ;; ConstraintKinds make a class a type's argument (below), not a function's
+  (when (eq? (tycon-def tycon) (core-symbol "Arrow"))
+    (dolist (arg (tycon-args tycon))
+      (when (and (tycon? arg) (null? (tycon-args arg))
+		 (eq? (tycon-def arg) *undefined-def*)
+		 (class? (resolve-toplevel-name (tycon-name arg))))
+	(remember-context arg
+	  (signal-tycon-name-required (tycon-name arg))))))
   (when (eq? (tycon-def tycon) *undefined-def*)
     (remember-context tycon
       (let ((def (or (promoted-tycon-def (tycon-name tycon))
@@ -930,9 +931,8 @@
         "An extension for module ~A cannot redefine the symbol ~A"
 	modname name)
      (phase-error 'multiple-definition-in-module
-        ;; (a string: the symbol T is Lisp's truth, printed #t)
         "There is more than one definition for the name ~a in module ~a."
-	(symbol->string name) modname)))
+	(shown-name name) modname)))
 
 (define (signal-redefinition-by-imported-symbol name modname)
   (phase-error 'redefinition-by-imported-symbol
@@ -964,10 +964,11 @@
 (define (signal-class-name-required def name)
   (phase-error 'class-name-required
     "`~A' is a ~A, and a class is needed here."
-    name
+    ;; (a string: the symbol T is Lisp's truth, printed #t)
+    (symbol->string name)
     (if (synonym? def) "type synonym" "type")))
 
 (define (signal-tycon-name-required name)
   (phase-error 'tycon-required
-    "The name ~A defines a class, but a type constructor name is required."
+    "`~A' is a class, and a type is needed here."
     name))

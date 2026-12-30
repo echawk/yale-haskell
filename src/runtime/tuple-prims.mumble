@@ -76,14 +76,14 @@
 	;; Haskell 98: compare is the last method
 	(create-dict d
 	 (|PreludeTuple:tupleLe| |PreludeTuple:tupleLeq|
-	  |PreludeTuple:tupleGe| |PreludeTuple:tupleGeq|
+	  |PreludeTuple:tupleGeq| |PreludeTuple:tupleGe|
 	  |PreludeTuple:tupleMax| |PreludeTuple:tupleMin|
 	  |PreludeTuple:tupleCompare|)
 	 ((tupleEqDict/l (class-dict-size ord)
 			 (dict-super-slot ord (core-symbol "Eq")))))
 	(create-dict d
 	 (|PreludeTuple:tupleLe| |PreludeTuple:tupleLeq|
-	  |PreludeTuple:tupleGe| |PreludeTuple:tupleGeq|
+	  |PreludeTuple:tupleGeq| |PreludeTuple:tupleGe|
 	  |PreludeTuple:tupleMax| |PreludeTuple:tupleMin|)
 	 ((tupleEqDict/l (class-dict-size ord)
 			 (dict-super-slot ord (core-symbol "Eq"))))))))

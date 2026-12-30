@@ -88,12 +88,6 @@
 	   (dolist (tyvar tyvars)
 	      (when (not (memq tyvar tyvars-referenced))
 		 (signal-unreferenced-tyvar-arg tyvar))))
-	;; Haskell 2010 removed datatype contexts; GHC's DatatypeContexts
-	;; (part of its Haskell2010 and Haskell98 languages) keeps them
-	(when (and (haskell2010?) (not (module-extension? "DatatypeContexts"))
-		   (not (dynamic *compiling-library?*))
-		   (not (null? context)))
-	  (signal-datatype-context-removed))
 	(resolve-signature-aux tyvars context)
 	;; This computes a signature for the datatype as a whole.
 	(let ((gtype (ast->gtype context simple)))
@@ -240,13 +234,23 @@
 	 (complete? '#t))
     (dolist (con (algdata-constrs alg))
       (let ((i (field-position field con)))
-	(if (eq? i '#f)
-	    (setf complete? '#f)
-	    (push (**alt/simple
-		   (**pcon/def con
-		     (field-pats i (con-source-arity con) (**pat '|sel%v|)))
-		   (**var '|sel%v|))
-		  alts))))
+	(cond ((eq? i '#f)
+	       (setf complete? '#f))
+	      ((hidden-field-type? alg con i)
+	       ;; the value has a type that nothing outside of a match knows
+	       (push (**alt/simple
+		      (**pcon/def con
+			(field-pats i (con-source-arity con) (**wildcard-pat)))
+		      (**abort (format '#f "The field ~A has a type that its constructor ~
+					    hides: use a pattern, not the field's function"
+				       (def-name field))))
+		     alts))
+	      (else
+	       (push (**alt/simple
+		      (**pcon/def con
+			(field-pats i (con-source-arity con) (**pat '|sel%v|)))
+		      (**var '|sel%v|))
+		     alts)))))
     (when (not complete?)
       (push (**alt/simple
 	     (**wildcard-pat)
@@ -254,6 +258,17 @@
 			      (def-name field))))
 	    alts))
     (**define field '(|sel%x|) (**case (**var '|sel%x|) (reverse alts)))))
+
+;;; Whether the type of CON's field I has a type variable of CON's own:
+;;; data Box = forall a. Show a => Box {boxVal :: a}.
+(define (hidden-field-type? alg con i)
+  (and (not (con-gadt? con))
+       ;; (after the dictionaries, where they have been added)
+       (let ((ty (list-ref (con-types con)
+			   (+ i (- (length (con-types con)) (con-source-arity con))))))
+	 (and (not (forall-type? ty))
+	      (not (every (lambda (v) (memq v (algdata-tyvars alg)))
+			  (ast-tyvar-names ty)))))))
 
 ;;; Wildcards for the N arguments of a constructor, with PAT at position I.
 
@@ -413,10 +428,6 @@
      but is not bound as a type variable."
     tyvar))
 
-(define (signal-datatype-context-removed)
-  (phase-error 'datatype-context
-    "Datatype contexts are not part of Haskell 2010."))
-
 (define (signal-unreferenced-tyvar-arg tyvar)
   (phase-error 'unreferenced-tyvar-arg
     "~a is bound as a type variable in a data type declaration,~%~
@@ -456,8 +467,9 @@
 	(let ((def (tycon-def lhs)))
 	  (cond ((eq? def *undefined-def*) '#f)
 		((not (and (synonym? def) (synonym-family? def)))
-		 (phase-error 'not-a-family
-		   "~A is not a type family; it has no instances." (tycon-name lhs)))
+		 (remember-context lhs
+		   (phase-error 'not-a-family
+		     "~A is not a type family; it has no instances." (tycon-name lhs))))
 		((pair? rhs)
 		 (set-family-default def lhs (car rhs) (cadr rhs)))
 		(else
@@ -479,12 +491,14 @@
     (setf rhs (class-applications-as-literals rhs)))
   (resolve-type-1 rhs '() '#t)
   (cond ((not (every (function tyvar?) (tycon-args lhs)))
-	 (phase-error 'associated-default
-	   "The default for ~A must be at type variables: type ~A a = .."
-	   (tycon-name lhs) (tycon-name lhs)))
+	 (remember-context lhs
+	   (phase-error 'associated-default
+	     "The default for ~A must be at type variables: type ~A a = .."
+	     (tycon-name lhs) (tycon-name lhs))))
 	((not (null? (synonym-assoc-default def)))
-	 (phase-error 'associated-default
-	   "The class gives more than one default for ~A." (tycon-name lhs)))
+	 (remember-context lhs
+	   (phase-error 'associated-default
+	     "The class gives more than one default for ~A." (tycon-name lhs))))
 	(else
 	 (setf (synonym-assoc-default def)
 	       (list (tycon-args lhs) rhs

@@ -64,6 +64,11 @@
 
 (define *codefile-cache* '())
 
+;;; The directories the program's own file searches.  They come last for
+;;; every other module, so that a module of -i's finds the main file's
+;;; neighbours, as with GHC, whose search path is one for the program.
+(define *program-directories* '())
+
 (define (haskell-compile filename cflags)
   (initialize-haskell-system)
   (let/cc abort-compile
@@ -71,8 +76,14 @@
 		   (lambda () (funcall abort-compile '#f))))
      (initialize-compilation)
      (let ((unit (find-cunit-name filename)))
+       (setf *program-directories* (program-directories unit))
        (let ((res (load-compilation-unit unit cflags)))
 	 (map (lambda (x) (module-name x)) (ucache-modules res)))))))
+
+(define (program-directories unit)
+  (if (and unit (source-extension? (filename-type unit)) (file-exists? unit))
+      (module-search-dirs unit)
+      '()))
 
 ;;; this is the initialization code that occurs at the start of compilation.
 
@@ -638,7 +649,8 @@
 		(source-file-defining (string-append dir n ".hs") name)
 		(source-file-defining (string-append dir n ".lhs") name))))
 	 ;; then -i, $YALE_HASKELL_PATH and installed packages (packages.mumble)
-	 (append dirs (module-search-path)))
+	 (append dirs (module-search-path)
+		 (if (library-source-file? importing-file) '() *program-directories*)))
 	(existing-file
 	  (string-append "$HASKELL_LIBRARY/" n *unit-file-extension*)))))
 
@@ -1127,10 +1139,6 @@
 ;;; the moment.
 
 (define *unit-cache* '())
-
-(define (reset-unit-cache)
-  (setf *unit-cache* '()))
-
 
 ;;; This checks to make sure that the compilation unit it finds
 ;;; in the cache has not been made out-of-date by updates to the unit file.

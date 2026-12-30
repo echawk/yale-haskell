@@ -961,9 +961,29 @@
 		    (mlet (((s m) (instantiate-constraint-synonym syn (mp-context-types c))))
 		      (setf single (append single s))
 		      (setf multi2 (append multi2 m))))
-		  (setf multi2 (append multi2 (list c))))))))
+		  (when (class-arity-ok? (mp-context-class c) (mp-context-types c))
+		    (setf multi2 (append multi2 (list c)))))))))
 	  (setf (signature-context signature) single)
 	  (setf (signature-mcontext signature) multi2))))))
+
+;;; f :: Show a b => .., Num => ..
+(define (class-arity-ok? class-ref types)
+  (let ((def (if (eq? (class-ref-class class-ref) *undefined-def*)
+		 (resolve-toplevel-name (class-ref-name class-ref))
+		 (class-ref-class class-ref))))
+    ;; (this module's classes may not have their type variables yet)
+    (let ((want (if (and def (class? def)
+			 (or (null? types) (not (eq? (def-module def) *module-name*))))
+		    (max 1 (length (class-tyvars def)))
+		    (length types))))
+      (or (eqv? want (length types))
+	  (remember-context class-ref
+	    (phase-error 'class-arity
+	      "The class ~A takes ~A, but the constraint gives it ~A."
+	      (written-name (class-ref-name class-ref))
+	      (if (eqv? want 1) "one argument" (format '#f "~A arguments" want))
+	      (if (null? types) "none" (length types)))
+	    '#f)))))
 
 (define (nullary-class? class-ref)
   (let ((def (if (eq? (class-ref-class class-ref) *undefined-def*)

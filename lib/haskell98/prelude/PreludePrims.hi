@@ -27,7 +27,8 @@ primUnsafeCoerce :: a -> b
 primEqChar, primNeqChar, primLeChar, primGtChar, primLsChar, primGeChar
   :: Char -> Char -> Bool
 primMaxChar :: Int
-primUnicodeIsUpper, primUnicodeIsLower, primUnicodeIsAlpha, primUnicodeIsPrint, primUnicodeIsSymbol
+primUnicodeIsUpper, primUnicodeIsLower, primUnicodeIsAlpha, primUnicodeIsPrint,
+  primUnicodeIsAlphaNum, primUnicodeIsSpace, primUnicodeIsSymbol
                 :: Char -> Bool
 primUnicodeToUpper, primUnicodeToLower :: Char -> Char
 primEqFloat, primNeqFloat, primLeFloat, primGtFloat, primLsFloat, primGeFloat
@@ -153,6 +154,8 @@ primUnicodeIsUpper :: LispName("prim.unicode-is-upper"), Complexity(2), NoConver
 primUnicodeIsLower :: LispName("prim.unicode-is-lower"), Complexity(2), NoConversion
 primUnicodeIsAlpha :: LispName("prim.unicode-is-alpha"), Complexity(2), NoConversion
 primUnicodeIsPrint :: LispName("prim.unicode-is-print"), Complexity(2), NoConversion
+primUnicodeIsAlphaNum :: LispName("prim.unicode-is-alpha-num"), Complexity(2), NoConversion
+primUnicodeIsSpace :: LispName("prim.unicode-is-space"), Complexity(2), NoConversion
 primUnicodeIsSymbol :: LispName("prim.unicode-is-symbol"), Complexity(3), NoConversion
 primUnicodeToUpper :: LispName("prim.unicode-to-upper"), Complexity(2), NoConversion
 primUnicodeToLower :: LispName("prim.unicode-to-lower"), Complexity(2), NoConversion

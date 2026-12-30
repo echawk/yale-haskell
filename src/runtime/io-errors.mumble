@@ -78,6 +78,9 @@
 (define (io-error-kind-text kind)
   (cdr (vector-ref *io-error-kinds* (io-error-kind-number kind))))
 
+#+(or sbcl ecl)
+(predefine (decoding-error-byte c))
+
 (lisp:define-condition haskell-io-error (lisp:error)
   ((kind        :initarg :kind        :reader haskell-io-error-kind)
    (location    :initarg :location    :reader haskell-io-error-location)
@@ -144,6 +147,12 @@
        (lisp:end-of-file (,c)
 	 (declare (ignore ,c))
 	 (raise-io-error 'eof ,location "" ,filename))
+       #+(or sbcl ecl)
+       (#+sbcl sb-int:stream-decoding-error #+ecl ext:stream-decoding-error (,c)
+	 (raise-decoding-error ,c ,location ,filename))
+       #+sbcl
+       (sb-int:stream-encoding-error (,c)
+	 (raise-encoding-error ,c ,filename))
        ;; the reader of a pipe went away: as GHC says it, not the stream
        #+sbcl
        (sb-int:broken-pipe (,c)
@@ -158,14 +167,20 @@
 ;;; YALE_HASKELL_DEBUG=1: a Lisp backtrace for an internal error that an
 ;;; IO primitive turns into an IOError (an error while it forces a lazy
 ;;; string, say), as command-interface/batch.mumble prints for others.
-;;; On ECL, whose external formats have no replacement character, a byte
-;;; that is not UTF-8 is read as U+FFFD here.
+;;; While *stray-bytes?* is true (ByteString IO on a text handle,
+;;; text-runtime.lisp's with-stray-bytes) a byte that cannot be decoded is
+;;; read as the character U+DC00 and the byte.
+(define *stray-bytes?* '#f)
+
 (define-syntax (with-debug-backtrace . body)
-  `(lisp:handler-bind (#+ecl
-		       (ext:stream-decoding-error
+  `(lisp:handler-bind (#+(or sbcl ecl)
+		       (#+sbcl sb-int:stream-decoding-error
+			#+ecl ext:stream-decoding-error
 			(lambda (c)
-			  (declare (ignore c))
-			  (lisp:use-value (lisp:code-char #xFFFD))))
+			  (when (dynamic *stray-bytes?*)
+			    (lisp:use-value
+			     (lisp:code-char (+ #xDC00 (decoding-error-byte c)))
+			     c))))
 		       (lisp:error
 			(lambda (c)
 			  (when (and (not (lisp:typep c 'haskell-io-error))
@@ -175,6 +190,29 @@
 			     (lisp:find-symbol "PRINT-BACKTRACE" "SB-DEBUG")
 			     ':count 60 ':stream lisp:*error-output*)))))
      ,@body))
+
+;;; The bytes are not text in the handle's encoding, or a character is not
+;;; in it: GHC's errors.
+#+(or sbcl ecl)
+(define (raise-decoding-error c location filename)
+  (raise-io-error 'invalid-argument location
+		  (format '#f "cannot decode byte sequence starting from ~A"
+			  (decoding-error-byte c))
+		  filename))
+
+;;; The first byte that could not be decoded.
+#+(or sbcl ecl)
+(define (decoding-error-byte c)
+  (let ((octets  #+sbcl (sb-int:character-decoding-error-octets c)
+		 #+ecl (ext:character-decoding-error-octets c)))
+    (if (> (lisp:length octets) 0) (lisp:elt octets 0) 0)))
+
+#+sbcl
+(define (raise-encoding-error c filename)
+  (raise-io-error 'invalid-argument "commitBuffer"
+		  (format '#f "cannot encode character '\\~A'"
+			  (sb-int:character-encoding-error-code c))
+		  filename))
 
 (define (raise-file-error c location filename)
   (declare (ignorable c))

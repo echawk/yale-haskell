@@ -185,12 +185,14 @@
 	 (return-type object res-type)))
       ((null? (con-existential (pcon-con object)))
 	 (let ((con-type (instantiate-gtype (con-signature (pcon-con object)))))
+	   (remember-opened-tyvars object con-type)
 	   (type-unify con-type (**arrow/l-2 arg-types res-type) #f)
 	   (polytype-field-vars (pcon-pats object) con-type)
 	   (return-type object res-type)))
       (else
 	 ;; existentials.mumble: the hidden dictionary fields bind variables
 	 (mlet (((con-type hidden) (existential-pcon (pcon-con object))))
+	   (remember-opened-tyvars object con-type)
 	   (type-unify con-type (**arrow/l-2 arg-types res-type) #f)
 	   (polytype-field-vars (pcon-pats object) con-type)
 	   (setf (pcon-pats object) (append hidden (pcon-pats object)))
@@ -225,7 +227,9 @@
 
 (define-type-checker lambda
  (with-new-tyvars
-  (dynamic-let ((*local-mp-params* (dynamic *local-mp-params*))
+  (dynamic-let ((*opened-tyvars* '())
+		(*opened-scope* (dynamic *non-generic-tyvars*))
+		(*local-mp-params* (dynamic *local-mp-params*))
 		(*scoped-tyvars* (dynamic *scoped-tyvars*))
 		(*expected-lambda-patterns* (dynamic *expected-lambda-patterns*))
 		(*gadt-match* '#f)
@@ -252,6 +256,7 @@
 			(car (dynamic *enclosing-decls*))
 			(dynamic *gadt-soft-decl*))))
      (type-check lambda body body-type
+      (check-opened-tyvars body-type arg-types)
       (return-type object (**arrow/l-2 arg-vars body-type)))))))))
 
 (define-type-checker let
@@ -283,6 +288,8 @@
 	(dolist (object (case-alts object))
 	  (recover-type-error ;;; %%% Needs work
 	   (dynamic-let ((*gadt-match* '#f)
+			 (*opened-tyvars* '())
+			 (*opened-scope* (dynamic *non-generic-tyvars*))
 			 (*gadt-refinements* '())
 			 (*scoped-tyvars* (dynamic *scoped-tyvars*))
 			 (*local-mp-params* (dynamic *local-mp-params*))
@@ -314,6 +321,7 @@
                  (type-mismatch/list case-exp
 		     "The guarded results must have one type."
 		     (map (function guarded-rhs-rhs) (alt-rhs-list object)))
+		 (check-opened-tyvars rhs-type '())
 		 (type-unify rhs-type res-type
 			      (type-mismatch (guarded-rhs-rhs (car (alt-rhs-list object)))
 		   "The alternatives of a `case' must have one type."
@@ -404,26 +412,34 @@
     (begin
       (if (and (dynamic *deferred-polytype-args*)
 	       (polytype-has-equality? (constrained-polytype-argument fn-type)))
-	  (push (cons object (constrained-polytype-argument fn-type))
+	  (push (cons object (cons (constrained-polytype-argument fn-type) fn-type))
 		(car (dynamic *deferred-polytype-args*)))
 	  (setf (app-arg object)
 		(type-check-polytype-argument
-		 (app-arg object) (constrained-polytype-argument fn-type))))
+		 (app-arg object) (constrained-polytype-argument fn-type) fn-type)))
       (return-type object (cadr (ntycon-args (prune fn-type)))))
     (dynamic-let ((*polytype-vars*
 		   (let ((expected (known-argument-type fn-type)))
 		     (if expected
 			 (append (lambda-polytype-vars (app-arg object) expected)
 				 (dynamic *polytype-vars*))
-			 (dynamic *polytype-vars*)))))
+			 (dynamic *polytype-vars*))))
+		  (*app-argument-matches* *gadt-match-count*))
     (type-check app arg arg-type
+     (if (let ((expected (known-argument-type fn-type)))
+	   (and expected (polytype? (prune expected))))
+      ;; a polytype without a context
+      (begin
+	(check-polytype-argument object arg-type (prune (known-argument-type fn-type)) fn-type
+				 (dynamic *app-argument-matches*))
+	(return-type object (cadr (ntycon-args (prune fn-type)))))
       (fresh-type res-type
         (fresh-type arg-type-1
           (type-unify fn-type (**arrow arg-type-1 res-type)
               (not-a-function object fn-type))
 	  (type-unify arg-type-1 arg-type
               (argument-mismatch object arg-type-1 arg-type))
-	  (return-type object res-type)))))))))))
+	  (return-type object res-type))))))))))))
 
 ;;; This is a special hack for typing dictionary selection as used in
 ;;; generic tuple functions.  This extracts a dictionary from a TupleDict

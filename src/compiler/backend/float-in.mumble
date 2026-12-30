@@ -1,0 +1,257 @@
+;;; float-in.mumble -- binding a value where it is used
+;;;
+;;; A let around an if makes its values ready on every path, though one
+;;; branch alone may use them:
+;;;
+;;;   let v = f x in                 if c x then 0
+;;;   if c x then 0 else v + v         else let v = f x in v + v
+;;;
+;;; This is GHC's float-in (-ffloat-in).  A binding moves to the smallest
+;;; expression that holds all its uses: a branch, an argument, the value of
+;;; another binding.  It never enters a lambda, where it would be computed at
+;;; each call.  What is then in a branch is not allocated on the others,
+;;; and may be strict there, or known from the test.
+;;;
+;;; What is cheap (a field taken from a constructor) does not go into an
+;;; argument or another value: computed there only when that is needed, if
+;;; ever, it would hold on to the whole constructor, a list's cell with its
+;;; element.
+;;;
+;;; Nothing is copied: a value that two branches use stays outside both
+;;; (let-float-into-if, in optimize.mumble, copies small ones).
+;;; `--optimizers -float-in' turns the pass off.
+
+(define *fi-free* '#f)		; expression -> the let-bound variables in it
+(define *fi-pending* '#f)	; variable -> bindings that go into its value
+
+;;; OBJECT is a module's top-level let, which is changed in place.
+
+(define (float-in-top object)
+  (dolist (var (flic-let-bindings object))
+    (let ((val (var-value var)))
+      (when val
+	(dynamic-let ((*fi-free*    (lisp:make-hash-table :test 'lisp:eq))
+		      (*fi-pending* (lisp:make-hash-table :test 'lisp:eq)))
+	  (fi-analyze val)
+	  (setf (var-value var) (fi-sink val '())))))))
+
+
+;;;=====================================================================
+;;; Free variables
+;;;=====================================================================
+
+;;; The variables of non-recursive lets in EXP that are bound outside it.
+
+(define (fi-free exp)
+  (if (is-type? 'flic-ref exp)
+      (let ((var (flic-ref-var exp)))
+	(if (lisp:gethash var (dynamic *fi-pending*)) (list var) '()))
+      (lisp:values (lisp:gethash exp (dynamic *fi-free*)))))
+
+(define (fi-union a b)
+  (cond ((null? a) b)
+	((null? b) a)
+	(else
+	 (dolist (v b)
+	   (when (not (memq v a))
+	     (push v a)))
+	 a)))
+
+(define (fi-analyze-list exps)
+  (let ((free '()))
+    (dolist (e exps)
+      (setf free (fi-union free (fi-analyze e))))
+    free))
+
+(define (fi-analyze exp)
+  (if (is-type? 'flic-ref exp)
+      (fi-free exp)
+      (let ((free (fi-analyze-1 exp)))
+	(when (not (null? free))
+	  (setf (lisp:gethash exp (dynamic *fi-free*)) free))
+	free)))
+
+(define (fi-analyze-1 exp)
+  (typecase exp
+    ((or flic-const flic-pack flic-void) '())
+    (flic-lambda (fi-analyze (flic-lambda-body exp)))
+    (flic-let
+     (let ((vars (flic-let-bindings exp))
+	   (free '()))
+       (when (not (flic-let-recursive? exp))
+	 (dolist (v vars)
+	   (setf (lisp:gethash v (dynamic *fi-pending*)) (list 'candidate))))
+       (dolist (v vars)
+	 (setf free (fi-union free (fi-analyze (var-value v)))))
+       (lisp:set-difference (fi-union free (fi-analyze (flic-let-body exp)))
+			    vars)))
+    (else (fi-analyze-list (fi-children exp)))))
+
+;;; The parts of EXP, which is not a let or a lambda.
+(define (fi-children exp)
+  (typecase exp
+    (flic-app (cons (flic-app-fn exp) (flic-app-args exp)))
+    (flic-if (list (flic-if-test-exp exp) (flic-if-then-exp exp)
+		   (flic-if-else-exp exp)))
+    (flic-case-block (flic-case-block-exps exp))
+    (flic-return-from (list (flic-return-from-exp exp)))
+    (flic-and (flic-and-exps exp))
+    (flic-sel (list (flic-sel-exp exp)))
+    (flic-is-constructor (list (flic-is-constructor-exp exp)))
+    (flic-con-number (list (flic-con-number-exp exp)))
+    (else '())))
+
+(define (fi-set-children! exp new)
+  (typecase exp
+    (flic-app (setf (flic-app-fn exp) (car new))
+	      (setf (flic-app-args exp) (cdr new)))
+    (flic-if (setf (flic-if-test-exp exp) (car new))
+	     (setf (flic-if-then-exp exp) (cadr new))
+	     (setf (flic-if-else-exp exp) (caddr new)))
+    (flic-case-block (setf (flic-case-block-exps exp) new))
+    (flic-return-from (setf (flic-return-from-exp exp) (car new)))
+    (flic-and (setf (flic-and-exps exp) new))
+    (flic-sel (setf (flic-sel-exp exp) (car new)))
+    (flic-is-constructor (setf (flic-is-constructor-exp exp) (car new)))
+    (flic-con-number (setf (flic-con-number-exp exp) (car new)))
+    (else '#f))
+  exp)
+
+
+;;;=====================================================================
+;;; Moving
+;;;=====================================================================
+
+;;; A binding on its way: its variable, and the free variables of its value
+;;; with what goes into it.
+(define (fi-bind-var b) (car b))
+(define (fi-bind-free b) (cdr b))
+
+;;; May a binding go into EXP?  In place of a variable or a constant there
+;;; is no room for it, and in a lambda it would be computed at each call.
+(define (fi-enterable? exp)
+  (not (or (is-type? 'flic-ref exp)
+	   (is-type? 'flic-const exp)
+	   (is-type? 'flic-pack exp)
+	   (is-type? 'flic-void exp)
+	   (is-type? 'flic-lambda exp))))
+
+;;; Is the value of V to stay out of what is computed later?
+(define (fi-stays-out? v)
+  (let ((val (var-value v)))
+    (and (not (is-type? 'flic-lambda val))
+	 (not (and (is-type? 'flic-app val) (is-type? 'flic-pack (flic-app-fn val))))
+	 (fo-cheap? val))))
+
+;;; Is EXP's part number I computed later than EXP, if at all?
+(define (fi-later? exp i)
+  (and (is-type? 'flic-app exp)
+       (> (the fixnum i) 0)
+       (not (and (is-type? 'flic-ref (flic-app-fn exp))
+		 (seq-var? (flic-ref-var (flic-app-fn exp)))))))
+
+;;; EXP with the bindings BINDS (in order: a value may refer to those before)
+;;; in it, each as far in as it can go.
+
+(define (fi-sink exp binds)
+  (typecase exp
+    ((or flic-ref flic-const flic-pack flic-void) (fi-wrap binds exp))
+    (flic-lambda
+     (setf (flic-lambda-body exp) (fi-sink (flic-lambda-body exp) '()))
+     (fi-wrap binds exp))
+    (flic-let
+     (if (flic-let-recursive? exp)
+	 (let* ((vars  (flic-let-bindings exp))
+		(split (fi-split exp binds
+				 (cons (flic-let-body exp) (map (function var-value) vars))
+				 1)))
+	   (setf (flic-let-body exp)
+		 (fi-sink (flic-let-body exp) (cadr split)))
+	   (dolist (v vars)
+	     (setf (var-value v) (fi-sink (var-value v) '())))
+	   (fi-wrap (car split) exp))
+	 (let* ((new   (map (lambda (v) (cons v (fi-free (var-value v))))
+			    (flic-let-bindings exp)))
+		(body  (flic-let-body exp))
+		(split (fi-split exp (append binds new) (list body) 1)))
+	   (fi-wrap (car split) (fi-sink body (cadr split))))))
+    (else
+     (let ((children (fi-children exp)))
+       (if (null? binds)
+	   (fi-set-children! exp (map (lambda (c) (fi-sink c '())) children))
+	   (let ((split (fi-split exp binds children (length children))))
+	     (fi-set-children! exp (map (function fi-sink) children (cdr split)))
+	     (fi-wrap (car split) exp)))))))
+
+;;; (stay for1 for2 ...): which of BINDS stay outside EXP, and which go
+;;; into each of its CHILDREN.  A binding that one other's value
+;;; alone uses is put in that one's pending ones instead.  Only the first
+;;; ENTER children may be entered.
+
+(define (fi-split exp binds children enter)
+  (let* ((uses   (map (function fi-free) children)) ; and of what goes there
+	 (into   (lisp:make-list (length children)))
+	 (stay   '())
+	 (stayed '())		; the variables that those which stay use
+	 (later  '()))		; the bindings after this one
+    (dolist (b (reverse binds))
+      (let* ((v      (fi-bind-var b))
+	     (users  (lisp:remove-if-not
+		      (lambda (l) (memq v (fi-bind-free l))) later))
+	     (places (lisp:count-if (lambda (u) (memq v u)) uses)))
+	(cond ((and (eqv? places (if (null? users) -1 (fi-place-count (car users) into)))
+		    (null? (cdr users))
+		    (fi-only-user? v children)
+		    (not (fi-stays-out? v))
+		    (fi-enterable? (var-value (fi-bind-var (car users)))))
+	       ;; one other binding's value alone uses it
+	       (let ((user (car users)))
+		 (push b (lisp:gethash (fi-bind-var user) (dynamic *fi-pending*)))
+		 (setf (cdr user) (fi-union (lisp:remove v (fi-bind-free user))
+					    (fi-bind-free b)))
+		 ;; what the user uses, its place uses
+		 (setf uses (map (lambda (u in)
+				   (if (memq user in) (fi-union u (fi-bind-free b)) u))
+				 uses into))
+		 (when (memq user stay)
+		   (setf stayed (fi-union stayed (fi-bind-free b))))))
+	      ((and (eqv? places 1)
+		    (not (memq v stayed))
+		    (< (fi-place v uses) (the fixnum enter))
+		    (fi-enterable? (list-ref children (fi-place v uses)))
+		    (not (and (fi-later? exp (fi-place v uses)) (fi-stays-out? v))))
+	       (let ((i (fi-place v uses)))
+		 (push b (lisp:nth i into))
+		 (setf (lisp:nth i uses)
+		       (fi-union (list-ref uses i) (fi-bind-free b)))
+		 (push b later)))
+	      (else
+	       (push b stay)
+	       (setf stayed (fi-union stayed (fi-bind-free b)))
+	       (push b later)))))
+    (cons stay into)))
+
+(define (fi-place v uses)
+  (the fixnum (lisp:position-if (lambda (u) (memq v u)) uses)))
+
+;;; In how many children does the binding USER stand: 1 or 0.
+(define (fi-place-count user into)
+  (if (lisp:some (lambda (in) (memq user in)) into) 1 0))
+
+;;; Do other bindings' values alone use V, and no child itself?
+(define (fi-only-user? v children)
+  (not (lisp:some (lambda (c) (memq v (fi-free c))) children)))
+
+;;; EXP in a let of BINDS, into whose values goes what is meant for them.
+(define (fi-wrap binds exp)
+  (if (null? binds)
+      exp
+      (begin
+	(dolist (b binds)
+	  (let* ((v    (fi-bind-var b))
+		 (in   (lisp:remove 'candidate (lisp:gethash v (dynamic *fi-pending*)))))
+	    (setf (var-value v) (fi-sink (var-value v) in))))
+	(let ((vars (map (function fi-bind-var) binds)))
+	  (if (and (is-type? 'flic-let exp) (not (flic-let-recursive? exp)))
+	      (make-flic-let (append vars (flic-let-bindings exp)) (flic-let-body exp) '#f)
+	      (make-flic-let vars exp '#f))))))

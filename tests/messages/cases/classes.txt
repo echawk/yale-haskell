@@ -1,0 +1,184 @@
+Classes, instances and deriving.
+
+### fundep-var
+{-# LANGUAGE FunctionalDependencies #-}
+class C a b | a -> c where { m :: a -> b }
+main = print 1
+--- 1
+fundep-var.hs:2:7: error: [BAD-FUNDEP-VAR]
+    c in a functional dependency of C is not one of the class's type variables.
+  |
+2 | class C a b | a -> c where { m :: a -> b }
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+### super-tyvar
+class Eq b => C a where { m :: a }
+main = print 1
+--- 1
+super-tyvar.hs:1:7: error: [SUPER-CLASS-TYVAR-ERROR]
+    The superclass Eq is at the type variable b; the class's is a.
+  |
+1 | class Eq b => C a where { m :: a }
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+### class-sig
+class C a where { m :: Int }
+main = print 1
+--- 1
+class-sig.hs:1:19: error: [CLASS-SIG-IGNORES-TYPE]
+    The method signature Int does not reference the overloaded type.
+  |
+1 | class C a where { m :: Int }
+  |                   ^^^^^^^^
+### two-class-defaults
+class C a where { m :: a -> Int; m _ = 1; n :: a; m _ = 2 }
+main = print 1
+--- 1
+two-class-defaults.hs:1:51: error: [MULTIPLE-DEFINITION-OF-DEFAULT]
+    The class has more than one default definition of m.
+  |
+1 | class C a where { m :: a -> Int; m _ = 1; n :: a; m _ = 2 }
+  |                                                   ^
+### default-not-method
+class C a where { m :: a; k = 1 }
+main = print 1
+--- 1
+default-not-method.hs:1:27: error: [DEFAULT-NOT-IN-CLASS]
+    k is not a method of the class C.
+  |
+1 | class C a where { m :: a; k = 1 }
+  |                           ^
+### mp-arity
+{-# LANGUAGE MultiParamTypeClasses #-}
+class C a b where { m :: a -> b }
+instance C Int where { m = undefined }
+main = print 1
+--- 1
+mp-arity.hs:3:10: error: [MP-INSTANCE-ARITY]
+    The class C takes 2 type arguments, not 1.
+  |
+3 | instance C Int where { m = undefined }
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+### mp-duplicate
+{-# LANGUAGE MultiParamTypeClasses #-}
+class C a b where { m :: a -> b }
+instance C Int Int where { m = id }
+instance C Int Int where { m = id }
+main = print 1
+--- 1
+mp-duplicate.hs:4:10: error: [MULTIPLE-INSTANCE]
+    The instance overlaps another instance of class C.
+  |
+4 | instance C Int Int where { m = id }
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+### synonym-instance
+type S = [Char]
+class C a where { m :: a }
+instance C S where { m = [] }
+main = print 1
+--- 0
+1
+### two-instances
+data T = T
+instance Eq T where { _ == _ = True }
+instance Eq T where { _ == _ = False }
+main = print 1
+--- 1
+two-instances.hs:3:10: error: [MULTIPLE-INSTANCE]
+    The type T has already been declared to be an instance of class Eq.
+  |
+3 | instance Eq T where { _ == _ = False }
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+### not-a-method
+data T = T
+instance Eq T where { foo = 1 }
+main = print 1
+--- 1
+not-a-method.hs:2:23: error: [NOT-IN-CLASS]
+    `foo' is not a method of the class Eq.
+    Its methods are == and /=.
+  |
+2 | instance Eq T where { foo = 1 }
+  |                       ^^^
+### method-twice
+data T = T
+instance Eq T where { T == T = True; _ /= _ = False; T == T = False }
+main = print 1
+--- 1
+method-twice.hs:2:56: error: [MULTIPLE-INSTANCE-DEF]
+    The instance declaration defines the method == more than once.
+  |
+2 | instance Eq T where { T == T = True; _ /= _ = False; T == T = False }
+  |                                                        ^^
+### no-superclass
+data T = T
+instance Ord T where { compare _ _ = EQ }
+main = print 1
+--- 1
+no-superclass.hs:2:10: error: [NO-SUPER-CLASS-INSTANCE]
+    The instance Ord T needs an instance Eq T: Eq is a superclass of Ord.
+  |
+2 | instance Ord T where { compare _ _ = EQ }
+  |          ^^^^^
+### super-context
+data T a = T a
+instance Eq a => Eq (T a) where { _ == _ = True }
+instance Ord (T a) where { compare _ _ = EQ }
+main = print 1
+--- 1
+super-context.hs:3:10: error: [TYPE-ERROR]
+    The instance Ord (T a) needs Eq a in its context, as an instance
+    of a superclass of Ord does.
+  |
+3 | instance Ord (T a) where { compare _ _ = EQ }
+  |          ^^^^^^
+### inst-ctx
+data T a = T a
+instance Show (T a) where
+  show (T x) = "T " ++ show x
+main = print 1
+--- 1
+inst-ctx.hs:3:24: error: [MISSING-CONSTRAINT]
+    The method `show' needs Show a, which the context of the instance
+    Show (T a) does not give.
+  |
+3 |   show (T x) = "T " ++ show x
+  |                        ^^^^
+### derive-ix
+import Data.Ix
+data T = A Int | B deriving (Eq, Ord, Ix)
+main = print 1
+--- 1
+derive-ix.hs:2:6: error: [CANT-DERIVE-IX]
+    An Ix instance for T cannot be derived.  It is not an enumeration
+    or single-constructor datatype.
+  |
+2 | data T = A Int | B deriving (Eq, Ord, Ix)
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+### derive-num
+data T = A deriving (Num)
+main = print 1
+--- 1
+derive-num.hs:1:6: error: [NOT-DERIVABLE]
+    Instances of the class Num cannot be derived, but for a newtype's
+    with GeneralizedNewtypeDeriving, and empty ones with DeriveAnyClass.
+  |
+1 | data T = A deriving (Num)
+  |      ^^^^^^^^^^^^^^^^^^^^
+### derive-twice
+data T = A deriving (Eq, Eq)
+main = print 1
+--- 1
+derive-twice.hs:1:6: error: [INSTANCE-EXISTS]
+    There is an instance Eq T already, so it cannot be derived.
+  |
+1 | data T = A deriving (Eq, Eq)
+  |      ^^^^^^^^^^^^^^^^^^^^^^^
+### derive-and-instance
+data T = A deriving Eq
+instance Eq T where { _ == _ = True }
+main = print 1
+--- 1
+derive-and-instance.hs:1:6: error: [INSTANCE-EXISTS]
+    There is an instance Eq T already, so it cannot be derived.
+  |
+1 | data T = A deriving Eq
+  |      ^^^^^^^^^^^^^^^^^

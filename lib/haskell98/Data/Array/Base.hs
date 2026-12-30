@@ -225,10 +225,10 @@ unsafeThaw arr = result
             then arrFromVector b (rangeSize b) (primArrayToMutArr arr)
             else thaw arr
 
-runSTArray :: Ix i => ST s (STArray s i e) -> Array i e
+runSTArray :: Ix i => (forall s. ST s (STArray s i e)) -> Array i e
 runSTArray st = runST (st >>= unsafeFreeze)
 
-runSTUArray :: Ix i => ST s (STUArray s i e) -> UArray i e
+runSTUArray :: Ix i => (forall s. ST s (STUArray s i e)) -> UArray i e
 runSTUArray st = runST (st >>= \(STUArray b _ v) -> return (primMutArrToArray b v))
 
 -- GHC.Arr's STArray operations

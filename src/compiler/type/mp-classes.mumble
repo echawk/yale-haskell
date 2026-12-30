@@ -858,12 +858,22 @@
     (dolist (p placeholders)
       (when (and (mp-placeholder? p)
 		 (eq? (mp-placeholder-exp p) '#f)
-		 (not (qc-class? (mp-placeholder-class p))))
+		 (not (qc-class? (mp-placeholder-class p)))
+		 (not (mp-instance-settles? p)))
 	(dolist (ty (mp-placeholder-types p))
 	  (dolist (v (ntype-free-tyvars ty))
 	    (when (and (not (memq v res)) (mp-type-generic? v))
 	      (push v res))))))
     res))
+
+;;; Whether there is an instance for the multi-parameter placeholder P that
+;;; has no context, so that nothing of it is left on its type variables
+;;; (MArray (STArray s) e (ST s)).
+(define (mp-instance-settles? p)
+  (let ((found (find-mp-instance (mp-placeholder-class p) (mp-placeholder-types p))))
+    (and found
+	 (null? (instance-context (tuple-2-1 found)))
+	 (null? (instance-mcontext (tuple-2-1 found))))))
 
 (define (local-instance-mp-tyvars placeholders)
   (let ((res '()))
@@ -1626,11 +1636,10 @@
   ;; instance contexts nest only so deep; deeper is a loop, as after a
   ;; type error in improvement (200, GHC's reduction depth: Agda's
   ;; icodeN' PragmaOptions recurses once per field, some 70)
-  (if (> (dynamic *mp-resolve-depth*) 200)
+  (if (or (> (dynamic *mp-resolve-depth*) 200)
+	  (constraint-grows? (mp-placeholder-types p)))
       (begin
-	(phase-error 'mp-instance-loop
-	  "Resolving the constraint ~A loops through instance contexts."
-	  (mp-placeholder-class p))
+	(signal-instance-loop (mp-placeholder-class p))
 	deferred)
       (let ((cycle  (find-dict-in-progress (mp-placeholder-class p)
 					   (mp-placeholder-types p))))

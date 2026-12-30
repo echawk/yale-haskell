@@ -35,6 +35,7 @@ denominator (x:%y)	=  y
 instance  (Integral a)	=> Ord (Ratio a)  where
     (x:%y) <= (x':%y')	=  x * y' <= x' * y
     (x:%y) <  (x':%y')	=  x * y' <  x' * y
+    compare (x:%y) (x':%y') =  compare (x * y') (x' * y)
 
 instance  (Integral a)	=> Num (Ratio a)  where
     (x:%y) + (x':%y')	=  reduce (x*y' + x'*y) (y*y')

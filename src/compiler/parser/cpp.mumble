@@ -383,8 +383,8 @@
 		 ((string=? word "error")
 		  (cpp-error "#error ~A" rest))
 		 ((string=? word "warning")
-		  (haskell-warning 'cpp-warning "~A, line ~A: #warning ~A"
-				   (dynamic *cpp-file*) (dynamic *cpp-line*) rest)))
+		  (haskell-error 'cpp-warning 'warning
+				 (list (list "#warning ~A" rest)) (cpp-place))))
 	   (write-char #\newline out)
 	   conds))))
 
@@ -393,9 +393,12 @@
     (cpp-error "~A without #if" what)))
 
 (define (cpp-error fmt . args)
-  (fatal-error 'cpp-error "~A, line ~A: ~A"
-	       (dynamic *cpp-file*) (dynamic *cpp-line*)
-	       (lisp:apply (function lisp:format) lisp:nil fmt args)))
+  (haskell-error 'cpp-error 'fatal
+		 (list (list "~A" (lisp:apply (function lisp:format) lisp:nil fmt args)))
+		 (cpp-place)))
+
+(define (cpp-place)
+  (make source-pointer (file (dynamic *cpp-file*)) (line (dynamic *cpp-line*))))
 
 (define (cpp-first-name s)
   (let ((end  (cpp-name-end s 0)))

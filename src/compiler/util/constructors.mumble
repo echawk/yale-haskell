@@ -92,9 +92,6 @@
 
 ;;; From valdef-structs
 
-(define (**signdecl vars type)
-  (make signdecl (vars (map (function **var) vars)) (signature type)))
-
 (define (**signdecl/def vars type)
   (make signdecl (vars (map (function **var/def) vars)) (signature type)))
 
@@ -148,10 +145,6 @@
 	(else
 	 (error "Bad pattern in **pat: ~A~%" v))))
 
-(define (**pcon name pats)
-  (make pcon (name (add-con-prefix/symbol name))
-	     (con (dynamic *undefined-def*)) (pats pats) (infix? '#f)))
-
 (define (**pcon/def def pats)
   (make pcon (name (def-name def)) (con def) (pats pats) (infix? '#f)))
 
@@ -180,9 +173,6 @@
 
 
 ;;; From type-structs.mumble
-
-(define (**tycon name args)
-  (make tycon (name name) (args args) (def (dynamic *undefined-def*))))
 
 (define (**tycon/def def args)
   (make tycon (name (def-name def)) (def def) (args args)))
@@ -308,9 +298,6 @@
 	(else
 	 (**tycon/def (tuple-tycon (length args)) args))))
 
-(define (**tuple-type . args)
-  (**tuple-type/l args))
-
 (define (**arrow-type . args)
   (**arrow-type/l args))
 
@@ -334,13 +321,6 @@
 
 (define (**fixity a p)
   (make fixity (associativity a) (precedence p)))
-
-(define (**ntycon/tuple . args)
-  (let ((arity  (length args)))
-    (**ntycon (tuple-tycon arity) args)))
-
-(define (**ntycon/arrow . args)
-  (**ntycon/arrow-l args))
 
 (define (**ntycon/arrow-l args)
   (let ((arg (if (integer? (car args))

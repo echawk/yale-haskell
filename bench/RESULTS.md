@@ -1186,3 +1186,46 @@ loses: its lazy selections, inlined, make bigger thunks.
 nofib's sorting took 3.6 s for 2.1 until two things were mended that kept
 `sort` functions from being specialized at `Ord [Char]` in another module
 (notes/YHS-6.12.md); it is where it was.
+
+## Values bound where they are used, and known tests (YHS-6.13, 2026-12-30)
+
+The memory that a program allocates, before (YHS-6.12) and after:
+
+| program | before (MB) | after (MB) |
+|---|---|---|
+| spectral/hartel/sched | 13,181 | 7,055 |
+| spectral/mandel2 | 394 | 209 |
+| spectral/hartel/parstof | 4,915 | 4,180 |
+| spectral/cse | 6,660 | 5,882 |
+| spectral/para | 659 | 618 |
+| spectral/eliza | 5,489 | 5,215 |
+
+sched, with its compiling, takes 3.5 s for 5.0, the two run in turn. Times of
+the others are not given: the machine was restarted between the two full runs,
+and is slower since for programs whose code is the same (exp3_8 1.5 s, then 3.1).
+
+Over the 65 programs the memory allocated is 0.973 of what it was (geometric
+mean), and none allocates more than 2% more. bernouilli, wheel-sieve1,
+cryptarithm1, atom and sorting, which a first version made worse (it put a
+cheap field selection into a thunk, which then held the whole value), take what
+they took, run in turn. Compiling happy takes 11.4 s for 11.0.
+
+## Byte strings from lists (YHS-3.28, 2026-12-30)
+
+`pack` and `unpack` of strict and lazy ByteStrings, 3 million bytes there and
+back by each: 1.81 s to 0.29 s, 2,916 MB allocated to 520 (GHC -O2: 0.32 s).
+The Bluespec compiler, compiled by Yale Haskell, compiles its 4,900-line
+Prelude in 2.7 s of processor time for 3.1.
+
+## compare looks at each part once (YHS-6.14, 2026-12-30)
+
+nofib's programs do not change: the memory allocated is the same to 0.01%, and
+the time within what two runs differ by.  Two inputs of the Bluespec compiler,
+compiled by Yale Haskell, whose keys are deep trees with a `compare` made by
+hand:
+
+| input | before | after |
+|---|---|---|
+| bsc.bsc_examples/Misc.bs | 8 min | 1.2 s |
+| bsc.bsc_examples/trafficlight/TL8.bs | more than 90 s | 0.8 s |
+| bsc.bsv_examples/MacTestBench, mkTbEnv | more than 90 s | 11 s |

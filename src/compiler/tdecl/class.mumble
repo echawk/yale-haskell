@@ -183,16 +183,10 @@
 (define (forall-super-template? s)
   (lisp:some (lambda (p) (and (pair? p) (eq? (car p) '%forall))) (tuple-2-2 s)))
 
-(define (signal-mp-superclasses-unsupported class)
-  (phase-error 'mp-superclasses
-    "Superclasses of a multi-parameter class (~A) are not supported yet."
-    (class-ref-name class)))
-
 (define (signal-super-class-tyvar-error class class-var tyvar)
-  (recoverable-error 'super-class-tyvar-error
-    "The context for class ~A must only refer to type variable ~A.~%~
-     Type variable ~A cannot be used here."
-    (class-ref-name class) class-var tyvar))
+  (phase-error 'super-class-tyvar-error
+    "The superclass ~A is at the type variable ~A; the class's is ~A."
+    (class-ref-name class) tyvar class-var))
 
 (define (signal-cyclic-class-structure classes)
   (remember-context (definition-decl (car classes))
@@ -377,7 +371,11 @@
 	  (else  ; decl must be a default definition
 	   (let ((vars (collect-pattern-vars (valdef-lhs decl))))
 	     (dolist (var-ref vars)
-	       (resolve-var var-ref)
+	       (if (and (eq? (var-ref-var var-ref) *undefined-def*)
+			(eq? (resolve-toplevel-name (var-ref-name var-ref)) '#f))
+		   (remember-context var-ref
+		     (signal-default-not-in-class (var-ref-name var-ref) class))
+		   (resolve-var var-ref))
                (let* ((method-name (var-ref-name var-ref))
 		      (method-var (var-ref-var var-ref)))
 		 (when (not (eq? method-var *undefined-def*))
@@ -418,7 +416,8 @@
 		       (when (module-extension? "ScopedTypeVariables")
 			 (setf (signature-foralls new-sig) class-tyvars))
 		       (add-new-module-signature default-var new-sig)))
-		   (signal-default-not-in-class method-var class)))))
+		   (remember-context decl
+		     (signal-default-not-in-class method-var class))))))
 	     (add-new-module-decl decl)))))))))
 
 ;;; The class's own contexts (single, multi) for a default whose
@@ -478,19 +477,9 @@
     "The method signature ~a does not reference the overloaded type."
     signature))
 
-
-;;; *** I don't understand this message.
-
-(define (signal-method-constrains-class-tyvar context)
-  (phase-error 'method-constrains-class-tyvar
-    "Individual methods may not further constrain a class: ~A" context))
-
-
-;;; *** I don't understand this message.
-
 (define (signal-multiple-definition-of-default method-name)
   (phase-error 'multiple-definition-of-default
-   "More that one default for ~A."
+   "The class has more than one default definition of ~A."
    method-name))
 
 
@@ -498,7 +487,7 @@
 
 (define (signal-default-not-in-class method-var class)
   (phase-error 'default-not-in-class
-	       "~A is not a method in class ~A."
+	       "~A is not a method of the class ~A."
 	       method-var class))
 
 	   

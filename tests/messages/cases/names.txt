@@ -1,0 +1,220 @@
+What a name stands for: scope, imports, exports, declared twice.
+
+### fixity-unbound
+infixl 5 +++
+main = print 1
+--- 1
+fixity-unbound.hs:1:8: error: [FIXITY-MUST-BE-LOCAL]
+    There is a fixity declaration for +++, which this module does not define.
+  |
+1 | infixl 5 +++
+  |        ^^^^^
+### two-signatures
+f :: Int
+f :: Int
+f = 1
+main = print f
+--- 1
+two-signatures.hs:2:1: error: [MULTIPLE-SIGNATURES]
+    There are multiple signatures for the name f.
+  |
+2 | f :: Int
+  | ^^^^^^^^
+### two-bindings
+f x x = 1
+main = print 1
+--- 1
+two-bindings.hs:1:1: error: [MULTIPLE-BINDINGS]
+    The name x appears more than once in a function or pattern binding.
+  |
+1 | f x x = 1
+  | ^
+### tyvar-scope
+data T = T a
+main = print 1
+--- 1
+tyvar-scope.hs:1:6: error: [BAD-ALGDATA-TYVAR]
+    a is referenced on the right-hand side of a data type declaration,
+    but is not bound as a type variable.
+  |
+1 | data T = T a
+  |      ^^^^^^^
+### syn-tyvar-scope
+type T = [a]
+main = print 1
+--- 1
+syn-tyvar-scope.hs:1:6: error: [BAD-SYNONYM-TYVAR]
+    a is referenced on the right-hand side of a type synonym declaration,
+    but is not bound as a type variable.
+  |
+1 | type T = [a]
+  |      ^^^^^^^
+### context-unbound
+f :: Eq a => Int
+f = 1
+main = print 1
+--- 1
+context-unbound.hs:1:1: error: [AMBIGUOUS-CONTEXT]
+    a is referenced in a context (Eq a, in Main), but is not bound as a type variable.
+  |
+1 | f :: Eq a => Int
+  | ^^^^^^^^^^^^^^^^
+### self-import
+module Main where
+import Main
+main = print 1
+--- 1
+self-import.hs:2:8: error: [SELF-IMPORT]
+    Module Main cannot import itself.
+  |
+2 | import Main
+  |        ^^^^
+### export-module
+module Main (main, module Data.List) where
+main = print 1
+--- 1
+export-module.hs:1:20: error: [UNDEFINED-MODULE-EXPORT]
+    Module Main exports module Data.List, but does not import it.
+  |
+1 | module Main (main, module Data.List) where
+  |                    ^^^^^^^^^^^^^^^^
+### export-undefined
+module Main (main, foo) where
+main = print 1
+--- 1
+export-undefined.hs:1:20: error: [MISSING-EXPORT]
+    Module Main exports `foo', which is not in scope.
+  |
+1 | module Main (main, foo) where
+  |                    ^^^
+### export-wrong-con
+module Main (main, T(A, C)) where
+data T = A | B
+main = print 1
+--- 1
+export-wrong-con.hs:1:20: error: [MISSING-CONSTITUENT]
+    T has no constructor or pattern C.
+  |
+1 | module Main (main, T(A, C)) where
+  |                    ^^^^^^^
+### export-twice
+module Main (main, T(A, A)) where
+data T = A | B
+main = print 1
+--- 0
+1
+export-twice.hs:1:20: warning: [DUPLICATE-NAMES-IN-ENTITY]
+    T (A, A) names something twice.
+  |
+1 | module Main (main, T(A, A)) where
+  |                    ^^^^^^^
+### export-class-type
+module Main (main, Foo(..)) where
+main = print 1
+--- 1
+export-class-type.hs:1:20: error: [MISSING-EXPORT]
+    Module Main exports `Foo', which is not in scope.
+  |
+1 | module Main (main, Foo(..)) where
+  |                    ^^^^^^^
+### import-missing
+import Data.List (nosuch)
+main = print 1
+--- 1
+import-missing.hs:1:19: error: [ENTITY-NOT-FOUND]
+    The module Data.List does not export `nosuch'.
+  |
+1 | import Data.List (nosuch)
+  |                   ^^^^^^
+### import-missing-con
+import Data.Maybe (Maybe(Foo))
+main = print 1
+--- 1
+import-missing-con.hs:1:20: error: [MISSING-CONSTITUENT]
+    Maybe has no constructor Foo.
+  |
+1 | import Data.Maybe (Maybe(Foo))
+  |                    ^^^^^^^^^^
+### type-as-class
+data T = T
+data U = U
+instance T U
+main = print 1
+--- 1
+type-as-class.hs:3:10: error: [CLASS-NAME-REQUIRED]
+    `T' is a type, and a class is needed here.
+  |
+3 | instance T U
+  |          ^
+### synonym-as-class
+type T = Int
+data U = U
+f :: T a => a
+f = undefined
+main = print 1
+--- 1
+synonym-as-class.hs:3:6: error: [CLASS-NAME-REQUIRED]
+    `T' is a type synonym, and a class is needed here.
+  |
+3 | f :: T a => a
+  |      ^
+### class-as-type
+f :: Eq -> Int
+f = undefined
+main = print 1
+--- 1
+class-as-type.hs:1:6: error: [TYCON-REQUIRED]
+    `Eq' is a class, and a type is needed here.
+  |
+1 | f :: Eq -> Int
+  |      ^^
+### two-types
+data T = A
+data T = B
+main = print 1
+--- 1
+two-types.hs:2:6: error: [MULTIPLE-DEFINITION-IN-MODULE]
+    There is more than one definition for the name T in module Main.
+  |
+2 | data T = B
+  |      ^^^^^
+### two-constructors
+data T = A
+data U = A
+main = print 1
+--- 1
+two-constructors.hs:2:6: error: [MULTIPLE-DEFINITION-IN-MODULE]
+    There is more than one definition for the name A in module Main.
+  |
+2 | data U = A
+  |      ^^^^^
+### redefine-import
+import Data.List (sort)
+sort = 1
+main = print sort
+--- 1
+redefine-import.hs:3:14: error: [AMBIGUOUS-NAME]
+    Ambiguous occurrence sort: it could refer to Main.sort or Data.List.sort.
+    Use a qualified name.
+  |
+3 | main = print sort
+  |              ^^^^
+### prelude-clash
+map = 1
+main = print map
+--- 1
+prelude-clash.hs:2:14: error: [AMBIGUOUS-NAME]
+    Ambiguous occurrence map: it could refer to Prelude.map or Main.map.
+    Use a qualified name.
+  |
+2 | main = print map
+  |              ^^^
+### two-methods
+class C a where { m :: a; m :: a }
+main = print 1
+--- 1
+two-methods.hs:1:27: error: [MULTIPLE-DEFINITION-IN-MODULE]
+    There is more than one definition for the name m in module Main.
+  |
+1 | class C a where { m :: a; m :: a }
+  |                           ^^^^^^

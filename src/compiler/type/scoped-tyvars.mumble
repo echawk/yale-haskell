@@ -65,10 +65,6 @@
 ;;; The signature's instance with the scoped names' types; the other type
 ;;; variables are new.
 
-(define (instantiate-gtype/scoped g)
-  (mlet (((type _) (instantiate-gtype/scoped+ g)))
-    type))
-
 ;;; Also the bindings of the names the signature's own forall binds (an
 ;;; annotation e :: forall a. ... t ..., t scoped already, scopes a over e).
 (define (instantiate-gtype/scoped+ g)

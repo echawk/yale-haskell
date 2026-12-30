@@ -41,10 +41,11 @@
       ;; -fdefer-type-errors: a warning, and an exception where it runs
       (setf type 'warning)
       (note-deferred-error id messages place))
-    (fresh-line port)
-    (write-error-text id type messages place port)
-    (when place
-      (write-source-excerpt place port)))
+    (when (not (repeated-error? id type messages place))
+      (fresh-line port)
+      (write-error-text id type messages place port)
+      (when place
+	(write-source-excerpt place port))))
   (if (dynamic *in-error-handler?*)
       (error "Recursive error in haskell-error.")
       (begin
@@ -64,7 +65,19 @@
 	  (funcall (dynamic *recoverable-error-handler*)))
 	'ok)))
 
-;;; The message, but for the excerpt of the program's text.
+;;; What was reported last in this phase.  The same again (each field of a
+;;; record update finds its type wrong) is not worth saying.
+(define *last-error* '())
+
+(define (repeated-error? id type messages place)
+  (and place
+       (let ((text (lisp:with-output-to-string (port)
+		     (write-error-text id type messages place port))))
+	 (or (equal? text (dynamic *last-error*))
+	     (begin (setf (dynamic *last-error*) text) '#f)))))
+
+;;; The message, but for the excerpt of the program's text.  (A program's
+;;; T is Lisp's truth, printed #t, if it is a symbol.)
 
 (define (write-error-text id type messages place port)
   (format port "~A~A: [~A]~A~%"
@@ -72,7 +85,10 @@
 	  (err-type->banner type) id
 	  (if (eq? type 'internal) (format '#f " in phase ~A" (dynamic *phase*)) ""))
   (dolist (m messages)
-    (write-indented-lines (apply (function format) '#f m) port)))
+    (write-indented-lines
+     (apply (function format) '#f
+	    (map (lambda (a) (if (eq? a '|T|) "T" a)) m))
+     port)))
 
 ;;; -fdefer-type-errors (GHC), the extension DeferTypeErrors here: an error
 ;;; with one of these ids is a warning, and what it is about becomes an

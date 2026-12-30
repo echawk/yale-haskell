@@ -148,6 +148,7 @@
   (setup-batch-mode)
   (init-standard-handle-buffering)
   (init-gc-parameters)
+  (strict-standard-input)
   ;; compiled units are kept between runs (src/compiler/csys/unit-cache.mumble)
   (setup-unit-cache-for 'all)
   (exit-with-batch-status (lambda () (run-program file))))
@@ -179,16 +180,24 @@
 
 ;;; The saved executable's start: NAME is its argv[0], ARGS the rest.
 (define (run-saved-executable name args)
-  (let ((main-var  (tuple-2-2 *executable-to-save*)))
+  (let ((main-var  (tuple-2-2 *executable-to-save*))
+	(start     (timing-point)))
     (setf *executable-to-save* '#f)
+    (when (env-flag? "YALE_HASKELL_TIME")
+      (push (lambda () (report-timing start start (timing-point)))
+	    *exit-reports*))
     (set-haskell-program-args name args)
     (setup-batch-mode)
     (init-standard-handle-buffering)
     (init-gc-parameters)
+  (strict-standard-input)
     (exit-with-batch-status
      (lambda ()
        (setf *program-running?* '#t)
-       (apply-exec main-var)
+       (if (env-flag? "YALE_HASKELL_PROFILE")
+	   (profile-main main-var)
+	   (apply-exec main-var))
+       (dolist (r *exit-reports*) (funcall r))
        '#t))))
 
 ;;; Emitting the compiler's intermediate forms.  STAGES are names (strings):
@@ -228,7 +237,7 @@
 	   (lisp:with-open-file (port (lisp:ensure-directories-exist
 				       (absolute-filename output))
 				      :direction :output
-				      :if-exists :supersede)
+				      :if-exists (output-if-exists output))
 	     (emit-stages file stages port))
 	   (emit-stages file stages (current-output-port)))))))
 

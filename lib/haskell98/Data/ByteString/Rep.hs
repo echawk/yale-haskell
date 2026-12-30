@@ -5,7 +5,7 @@
 -- Data.ByteString.Internal, whose pointers do not exist here (that
 -- module shows these as bytestring's: Data/ByteString/Internal.hs).
 module Data.ByteString.Rep (
-    ByteString(BS), unBS, bsFromString, packChars, c2w, w2c,
+    ByteString(BS), unBS, bsFromString, packChars, packSome, unpackBytes, c2w, w2c,
     packCString, packCStringLen, useAsCString, useAsCStringLen
   ) where
 
@@ -13,7 +13,9 @@ import PreludeModern (Semigroup((<>)), Monoid(mempty))
 import Data.String (IsString(fromString))
 import Data.Word (Word8)
 import qualified Data.Text as T
-import Data.Text.Rep (Text)
+import Data.Text.Rep (Text(..))
+import TextPrims (primBytesPackSome)
+import Unsafe.Coerce (unsafeCoerce)
 import ControlDeepSeqBase (NFData(rnf))
 import Foreign.C.String (CString, CStringLen)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
@@ -48,7 +50,15 @@ instance IsString ByteString where
 
 -- truncated to bytes, as Char8.pack does
 packChars :: String -> ByteString
-packChars s = bsFromString (map (\c -> if c > '\255' then toEnum (fromEnum c `mod` 256) else c) s)
+packChars s = packSome maxBound (unsafeCoerce s)
+
+-- The first n bytes of a list, or all of it if it is shorter.  A Word8 is
+-- its number and a Char its code, so a list of either is a list of the other.
+packSome :: Int -> [Word8] -> ByteString
+packSome n ws = BS (Text (primBytesPackSome n (unsafeCoerce ws)))
+
+unpackBytes :: ByteString -> [Word8]
+unpackBytes (BS t) = unsafeCoerce (T.unpack t)
 
 c2w :: Char -> Word8
 c2w = fromIntegral . fromEnum

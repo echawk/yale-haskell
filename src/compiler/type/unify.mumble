@@ -327,6 +327,10 @@
 
 (define (propagate-contexts/inner type classes)
  (let ((type (prune type)))
+  (when (polytype? type)
+    ;; show ([1, 2] :: [Num a => a])
+    (type-error "There is no instance ~A (~A): the type has a context or a `forall'."
+		(def-name (car classes)) (type->string type)))
   (if (ntyapp? type)
       (propagate-contexts/app type classes)
   (if (ntyvar? type)
@@ -761,7 +765,21 @@
 			   *deferred-family-equalities*))
       (push (cons type1 type2) *deferred-family-equalities*))))
 
+(define *family-depth* 0)
+(define *family-depth-limit* 200)     ; GHC's -freduction-depth
+
+;;; (F (a : as) b = a -> F as b, met by F as (a -> b) = a -> F as b, would go
+;;; on for ever)
 (define (unify-family type1 type2)
+ (dynamic-let ((*family-depth* (1+ (dynamic *family-depth*))))
+  (if (> (dynamic *family-depth*) *family-depth-limit*)
+      (begin
+	(setf *deferred-family-equalities* '())   ; (not to be met again)
+	(type-error "Finding out whether a type family's application is another type takes more~%~
+		     than ~A steps." *family-depth-limit*))
+      (unify-family-1 type1 type2))))
+
+(define (unify-family-1 type1 type2)
   (let ((r1 (if (family-app? type1) (reduce-family-app type1) type1))
 	(r2 (if (family-app? type2) (reduce-family-app type2) type2)))
     (cond ((and (eq? r1 'stuck) (eq? r2 'stuck)

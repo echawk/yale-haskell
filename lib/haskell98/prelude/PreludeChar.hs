@@ -43,12 +43,13 @@ isControl c	=  c < ' ' || (c >= '\DEL' && c <= '\159')
 
 -- Char is Unicode (report 6.1.2): letters, case and printability follow
 -- the Unicode character properties (the host's tables); isAlpha is
--- any letter, as in GHC.  isSpace, isDigit, isControl and the
--- hexadecimal and octal tests are the Report's.
+-- any letter, as in GHC, isAlphaNum also any number, and isSpace the
+-- spaces of Unicode.  isDigit, isControl and the hexadecimal and octal
+-- tests are the Report's.
 isPrint c	=  primUnicodeIsPrint c
 
-isSpace c	=  c == ' '  || c == '\t' || c == '\n' ||
-		   c == '\r' || c == '\f' || c == '\v' || c == '\160'
+isSpace c	=  c == ' ' || (c >= '\t' && c <= '\r') ||
+		   (c >= '\160' && primUnicodeIsSpace c)
 
 isUpper c	=  primUnicodeIsUpper c
 
@@ -63,7 +64,7 @@ isOctDigit c	=  c >= '0' && c <= '7'
 isHexDigit c	=  isDigit c || (c >= 'A' && c <= 'F') ||
 				(c >= 'a' && c <= 'f')
 
-isAlphaNum c	=  isAlpha c || isDigit c
+isAlphaNum c	=  primUnicodeIsAlphaNum c
 
 digitToInt :: Char -> Int
 digitToInt c

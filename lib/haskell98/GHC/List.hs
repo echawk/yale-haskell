@@ -12,5 +12,9 @@ module GHC.List (
 
 import Data.List
 import GHC.Exts (build, augment)
+import qualified Data.Foldable as F (foldr')
 
 type List = []
+
+foldr' :: (a -> b -> b) -> b -> [a] -> b
+foldr' = F.foldr'

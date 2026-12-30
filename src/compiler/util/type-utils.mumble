@@ -855,9 +855,6 @@
 (define (implying-class class)
   (if (alternative-class? class) (monadplus-class) (core-symbol "Monad")))
 
-(define (context-has-monad? ctxt)
-  (lisp:some (function monad-class?) ctxt))
-
 ;;; Whether CTXT gives CLASS by monad-implied-class? (its implying class
 ;;; or a subclass of it).
 (define (context-implies-monad-class? ctxt class)
@@ -865,10 +862,6 @@
     (and need
 	 (lisp:some (lambda (c) (or (eq? c need) (memq need (class-super* c))))
 		    ctxt))))
-
-(define (monad-class? class)
-  (let ((monad  (core-symbol "Monad")))
-    (or (eq? class monad) (memq monad (class-super* class)))))
 
 ;;; A name PreludeModern defines, or '#f.
 

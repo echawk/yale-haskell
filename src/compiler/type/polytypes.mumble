@@ -7,9 +7,8 @@
 ;;;
 ;;; Unifying a polytype with a type instantiates it first (unify.mumble):
 ;;; a function's polymorphic argument, a field's, runST's action, take a
-;;; new instance each time.  So an argument given for a polytype without
-;;; a context is not checked to be polymorphic enough, and a program GHC
-;;; accepts runs the same.
+;;; new instance each time.  An argument given for a polytype is checked
+;;; to be as polymorphic after that: check-rigid-tyvars.
 ;;;
 ;;; Inside a function whose signature gives an argument a polytype, the
 ;;; variable bound to that argument has the polytype itself as its type,
@@ -44,7 +43,7 @@
 
 ;;; Polymorphic arguments given an equality on an outer variable (lens'
 ;;; conjoined :: ((p ~ (->)) => q (a -> b) r) -> ..), in the clause being
-;;; checked: (app . polytype) ..., in a box, or #f.  They are checked last,
+;;; checked: (app polytype . function's type) ..., in a box, or #f.  They are checked last,
 ;;; once the clause's type is its signature's (type-decl.mumble's
 ;;; single-fun-def), so that the equality's p is the signature's, which the
 ;;; other arguments' types have, before functional dependencies inside
@@ -72,7 +71,7 @@
 (define (check-deferred-polytype-args box)
   (dolist (d (reverse (car box)))
     (setf (app-arg (car d))
-	  (type-check-polytype-argument (app-arg (car d)) (cdr d)))))
+	  (type-check-polytype-argument (app-arg (car d)) (cadr d) (cddr d)))))
 
 (define (polytype? type)
   (and (gtype? type) (gtype-nested? type)))
@@ -162,7 +161,7 @@
 (define (con-field-types-at con type)
   (let* ((g (con-signature con))
 	 (result (con-type-result (gtype-type g)))
-	 (env (map (lambda (c) (declare (ignore c)) (**ntyvar)) (gtype-context g))))
+	 (env (map (lambda (c) (begin c (**ntyvar))) (gtype-context g))))
     (if (not (and (ntycon? result)
 		  (eqv? (length (ntycon-args result)) (length (ntycon-args type)))))
 	'()
@@ -361,8 +360,10 @@
 ;;; Type checks ARG, given for the constrained polytype POLY: returns
 ;;; (\d1 ... dn -> arg), d1 ... dn its dictionaries.
 
-(define (type-check-polytype-argument arg poly)
-  (let ((tyvars '())
+(define (type-check-polytype-argument arg poly fn-type)
+  (let ((env (dynamic *non-generic-tyvars*))
+	(matches *gadt-match-count*)
+	(tyvars '())
 	(dict-pats '()))
     (dolist (classes (gtype-context poly))
       (let ((tv (**ntyvar))
@@ -410,7 +411,58 @@
 	    (type-mismatch arg
 	      "The argument is not as polymorphic as its type requires."
 	      "Expected" type "Actual" arg-type))
+	  (when (and (not (polytype-has-equality? poly))
+		     (eqv? matches *gadt-match-count*))
+	    (check-rigid-tyvars arg tyvars poly fn-type env))
 	  (**lambda/pat (reverse dict-pats) arg1))))))
+
+;;; OBJECT's argument, of type ARG-TYPE, for a polytype without a context.
+(define (check-polytype-argument object arg-type poly fn-type matches)
+  (let* ((tyvars (map (lambda (c) (begin c (**ntyvar))) (gtype-context poly)))
+	 (type (copy-polytype-body (gtype-type poly) tyvars)))
+    (type-unify type arg-type
+      (argument-mismatch object type arg-type))
+    (when (eqv? matches *gadt-match-count*)
+      (check-rigid-tyvars (app-arg object) tyvars poly fn-type
+			  (dynamic *non-generic-tyvars*)))))
+
+;;; ARG has been checked against POLY's instance at TYVARS, which must be
+;;; variables still, each its own, and occur neither in the types ENV of the
+;;; variables around the argument (h k = ap k: k has one type inside h, not
+;;; all of them) nor in the function's (runST (newSTRef 0)).
+(define (check-rigid-tyvars arg tyvars poly fn-type env)
+  (let ((seen '()))
+    ;; (a variable may stand for a polytype under ImpredicativeTypes, and has
+    ;; one instance of it here)
+    (dolist (tv (if (or (rigid-checks-off?) (impredicative-module?)) '() tyvars))
+      (let ((v (prune tv)))
+	(when (or (not (ntyvar? v))
+		  (memq v seen)
+		  (and (not (constrained-polytype? poly)) (ungiven-context? v))
+		  (occurs-in-type v fn-type)
+		  (occurs-in-type/l v env))
+	  (with-type-error-handler (argument-not-polymorphic arg poly) ()
+	    (type-error/conflict v poly)))
+	(push v seen)))))
+
+;;; YALE_HASKELL_RIGID=0 lets the programs through that the checks of rigid
+;;; type variables refuse (this one, existentials.mumble's
+;;; check-opened-tyvars and type-decl.mumble's check-var-signature), should
+;;; one be right all the same.
+(define (rigid-checks-off?)
+  (equal? (getenv "YALE_HASKELL_RIGID") "0"))
+
+;;; Whether the module of the declaration being checked has ImpredicativeTypes.
+(define (impredicative-module?)
+  (and (not (null? (dynamic *enclosing-decls*)))
+       (let ((m (valdef-module (car (dynamic *enclosing-decls*)))))
+	 (and (symbol? m) (extension-of-module? m "ImpredicativeTypes")))))
+
+;;; Whether the type that the variable V stands for needs an instance that
+;;; nothing gives: \x -> x + 1 for forall a. a -> a.
+(define (ungiven-context? v)
+  (and (null? (ntyvar-dict-params v))
+       (not (null? (ntyvar-context v)))))
 
 ;;; In the application OBJECT, a function of type FN-TYPE: when it is a
 ;;; polytype, its instance with dictionary placeholders applied to the

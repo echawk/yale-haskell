@@ -1,0 +1,150 @@
+Characters, strings, comments (parser/lexer.mumble).
+
+### comment-end
+main = print 1 -}
+--- 1
+comment-end.hs:1:16: error: [MISSING-BEGIN-COMMENT]
+    `-}' appears outside of a nested comment.
+  |
+1 | main = print 1 -}
+  |                ^
+### eof-comment
+main = print 1
+{- never
+closed
+--- 1
+eof-comment.hs:4:1: error: [EOF-IN-COMMENT]
+    End of file in comment starting at line 2.
+### invalid-char
+main = print 1 \x01
+--- 1
+invalid-char.hs:1:16: error: [INVALID-CHARACTER]
+    Invalid character `' appears in source program.
+  |
+1 | main = print 1 
+  |                ^
+### null-char
+main = print ''
+--- 1
+null-char.hs:1:15: error: [NULL-CHARACTER]
+    Null character '' is illegal - use '\'' for a quote.
+  |
+1 | main = print ''
+  |               ^
+### bad-char-constant
+main = print '\x09'
+--- 1
+bad-char-constant.hs:1:15: error: [BAD-CHARACTER-CONSTANT]
+    The character `	' may not appear in a character literal.
+  |
+1 | main = print '  '
+  |               ^
+### long-char
+main = print 'ab'
+--- 1
+long-char.hs:1:16: error: [MISSING-CHAR-QUOTE]
+    Character constant has more than one character.
+  |
+1 | main = print 'ab'
+  |                ^
+### string-newline
+main = putStrLn "abc
+--- 1
+string-newline.hs:1:21: error: [MISSING-STRING-QUOTE]
+    String continued over end of line.
+  |
+1 | main = putStrLn "abc
+  |                     ^
+### bad-control
+main = putStrLn "a\XYZ"
+--- 1
+bad-control.hs:1:22: error: [INVALID-CONTROL-CHAR]
+    `XYZ' is not a recognized control character name.
+  |
+1 | main = putStrLn "a\XYZ"
+  |                      ^
+### amp-in-char
+main = print '\&'
+--- 1
+amp-in-char.hs:1:17: error: [BAD-&-ESCAPE]
+    The escape `\&' is not allowed inside a character literal.
+  |
+1 | main = print '\&'
+  |                 ^
+### bad-caret
+main = putStrLn "\^!"
+--- 1
+bad-caret.hs:1:20: error: [BAD-^-ESCAPE]
+    The escape `\^!' is not recognized.
+  |
+1 | main = putStrLn "\^!"
+  |                    ^
+### no-octal
+main = putStrLn "\o9"
+--- 1
+no-octal.hs:1:20: error: [MISSING-OCTAL-DIGITS]
+    No digits provided for `\o' escape.
+  |
+1 | main = putStrLn "\o9"
+  |                    ^
+### no-hex
+main = putStrLn "\xg"
+--- 1
+no-hex.hs:1:20: error: [MISSING-HEX-DIGITS]
+    No digits provided for `\x' escape.
+  |
+1 | main = putStrLn "\xg"
+  |                    ^
+### gap-in-char
+main = print '\   \a'
+--- 1
+gap-in-char.hs:1:16: error: [INVALID-GAP]
+    Gaps are not allowed inside character literals.
+  |
+1 | main = print '\   \a'
+  |                ^
+gap-in-char.hs:1:16: error: [MISSING-CHAR-QUOTE]
+    Character constant has more than one character.
+  |
+1 | main = print '\   \a'
+  |                ^
+### bad-escape
+main = putStrLn "a\qb"
+--- 1
+bad-escape.hs:1:20: error: [BAD-ESCAPE]
+    The escape `\q' is not recognized.
+  |
+1 | main = putStrLn "a\qb"
+  |                    ^
+### char-range
+main = putStrLn "\1114112"
+--- 1
+char-range.hs:1:26: error: [CHAR-OUT-OF-RANGE]
+    There is no character corresponding to code 1114112.
+  |
+1 | main = putStrLn "\1114112"
+  |                          ^
+### eof-in-gap
+main = putStrLn "abc\
+   
+\c
+--- 1
+eof-in-gap.hs:2:4: error: [EOF-IN-GAP]
+    End of file encountered inside gap.
+  |
+2 |    
+  |    ^
+### junk-in-gap
+main = putStrLn "abc\
+   x\def"
+--- 1
+junk-in-gap.hs:2:4: error: [MISSING-GAP]
+    Missing gap delimiter, or junk inside gap.
+  |
+2 |    x\def"
+  |    ^
+junk-in-gap.hs:2:6: error: [BAD-ESCAPE]
+    The escape `\d' is not recognized.
+  |
+2 |    x\def"
+  |      ^

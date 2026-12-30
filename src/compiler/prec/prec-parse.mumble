@@ -269,7 +269,7 @@
     (if (or (negate? term) (pp-pat-negated? term))
 	(begin
 	  (when (and stack (stronger-op? (car stack) term))
-	      (unary-minus-prec-conflict term))
+	      (unary-minus-prec-conflict))
 	  (push-pp-stack (cons term stack) (cdr terms)))
 	(values (cons term stack) (cdr terms)))))
 
@@ -352,7 +352,7 @@
 (define (signal-precedence-conflict op1 op2)
   (phase-error 'precedence-conflict
     "The operators ~s and ~s appear consecutively, but they have the same~%~
-     precedence and are not either both left or both right associative.~%
+     precedence and are not either both left or both right associative.~%~
      You must add parentheses to avoid a precedence conflict."
     op1 op2))
 
@@ -372,8 +372,9 @@
      to avoid a precedence conflict."
     arg))
 
-(define (unary-minus-prec-conflict arg)
-  (recoverable-error 'minus-precedence-conflict
-     "Operator ~A too strong for unary minus - add parens please!~%"
-     arg))
+(define (unary-minus-prec-conflict)
+  (phase-error 'minus-precedence-conflict
+     "A minus sign has the precedence of a binary -, 6, too low for an~%~
+      argument of the operator before it: put parentheses around the~%~
+      negative expression."))
 

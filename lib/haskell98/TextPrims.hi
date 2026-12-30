@@ -12,6 +12,7 @@ data TextList
 
 primTextPack         :: String -> TextRep
 primTextUnpack       :: TextRep -> String
+primBytesPackSome    :: Int -> TextList -> TextRep
 primTextSingleton    :: Char -> TextRep
 primTextLength       :: TextRep -> Int
 primTextIndex        :: TextRep -> Int -> Char
@@ -57,6 +58,7 @@ primTextHPiece, primBytesHPiece :: HandleObj -> Int -> IO TextRep
 
 {-#
 primTextPack         :: LispName("prim.text-pack")
+primBytesPackSome    :: LispName("prim.bytes-pack-some"), Strictness("S,N")
 primTextUnpack       :: LispName("prim.text-unpack")
 primTextSingleton    :: LispName("prim.text-singleton")
 primTextLength       :: LispName("prim.text-length")

@@ -1,0 +1,522 @@
+The rest: extensions, defaults, foreign declarations, CPP.
+
+### newtype-two-fields
+newtype T = A Int Int
+main = print 1
+--- 1
+newtype-two-fields.hs:1:22: error: [BAD-NEWTYPE]
+    A newtype declaration needs exactly one constructor with one field.
+    Found: the end of the line (the next one begins a new item)
+  |
+1 | newtype T = A Int Int
+  |                      ^
+### newtype-two-constructors
+newtype T = A Int | B
+main = print 1
+--- 1
+newtype-two-constructors.hs:1:22: error: [BAD-NEWTYPE]
+    A newtype declaration needs exactly one constructor with one field.
+    Found: the end of the line (the next one begins a new item)
+  |
+1 | newtype T = A Int | B
+  |                      ^
+### gadt-result
+{-# LANGUAGE GADTs #-}
+data T a where { A :: Int -> Maybe a }
+main = print 1
+--- 1
+gadt-result.hs:2:38: error: [GADT-RESULT]
+    A GADT constructor's result must be T applied to 1 types.
+    Found: `}'
+  |
+2 | data T a where { A :: Int -> Maybe a }
+  |                                      ^
+### context-2010 --haskell2010
+data Eq a => T a = A a
+main = print 1
+--- 0
+1
+### n-plus-k-2010 --haskell2010
+f (n+1) = n
+main = print 1
+--- 1
+n-plus-k-2010.hs:1:3: error: [N-PLUS-K-PATTERN]
+    n+k patterns are not part of Haskell 2010.
+  |
+1 | f (n+1) = n
+  |   ^^^^^
+### not-a-family
+{-# LANGUAGE TypeFamilies #-}
+data T a = A
+type instance T Int = Bool
+main = print 1
+--- 1
+not-a-family.hs:3:15: error: [NOT-A-FAMILY]
+    T is not a type family; it has no instances.
+  |
+3 | type instance T Int = Bool
+  |               ^
+### associated-default
+{-# LANGUAGE TypeFamilies #-}
+class C a where { type F a; type F Int = Bool }
+main = print 1
+--- 1
+associated-default.hs:2:34: error: [ASSOCIATED-DEFAULT]
+    The default for F must be at type variables: type F a = ..
+  |
+2 | class C a where { type F a; type F Int = Bool }
+  |                                  ^
+### missing-method
+data T = T
+instance Show T
+instance Num T where { (+) = undefined }
+main = print 1
+--- 1
+missing-method.hs:3:10: error: [NO-SUPER-CLASS-INSTANCE]
+    The instance Num T needs an instance Eq T: Eq is a superclass of Num.
+  |
+3 | instance Num T where { (+) = undefined }
+  |          ^^^^^
+### derive-newtype-data
+{-# LANGUAGE DerivingStrategies, GeneralizedNewtypeDeriving #-}
+data T = A Int deriving newtype Num
+main = print 1
+--- 1
+error: [NO-SUPER-CLASS-INSTANCE]
+    The instance Num T needs an instance Show T: Show is a superclass of Num.
+### cases-arity
+{-# LANGUAGE LambdaCase #-}
+f = \cases { 1 2 -> 3; 1 -> 4 }
+main = print 1
+--- 1
+cases-arity.hs:2:32: error: [CASES-ARITY]
+    The alternatives of a \cases have different numbers of patterns.
+    Found: the end of the line (the next one begins a new item)
+  |
+2 | f = \cases { 1 2 -> 3; 1 -> 4 }
+  |                                ^
+### synonym-not-invertible
+{-# LANGUAGE PatternSynonyms, ViewPatterns #-}
+pattern P = (id -> 1)
+main = print 1
+--- 1
+synonym-not-invertible.hs:2:22: error: [PATTERN-SYNONYM-NOT-INVERTIBLE]
+    A pattern synonym with = needs a pattern that is also an expression; use <- and where.
+    Found: the end of the line (the next one begins a new item)
+  |
+2 | pattern P = (id -> 1)
+  |                      ^
+### implicit-where
+{-# LANGUAGE ImplicitParams #-}
+f x | x > 0 = ?y | otherwise = 2 where ?y = 1
+main = print 1
+--- 1
+implicit-where.hs:2:1: error: [IMPLICIT-PARAMETER-WHERE]
+    An implicit parameter cannot be bound for several guards; use let ?x = .. in each.
+  |
+2 | f x | x > 0 = ?y | otherwise = 2 where ?y = 1
+  | ^
+### proc-without-arrow
+{-# LANGUAGE Arrows #-}
+f = proc x -> id -< x
+main = print 1
+--- 1
+proc-without-arrow.hs:2:1: error: [PROC-NEEDS-ARROW]
+    proc notation needs Control.Arrow: import it, or a module that does.
+  |
+2 | f = proc x -> id -< x
+  | ^
+### stage
+{-# LANGUAGE TemplateHaskell #-}
+import Language.Haskell.TH
+f = [| 1 |]
+main = print $(f)
+--- 1
+stage.hs:4:16: error: [STAGE-RESTRICTION]
+    f is defined in this module: a splice may use only imported functions
+    (Template Haskell's stage restriction).  Move it to another module.
+  |
+4 | main = print $(f)
+  |                ^
+### default-class
+{-# LANGUAGE ExtendedDefaultRules #-}
+class C a b
+default (Bool)
+main = print 1
+--- 1
+default-class.hs:4:1: error: [AMBIGUOUS-TYPE]
+    The type used here is ambiguous: it must be in Num,
+    but nothing says which type it is.
+    A type signature decides it, as in (read s :: Int).
+  |
+4 | main = print 1
+  | ^^^^
+### default-not-num --haskell98
+default (Bool)
+main = print 1
+--- 1
+error: [NOT-NUM-CLASS]
+    The default type Bool is not an instance of Num.
+default-not-num.hs:2:1: error: [AMBIGUOUS-TYPE]
+    The type used here is ambiguous: it must be in Num,
+    but nothing says which type it is.
+    A type signature decides it, as in (read s :: Int).
+  |
+2 | main = print 1
+  | ^^^^
+### foreign-convention
+{-# LANGUAGE ForeignFunctionInterface #-}
+foreign import fortran "sin" s :: Double -> Double
+main = print 1
+--- 1
+foreign-convention.hs:2:16: error: [FOREIGN-CALLCONV]
+    The calling convention of a foreign import must be ccall.
+    Found: `fortran'
+  |
+2 | foreign import fortran "sin" s :: Double -> Double
+  |                ^^^^^^^
+### foreign-type
+{-# LANGUAGE ForeignFunctionInterface #-}
+foreign import ccall "sin" s :: [Int] -> Double
+main = print 1
+--- 1
+foreign-type.hs:2:1: error: [BAD-FOREIGN-IMPORT]
+    The foreign import s is not supported: it cannot pass a [Int] to C.
+  |
+2 | foreign import ccall "sin" s :: [Int] -> Double
+  | ^^^^^^^
+### cpp-warning
+{-# LANGUAGE CPP #-}
+#warning old
+main = print 1
+--- 0
+1
+cpp-warning.hs:2: warning: [CPP-WARNING]
+    #warning old
+  |
+2 | #warning old
+### cpp-error
+{-# LANGUAGE CPP #-}
+#error too old
+main = print 1
+--- 1
+cpp-error.hs:2: error: [CPP-ERROR]
+    #error too old
+  |
+2 | #error too old
+### cpp-if
+{-# LANGUAGE CPP #-}
+#if 1 +
+#endif
+main = print 1
+--- 1
+cpp-if.hs:2: error: [CPP-ERROR]
+    #if expression ends early
+  |
+2 | #if 1 +
+### cpp-unended
+{-# LANGUAGE CPP #-}
+#if 1
+main = print 1
+--- 1
+cpp-unended.hs:3: error: [CPP-ERROR]
+    #if without #endif
+  |
+3 | main = print 1
+### cpp-include
+{-# LANGUAGE CPP #-}
+#include "nosuch.h"
+main = print 1
+--- 1
+cpp-include.hs:2: error: [CPP-ERROR]
+    cannot find #include file nosuch.h
+  |
+2 | #include "nosuch.h"
+### type-application
+{-# LANGUAGE TypeApplications #-}
+main = print (not @Int True)
+--- 1
+type-application.hs:2:15: error: [TYPE-APPLICATION]
+    not has fewer type variables than the type application gives.
+  |
+2 | main = print (not @Int True)
+  |               ^^^
+### pattern-signature
+(a, b) = (1, 2)
+a :: Int
+main = print (a + b)
+--- 0
+3
+pattern-signature.hs:1:1: warning: [ENTIRE-GROUP-NEEDS-SIGNATURE]
+    The type signature of a is not used: a pattern defines a, together with variables without signatures.
+  |
+1 | (a, b) = (1, 2)
+  | ^
+### infinite-function
+f :: Int -> Int
+f x = f x
+main = print 1
+--- 0
+1
+### fixity-in-let
+main = let { infixl 5 +++; f = 1 } in print f
+--- 1
+fixity-in-let.hs:1:21: error: [FIXITY-WITHOUT-BINDING]
+    The fixity declaration for +++ is not in the same declaration list as its definition.
+  |
+1 | main = let { infixl 5 +++; f = 1 } in print f
+  |                     ^^^^^
+### unused-hiding
+import Data.List hiding (nosuch)
+main = print 1
+--- 0
+1
+unused-hiding.hs:1:8: warning: [UNUSED-HIDING]
+    The import hides nosuch, which module Data.List does not export.
+  |
+1 | import Data.List hiding (nosuch)
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^
+### instance-loop
+{-# LANGUAGE FlexibleContexts, UndecidableInstances #-}
+class C a where { m :: a -> Int }
+instance C [[a]] => C [a] where { m _ = 1 }
+main = print (m "a")
+--- 1
+instance-loop.hs:4:1: error: [INSTANCE-LOOP]
+    A constraint of the class C needs others of it without end:
+    the contexts of its instances lead to each other.
+  |
+4 | main = print (m "a")
+  | ^^^^
+### constraint-on-application
+f :: Eq (m Int) => m Int -> Bool
+f x = x == x
+main = print (f (Just 1), f [id 2])
+--- 0
+(True,True)
+### mp-no-instance
+{-# LANGUAGE MultiParamTypeClasses #-}
+class C a b where { m :: a -> b -> Int }
+instance C Int Bool where { m _ _ = 1 }
+main = print (m (1 :: Int) 'a')
+--- 1
+mp-no-instance.hs:4:1: error: [UNRESOLVED-MP-CONSTRAINT]
+    No instance for C Int Char
+    (and no constraint in the type signature provides it).
+  |
+4 | main = print (m (1 :: Int) 'a')
+  | ^^^^
+### module-lower-case
+module main where
+main = print 1
+--- 1
+module-lower-case.hs:1:8: error: [MISSING-TOKEN]
+    Missing a module's name (it begins with a capital letter) in module definition.
+    Found: `main'
+  |
+1 | module main where
+  |        ^^^^
+### import-lower-case
+import data.List
+main = print 1
+--- 1
+import-lower-case.hs:1:8: error: [MISSING-TOKEN]
+    Missing a module's name (it begins with a capital letter) in import declaration.
+    Found: `data'
+  |
+1 | import data.List
+  |        ^^^^
+### empty-file
+
+\c
+--- 1
+yale-haskell: the module Main does not define `main'
+### only-comment
+-- nothing
+--- 1
+yale-haskell: the module Main does not define `main'
+### if-no-else
+main = if True then print 1
+--- 1
+if-no-else.hs:1:28: error: [MISSING-TOKEN]
+    Missing `else' in if expression.
+    Found: the end of the line (the next one begins a new item)
+  |
+1 | main = if True then print 1
+  |                            ^
+### case-no-of
+main = case 1 { 1 -> print 1 }
+--- 1
+case-no-of.hs:1:17: error: [MISSING-TOKEN]
+    Missing a variable in record expression.
+    Found: 1
+  |
+1 | main = case 1 { 1 -> print 1 }
+  |                 ^
+### missing-paren
+main = print (1 + 2
+f = 1
+--- 1
+missing-paren.hs:1:20: error: [MISSING-TOKEN]
+    Missing `)' or `,' in tuple or parenthesized expression.
+    Found: the end of the line (the next one begins a new item)
+  |
+1 | main = print (1 + 2
+  |                    ^
+### missing-bracket
+main = print [1, 2
+--- 1
+missing-bracket.hs:1:19: error: [MISSING-TOKEN]
+    Missing `]' or `,' in list expression.
+    Found: the end of the line (the next one begins a new item)
+  |
+1 | main = print [1, 2
+  |                   ^
+### tuple-section-2010 --haskell2010
+main = print (map (,1) [2])
+--- 0
+[(2,1)]
+### where-in-do
+main = do
+  print 1
+ where
+x = 2
+ y = 3
+--- 1
+where-in-do.hs:5:4: error: [INVALID-SYNTAX]
+    Invalid syntax where a declaration is expected.
+    Line 5 begins at column 2, where no block has its items (column 1):
+    it is read as part of the line before it.
+    Found: `='
+  |
+5 |  y = 3
+  |    ^
+### let-no-in
+main = print (let x = 1)
+--- 1
+let-no-in.hs:1:24: error: [MISSING-TOKEN]
+    Missing `in' in let expression.
+    Found: `)'
+  |
+1 | main = print (let x = 1)
+  |                        ^
+### empty-do
+main = do
+--- 1
+empty-do.hs:1:8: error: [BAD-DO]
+    A do expression has no statements.
+  |
+1 | main = do
+  |        ^^
+### tab-align
+main = do
+        print 1
+\x09print 2
+--- 0
+1
+2
+### operator-end
+main = print (1 +)
+--- 1
+operator-end.hs:1:15: error: [TYPE-ERROR]
+    There is no instance Show (t1 -> t1), which the first argument of `print' needs.
+    It is a function: an argument, a number, seems to be missing.
+  |
+1 | main = print (1 +)
+  |               ^^^
+### double-op
+main = print (1 + * 2)
+--- 1
+double-op.hs:1:19: error: [INVALID-SYNTAX]
+    Invalid syntax where an expression is expected.
+    Found: `*'
+  |
+1 | main = print (1 + * 2)
+  |                   ^
+### capital-function
+Foo x = 1
+main = print 1
+--- 1
+capital-function.hs:1:1: error: [UNDEFINED-SYMBOL]
+    The constructor `Foo' is not in scope.
+  |
+1 | Foo x = 1
+  | ^^^^^
+### lower-constructor
+data T = a | B
+main = print 1
+--- 1
+lower-constructor.hs:1:10: error: [MISSING-TOKEN]
+    Missing a constructor in a data declaration.
+    Found: `a'
+  |
+1 | data T = a | B
+  |          ^
+### lower-type
+data t = A
+main = print 1
+--- 1
+lower-type.hs:1:8: error: [NOT-SIMPLE]
+    The head of a type declaration is a name and type variables.
+    Found: `='
+  |
+1 | data t = A
+  |        ^
+### literate --literate
+> main = print 1
+no blank line
+--- 1
+Unknown option --literate of kind LONG
+### type-hole
+f :: Int -> _
+f x = _foo x
+main = print 1
+--- 1
+type-hole.hs:2:7: error: [UNDEFINED-SYMBOL]
+    The variable `_foo' is not in scope.
+  |
+2 | f x = _foo x
+  |       ^^^^
+### missing-instance-function
+main = print (\x -> x)
+--- 1
+missing-instance-function.hs:1:14: error: [TYPE-ERROR]
+    There is no instance Show (t1 -> t1), which the first argument of `print' needs.
+    It is a function: an argument of type t1 seems to be missing.
+  |
+1 | main = print (\x -> x)
+  |              ^^^^^^^^^
+### string-plus
+main = putStrLn ("a" + "b")
+--- 1
+string-plus.hs:1:18: error: [TYPE-ERROR]
+    There is no instance Num String, which the first argument of `+' needs.
+    `++' joins two strings.
+  |
+1 | main = putStrLn ("a" + "b")
+  |                  ^^^
+### main-type
+main = 5 :: Int
+--- 1
+main-type.hs:1:1: error: [TYPE-ERROR]
+    `main' must be an IO action.
+      Expected: IO t1
+      Actual:   Int
+  |
+1 | main = 5 :: Int
+  | ^^^^
+### no-main
+module Main where
+f = 1
+--- 1
+yale-haskell: the module Main does not define `main'
+### main-args
+main x = print x
+--- 1
+main-args.hs:1:1: error: [TYPE-ERROR]
+    `main' must be an IO action.
+      Expected: IO t1
+      Actual:   t2 -> IO ()
+  |
+1 | main x = print x
+  | ^^^^

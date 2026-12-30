@@ -325,7 +325,7 @@
 
 (define (signal-unique-tyvars-required)
   (parser-error 'unique-tyvars-required
-		"Duplicate type variables appear in simple."))
+		"A type variable appears twice in the head of the declaration."))
 
 ;;; An instance head t a: a type variable applied to another.
 (define (var-application-head? ty)
@@ -343,7 +343,7 @@
 		  (lisp:mapcan (function ast-tyvar-names) (tyapp-args ty))))))
 
 (define (signal-not-simple where)
-  (parser-error 'not-simple "Simple type required in ~a." where))
+  (parser-error 'not-simple "The head of a ~a is a name and type variables." where))
 
 (define (parse-constrs)
   (let ((constr (parse-constr)))
@@ -426,7 +426,7 @@
 	    (parse-record-constr con))
 	  (make constr (constructor con) (types (parse-constr-type-list))))))
    (else
-    (signal-missing-token "<con>" "constrs list"))))
+    (signal-missing-token "<con>" "a data declaration"))))
 
 ;;; con { var1, ..., varn :: type, ... }, after the {.  Each label gets
 ;;; its own entry in types; the labels are parallel to the types.
@@ -594,7 +594,7 @@
 
 (define (signal-no-context-in-synonym)
   (parser-error 'no-context-in-synonym
-		"Context is not permitted in type synonym declaration."))
+		"A type synonym has no context."))
 
 ;;; A class's context; its equalities (item ~ Item full) are kept in
 ;;; *class-context-equalities* (tdecl/class.mumble's class-equalities).
@@ -816,8 +816,18 @@
 	      (annotation-decl-annotations a))))
 
 (define (signal-fixity-in-instance)
-  (parser-error/recoverable 'fixity-in-instance
-    "A fixity declaration may not appear in an instance declaration."))
+  (phase-error 'fixity-in-instance
+    "An instance declaration has no fixity declarations."))
+
+;;; instance (C) t: the class in parentheses of its own, taken off.
+(define (unwrap-class-name)
+  (when (and (eq-token? '\()
+	     (memq (peek-1-type) '(conid qconid))
+	     (pair? (cdr *token-stream*))
+	     (eq? (car (cadr *token-stream*)) '\)))
+    (let ((class (car *token-stream*)))
+      (setf *token-stream* (cddr *token-stream*))
+      (advance-token-1 (car class) (cdr class)))))
 
 (define (parse-instance-decl interface?)
  (save-parser-context
@@ -825,7 +835,7 @@
 	 ((contexts mcontexts) (split-contexts assertions))
 	 (equations-before *family-equations*)
 	 (decls '())
-	 (_ (rewrite-infix-class-head))
+	 (_ (begin (rewrite-infix-class-head) (unwrap-class-name)))
 	 ;; a parenthesized head: instance (Show a) => (P [a])
 	 ;; (haskell-src-exts)
 	 (paren-head? (and (eq-token? '\() (memq (peek-1-type) '(conid qconid))
@@ -874,7 +884,9 @@
 	     (setf decls (lisp:remove-if (lambda (d) (is-type? 'signdecl d))
 					 decls)))
 	   (when (some (lambda (d) (is-type? 'fixity-decl d)) decls)
-	     (signal-fixity-in-instance)
+	     (remember-context (lisp:find-if (lambda (d) (is-type? 'fixity-decl d))
+					     decls)
+	       (signal-fixity-in-instance))
 	     (setf decls (remove-fixity-decls decls))))
 	(cond ((not (null? equalities))
 	       ;; a head an equality made non-linear (instance (a ~ b) =>
@@ -1057,6 +1069,7 @@
 
 ;;; type instance F t1 ... tn = t, or in an instance body type F ... = t
 (define (parse-type-equation)
+  (skip-explicit-forall)     ; type instance forall a. F [a] = a
   (let ((lhs (parse-infix-family-lhs (parse-btype))))
     (require-token = (signal-missing-token "`='" "type family equation"))
     (let ((rhs (parse-type)))
@@ -1085,6 +1098,7 @@
 ;;; data instance F t1 ... tn = constrs [deriving], newtype instance ...
 (define (parse-data-instance newtype?)
   (when (eq-token? '|instance|) (advance-token))
+  (skip-explicit-forall)
   (let* ((lhs (let ((lhs (parse-btype)))
 		;; data instance F Int :: Type -> Type where ..
 		(when (eq-token? '\:\:)

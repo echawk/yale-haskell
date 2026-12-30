@@ -49,7 +49,7 @@
                       :key :no-optimize :persistent t
                       :description "turn off the FLIC optimizer")
    (clingon:make-option :string :long-name "optimizers" :key :optimizers :persistent t
-                        :description "FLIC optimizers, comma-separated: names (exactly these), +name, -name, all, none; of foldr,inline,constant,lisp,arity,float")
+                        :description "FLIC optimizers, comma-separated: names (exactly these), +name, -name, all, none; of foldr,inline,constant,lisp,arity,float,float-in,once")
    (clingon:make-option :flag :long-name "liquid" :key :liquid :persistent t
                         :description "check the {-@ @-} refined signatures with Z3 (doc/plans/LIQUID-HASKELL.md)")
    (clingon:make-option :flag :long-name "cpp" :key :cpp :persistent t
@@ -181,10 +181,15 @@
                                  (mumble-value "*ALL-OPTIMIZERS*")
                                  "optimizer"))))
     (dolist (lib (clingon:getopt* cmd :foreign-library))
-      (handler-case (mumble-call "PRIM.LOAD-LIBRARY" lib)
-        (error (c)
-          (format *error-output* "yale-haskell: ~a~%" c)
-          (uiop:quit 1))))
+      ;; (a library that does not load has said so by then)
+      (let ((loaded nil))
+        (unwind-protect
+             (setf loaded (nth-value 1 (ignore-errors
+                                        (values (mumble-call "PRIM.LOAD-LIBRARY" lib)
+                                                t))))
+          (unless (eq loaded t)
+            (finish-output *error-output*)
+            (uiop:quit 1)))))
     (let ((grin (clingon:getopt* cmd :grin-optimizations)))
       (when grin
         (mumble-set "*GRIN-OPTIMIZATIONS*"

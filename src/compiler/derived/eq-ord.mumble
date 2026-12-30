@@ -31,9 +31,75 @@
 ;;;  Ord
 ;;; ----------------------------------------------------------------
 
+;;; Haskell 98: compare, which looks at each field once; the class's
+;;; defaults are made of it.  (By < and <=, as Haskell 1.2 has to, x < y is
+;;; a < b || a == b && .., which looks at a twice, and twice again at each
+;;; level below when == is itself made of compare.)  As GHC derives it, a
+;;; type of up to three constructors has x <= y as not (y < x) and x > y as
+;;; y < x, which a field that is not a number (NaN) shows.
+
 (define (Ord-fns algdata)
-  (list (ord-fn1 algdata '< (function **<))
-	(ord-fn1 algdata '<= (function **<=))))
+  (cond ((not (haskell98?))
+	 (list (ord-fn1 algdata '< (function **<))
+	       (ord-fn1 algdata '<= (function **<=))))
+	((or (null? (algdata-constrs algdata)) (algdata-enum? algdata))
+	 (list (ord-compare algdata)
+	       (ord-fn1 algdata '< (function **<))
+	       (ord-fn1 algdata '<= (function **<=))))
+	;; (a newtype's are its field's own)
+	((algdata-newtype? algdata)
+	 (list (ord-compare algdata)
+	       (ord-fn1 algdata '< (function **<))
+	       (ord-fn1 algdata '<= (function **<=))
+	       (ord-fn1 algdata '> (function **>))
+	       (ord-fn1 algdata '>= (function **>=))))
+	((null? (list-tail-or-null (algdata-constrs algdata) 3))
+	 (list (ord-compare algdata)
+	       (**define '<= '(|x| |y|) (**if-less '|y| '|x| (**false) (**true)))
+	       (**define '> '(|x| |y|) (**if-less '|y| '|x| (**true) (**false)))))
+	(else (list (ord-compare algdata)))))
+
+(define (list-tail-or-null l n)
+  (if (or (null? l) (eqv? n 0)) l (list-tail-or-null (cdr l) (1- n))))
+
+(define (**if-less v1 v2 then else)
+  (**case (**compare (**var v1) (**var v2))
+	  (list (**alt/simple (**pcon/def (core-symbol "LT") '()) then)
+		(**alt/simple (**wildcard-pat) else))))
+
+(define (ord-compare algdata)
+  (cond ((null? (algdata-constrs algdata))
+	 (**define '|compare| '(|x| |y|) (**con/def (core-symbol "EQ"))))
+	((algdata-enum? algdata)
+	 (**define '|compare| '(|x| |y|)
+	   (**compare (**con-number (**var '|x|) algdata)
+		      (**con-number (**var '|y|) algdata))))
+	((null? (cdr (algdata-constrs algdata)))
+	 (compare-fields '|compare| algdata))
+	(else
+	 (**define '|compare| '(|x| |y|)
+	   (**let
+	    (list
+	     (compare-fields '|inner| algdata)
+	     (**define '|cx| '() (**con-number (**var '|x|) algdata))
+	     (**define '|cy| '() (**con-number (**var '|y|) algdata)))
+	    (**if (**== (**var '|cx|) (**var '|cy|))
+		  (**app (**var '|inner|) (**var '|x|) (**var '|y|))
+		  (**if (**< (**var '|cx|) (**var '|cy|))
+			(**con/def (core-symbol "LT"))
+			(**con/def (core-symbol "GT")))))))))
+
+;;; Two values of one constructor: the first fields that differ decide.
+(define (compare-fields fn algdata)
+  (**multi-define fn algdata
+		  (lambda () (**con/def (core-symbol "EQ")))
+		  (lambda (x y) (**compare (funcall x) (funcall y)))
+		  (lambda (x y rest)
+		    (**case (**compare (funcall x) (funcall y))
+			    (list (**alt/simple (**pcon/def (core-symbol "EQ") '())
+						rest)
+				  (**alt/simple (**pat '|o|) (**var '|o|)))))
+		  '#f))
 
 (define (Ord-fn1 algdata fn prim)
   (cond ((null? (algdata-constrs algdata))

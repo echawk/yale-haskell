@@ -56,8 +56,6 @@
 	(continue-from-type-error))))
 
 
-(define (reason-kind reason) (car reason))
-
 (define (reason-text reason)
   (case (car reason)
     ((conflict)
@@ -134,8 +132,12 @@
 (define (instance->string class type)
   (format '#f "~A ~A" (def-name class) (type->string/atomic type)))
 
+;;; (none is set where the module's last equations are decided: the message
+;;; has been printed, and that is all)
 (define (continue-from-type-error)
-  (funcall (car (dynamic *type-error-recovery*))))
+  (if (null? (dynamic *type-error-recovery*))
+      (abort-compilation)
+      (funcall (car (dynamic *type-error-recovery*)))))
 
 (define (remove-type-wrapper ty)
   (if (recursive-type? ty) (recursive-type-type ty) ty))
@@ -202,6 +204,49 @@
 	  (labelled-line "Actual" s2 8)))
     (when (not (eq? (car reason) 'text))
       (argument-hints object expected actual))))
+
+;;; The pattern PCON's constructor hides a type, which is V here.
+
+(define (existential-escapes pcon v rhs-type)
+  (let ((name (source-name (def-name (pcon-con pcon)))))
+    (describe-type-error (node-place pcon) '(all)
+      (cond ((not (ntyvar? v))
+	     (format '#f "The type that ~A hides may be any type, and is used here as ~A."
+		     name (type->string v)))
+	    ((ungiven-context? v)
+	     (format '#f "The type that ~A hides may be any type, and its use here needs an~%~
+			  instance of ~A."
+		     name (join-words (map (lambda (c) (format '#f "~A" (def-name c)))
+					   (ntyvar-context v)))))
+	    ((occurs-in-type v rhs-type)
+	     (format '#f "The type that ~A hides gets out of this match: the type of the result~%~
+			  has it."
+		     name))
+	    (else
+	     (format '#f "The type that ~A hides may be any type, and is used here as one~%~
+			  from outside this match."
+		     name))))))
+
+;;; ARG, given for POLY, has one type and not all of its instances.
+
+(define (argument-not-polymorphic arg poly)
+  (describe-type-error (node-place arg) '(all)
+    "This argument is not as polymorphic as its type requires."
+    (labelled-line "Required" (polytype->string poly) 8)))
+
+;;; forall a b. t: POLY's variables, which are in scope nowhere, by names
+;;; that the message has for nothing else.
+(define (polytype->string poly)
+  (let* ((names (lisp:subseq '("a" "b" "c" "d" "e" "f" "g" "h")
+			     0 (min 8 (length (gtype-context poly)))))
+	 (tyvars (map (lambda (c) (begin c (**ntyvar))) (gtype-context poly))))
+    (dolist2 (tv tyvars) (c (gtype-context poly))
+      (setf (ntyvar-context tv) c))
+    (dynamic-let ((*printed-tyvar-names*
+		   (append (lisp:mapcar (function cons) tyvars names)
+			   (dynamic *printed-tyvar-names*))))
+      (lisp:format '#f "forall~{ ~A~}. ~A" names
+		   (type->string (copy-polytype-body (gtype-type poly) tyvars))))))
 
 ;;; OBJECT applies something that is not a function, of type FN-TYPE.
 
@@ -370,8 +415,11 @@
   (cond ((and (function-type? actual) (not (function-type? expected))
 	      (or (ntyvar? (prune expected))
 		  (could-unify? expected (final-result actual) 32)))
-	 (format '#f "It is a function: an argument of type ~A seems to be missing."
-		 (type->string (car (ntycon-args (prune actual))))))
+	 (let ((type (type->string (car (ntycon-args (prune actual))))))
+	   (if (string-starts? "a " type) ; a number
+	       (format '#f "It is a function: an argument, ~A, seems to be missing." type)
+	       (format '#f "It is a function: an argument of type ~A seems to be missing."
+		       type))))
 	((and (type-named? actual '|IO|) (not (type-named? expected '|IO|))
 	      (or (ntyvar? (prune expected))
 		  (could-unify? expected (car (ntycon-args (prune actual))) 32)))
@@ -462,7 +510,10 @@
     (cond
      ((and (eq? (car reason) 'missing-constraint) (gtype? (var-signature var))
 	   (lisp:position (cadr reason) sig-vars :key (function prune)))
-      (describe-type-error/list '#f '()
+      (describe-type-error/list
+	(let ((inst (instance-defining var)))
+	  (and inst (eq? var (instance-dictionary inst)) (node-place inst)))
+	'()
 	(missing-constraint-lines
 	 var (lisp:position (cadr reason) sig-vars :key (function prune))
 	 (caddr reason))))
@@ -480,12 +531,33 @@
 	    (when hint (add-type-error-line hint)))))
      (else
 	(describe-type-error '#f '()
-	  (format '#f "The definition of `~A' does not have the type its signature declares." name)
+	  (format '#f "~A does not have the type its signature declares."
+		  (definition-of var))
 	  (labelled-line "Declared" (format '#f "~A" (var-signature var)) 8)
 	  (labelled-line "Actual"
 			 (dynamic-let ((*printed-gtyvar-names* '()))
 			   (format '#f "~A" (ntype->gtype (remove-type-wrapper (var-type var)))))
 			 8))))))
+
+;;; What defines VAR, which may be an expression with a signature (e :: t is
+;;; let TC1 :: t; TC1 = e in TC1).
+(define (definition-of var)
+  (let ((name (source-name (def-name var))))
+    (if (and (string-starts? "TC" name) (> (string-length name) 2)
+	     (lisp:every (function lisp:digit-char-p) (substring name 2 (string-length name))))
+	"This expression"
+	(format '#f "The definition of `~A'" name))))
+
+;;; VAR's signature has a type variable for what is one type, a variable's
+;;; from outside VAR's definition.
+
+(define (signature-not-general var)
+  (use-signature-names var)
+  (describe-type-error '#f '(all)
+    (format '#f "~A is not as polymorphic as its signature declares:~%~
+		 it uses a variable from outside that has one type."
+	    (definition-of var))
+    (labelled-line "Declared" (format '#f "~A" (var-signature var)) 8)))
 
 (define (decl-var-or-false decl)
   (and (is-type? 'var-pat (valdef-lhs decl))
@@ -581,15 +653,56 @@
   (let* ((name  (source-name (def-name var)))
 	 (tyvar (symbol->string (gtyvar->symbol i)))
 	 (sig   (var-signature var))
-	 (needs (map (lambda (c) (format '#f "~A ~A" (def-name c) tyvar)) classes)))
-    (list (format '#f "The definition of `~A' needs ~A, which its signature does not give."
-		  name (join-words needs))
-	  (format '#f "  Declared: ~A :: ~A" name sig)
-	  (format '#f "  Perhaps:  ~A :: ~A" name
-		  (make gtype
-			(context (add-to-context (gtype-context sig) i classes))
-			(mcontext (gtype-mcontext sig))
-			(type (gtype-type sig)))))))
+	 (needs (map (lambda (c) (format '#f "~A ~A" (def-name c) tyvar)) classes))
+	 (inst  (instance-defining var)))
+    (cond ((and inst (eq? var (instance-dictionary inst)))
+	   ;; the superclasses' dictionaries are what a dictionary needs
+	   (list (format '#f "The instance ~A needs ~A in its context, as an instance~%~
+			     of a superclass of ~A does."
+			 (instance-head-string inst) (join-words needs)
+			 (def-name (instance-class inst)))))
+	  ((and inst (memq (string->symbol tyvar) (instance-source-tyvars inst)))
+	   (list (format '#f "The method `~A' needs ~A, which the context of the instance~%~
+			     ~A does not give."
+			 name (join-words needs) (instance-head-string inst))))
+	  (else
+	   (list (format '#f "The definition of `~A' needs ~A, which its signature does not give."
+			 name (join-words needs))
+		 (format '#f "  Declared: ~A :: ~A" name sig)
+		 (format '#f "  Perhaps:  ~A :: ~A" name
+			 (make gtype
+			       (context (add-to-context (gtype-context sig) i classes))
+			       (mcontext (gtype-mcontext sig))
+			       (type (gtype-type sig)))))))))
+
+;;; The instance of this module that VAR is the dictionary or a method of.
+(define (instance-defining var)
+  (let ((module (locate-module (def-module var))))
+   (and module
+    (lisp:find-if
+		(lambda (inst)
+		  (and (algdata? (instance-algdata inst))
+		       (or (eq? var (instance-dictionary inst))
+			   (lisp:find var (instance-methods inst)
+				      :key (lambda (m) (tuple-2-2 m))))))
+		(module-instance-defs module)))))
+
+;;; The names that the source gives an instance's type variables, which are
+;;; a-12 by now (use-signature-names).
+(define (instance-source-tyvars inst)
+  (map (lambda (tyvar)
+	 (let* ((s (symbol->string tyvar))
+		(i (lisp:position #\- s)))
+	   (if i (string->symbol (substring s 0 i)) tyvar)))
+       (instance-tyvars inst)))
+
+(define (instance-head-string inst)
+  (if (null? (instance-head-args inst))
+      (lisp:format '#f "~A (~A~{ ~A~})" (def-name (instance-class inst))
+	      (symbol->string (def-name (instance-algdata inst)))
+	      (instance-source-tyvars inst))
+      (format '#f "~A ~A" (def-name (instance-class inst))
+	      (symbol->string (def-name (instance-algdata inst))))))
 
 (define (add-to-context context i classes)
   (let ((n -1))

@@ -31,7 +31,8 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   whose Prelude and runtime have them too (README.md).
 - **Faster programs:** over nofib's 99 programs the time is about two
   to three times GHC -O2's (bench/RESULTS.md).  New in the optimizer: full laziness,
-  a module's own functions inlined where they are used once, arities of
+  a module's own functions inlined where they are used once, values bound
+  in the branch that uses them, arities of
   functions defined together, the list monad's steps merged into loops, and
   small functions (a hand-written state monad's bind) inlined.
   `Int64`, `Word64` and their kin, `gcd`, and `truncate`, `round`,
@@ -50,12 +51,34 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   program's name, and shows the line of the source when the file can be
   read.  **Changed text:** `head{PreludeList}: head []` is now
   `Prelude.head: empty list`, and the like.
+- **Changed: programs refused** that GHC refuses too and that were let
+  through, though they could take a value of one type for another: an argument
+  that is not as polymorphic as a `forall` in its place asks
+  (`runST (newSTRef 0)`), a constructor's hidden type used as a known one or
+  outside of its match, and a local signature with a type variable for the
+  one type of a variable from outside.  `runSTArray` and `runSTUArray` have
+  their `forall s.`.  `YALE_HASKELL_RIGID=0` turns the checks off.
+- **Comparisons:** `compare` of lists, tuples and derived types looks at each
+  part once.  It looked two or three times, and that at every level of
+  nesting when a type's `==` is made of its `compare`.
+- **Text encodings:** `hSetEncoding`, `hSetNewlineMode`, `mkTextEncoding` and
+  `setLocaleEncoding` work (UTF-8, Latin-1, UTF-16, UTF-32 and others).
+  **Changed:** a byte that is not text in a handle's encoding is an error
+  when it is read, as in GHC, not U+FFFD; ByteStrings read from standard
+  input and written to standard output are the bytes, whatever they are.
+- **Characters:** `isPrint`, `isSpace`, `isAlphaNum`, `isUpper` and
+  `isLower` follow Unicode's general categories, as GHC's do.
+- **Compile errors checked:** `tests/messages` holds 145 small wrong
+  programs with the whole message for each; two crashes, an endless loop and
+  about 35 unclear messages it showed are mended.  Exporting a name that is
+  not defined is now an error.
 - **`-fdefer-type-errors`** and `-fdefer-typed-holes`: a type error is a
   warning, and an error when the program comes to it.
-- **GHC's testsuite:** 874 of the 1,054 programs that
+- **GHC's testsuite:** 875 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**
+  - `>=` and `>` were each other for tuples of eight parts or more.
   - A record pattern's fields are matched in the order they are written
     (`f T {y = True, x = True}` looks at `y` first), not the constructor's.
   - `Strict` makes the patterns of `do`, comprehensions, `case` and guards

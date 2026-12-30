@@ -54,10 +54,10 @@ import qualified DataDataBase as D
 infixl 9 !?
 
 pack :: [Word8] -> ByteString
-pack ws = C.pack (P.map w2c ws)
+pack ws = packSome maxBound ws
 
 unpack :: ByteString -> [Word8]
-unpack b = P.map c2w (C.unpack b)
+unpack = unpackBytes
 
 onW :: (Word8 -> a) -> Char -> a
 onW f c = f (c2w c)

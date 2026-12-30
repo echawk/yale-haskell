@@ -12,6 +12,7 @@ import Control.Exception (evaluate, try)
 import qualified Data.ByteString as S
 import qualified Data.ByteString.Lazy as L
 import qualified Data.ByteString.Lazy.Internal as LI
+import Data.ByteString.Rep (unBS)
 import qualified Data.Text as ST
 import qualified Data.Text.Lazy as TL
 import qualified Data.Text.Lazy.Internal as TI
@@ -43,7 +44,9 @@ decodeUtf8' b = unsafePerformIO (try (evaluate (TL.length t `seq` t)))
 decodeUtf8With :: OnDecodeError -> L.ByteString -> TL.Text
 decodeUtf8With onErr = go (E.streamDecodeUtf8With onErr) S.empty
   where
-    go _ left LI.Empty = TL.fromStrict (E.decodeUtf8With onErr left)
+    go _ left LI.Empty =
+      TL.fromStrict (ST.pack (E.utf8DecodeAs "Data.Text.Internal.Encoding: Invalid UTF-8 stream" onErr
+                                             (unBS left)))
     go k _ (LI.Chunk c cs) = case k c of
       E.Some t left k' -> TI.chunk t (go k' left cs)
 

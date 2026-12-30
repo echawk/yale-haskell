@@ -31,7 +31,7 @@ ctx a = Ctx (\n r -> (n a, n r + 1))
 
 main :: IO ()
 main = do
-  print (appFn (runCo (co (Fn (+ 1))) (\(Fn f) -> Fn (f . f))) (40 :: Int))
+  print (appFn (runCo (co (Fn (+ 1))) (\(Fn f) -> Fn (\x -> f x))) (40 :: Int))
   case both of Both f -> print (f (\x -> [x, x]))
   print (unWrap (wrap 'w') (3 :: Int))
   print (unWrap (wrap 'w') 2.5)

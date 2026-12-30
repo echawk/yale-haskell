@@ -452,6 +452,8 @@
 
 (define-type-checker single-fun-def
  (dynamic-let ((*gadt-match* '#f)
+	       (*opened-tyvars* '())
+	       (*opened-scope* (dynamic *non-generic-tyvars*))
 	       (*deferred-polytype-args* (list '()))
 	       (*gadt-refinements* '())
 	       ;; (the arguments' constructors' constraints)
@@ -498,6 +500,7 @@
 	    (when (and sig-result (could-unify? rhs-type sig-result 32))
 	      (type-unify rhs-type sig-result '#f))
 	    (check-deferred-polytype-args (dynamic *deferred-polytype-args*)))
+	  (check-opened-tyvars rhs-type arg-types)
 	  (return-type object (**arrow/l-2 arg-types rhs-type))))))))))
 
 
@@ -741,6 +744,12 @@
       (improve-mp-placeholders/given (dynamic *placeholders*) givens))
     ;; GADTs: right-hand sides that need no refinement (existentials.mumble)
     (gadt-soft-unify var)
+    ;; f x = let { g :: a -> Int; g = x } in ..: x has one type
+    (dolist (tyvar (if (rigid-checks-off?) '() sig-vars))
+      (let ((v (prune tyvar)))
+	(when (and (ntyvar? v) (occurs-in-type/l v (dynamic *non-generic-tyvars*)))
+	  (with-type-error-handler (signature-not-general var) ()
+	    (type-error/conflict v v)))))
     (dolist (tyvar sig-vars)
       (setf (ntyvar-read-only? tyvar) '#f))
     (setf (lisp:gethash var *checked-signature-vars*) sig-vars)
@@ -953,8 +962,29 @@
 		    (let ((type (prune (placeholder-tyvar p))))
 		      (and (ntycon? type)
 			   (lisp:some (lambda (v) (memq v tyvars))
-				      (collect-tyvars type))))))
+				      (constrained-in-type (placeholder-class p) type))))))
 	     (dynamic *placeholders*)))
+
+;;; The type variables that CLASS at TYPE leaves a constraint on, as far as
+;;; that is known: none for Monad (ST s), whose instance has no context
+;;; (m = newSTRef 0 >>= readSTRef is polymorphic in s), a for Eq [a].
+(define (constrained-in-type class type)
+  (let* ((type (prune type))
+	 (inst (and (ntycon? type)
+		    (algdata? (ntycon-tycon type))
+		    (eqv? 1 (lisp:count (ntycon-tycon type) (class-instances class)
+					:key (function instance-algdata)))
+		    (lookup-instance-1 (ntycon-tycon type) (class-instances class)))))
+    (if (and inst
+	     (null? (instance-head-args inst))
+	     (null? (instance-mcontext inst))
+	     (eqv? (length (instance-gcontext inst)) (length (ntycon-args type))))
+	(let ((res '()))
+	  (dolist2 (arg (ntycon-args type)) (classes (instance-gcontext inst))
+	    (dolist (c classes)
+	      (setf res (append (constrained-in-type c arg) res))))
+	  res)
+	(collect-tyvars type))))
 
 ;;; All that the restriction keeps monomorphic: the constrained type
 ;;; variables of the binding's type, and every type variable of the
@@ -966,8 +996,10 @@
   (let ((res (constrained-tyvars tyvars)))
     (dolist (p (dynamic *placeholders*))
       (dolist (v (if (mp-placeholder? p)
-		     (lisp:mapcan (function collect-tyvars) (mp-placeholder-types p))
-		     (collect-tyvars (placeholder-tyvar p))))
+		     (if (mp-instance-settles? p)
+			 '()
+			 (lisp:mapcan (function collect-tyvars) (mp-placeholder-types p)))
+		     (constrained-in-type (placeholder-class p) (placeholder-tyvar p))))
 	(when (not (memq v res))
 	  (push v res))))
     res))

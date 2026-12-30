@@ -79,14 +79,45 @@
 ;;; Unicode character properties and simple case mapping (Haskell 98
 ;;; Char), from the host Lisp's Unicode tables.  A Char is its code.
 
+;;; The tests follow the general category, as GHC's do (CL's upper-case-p
+;;; is false of a letter without a lower-case partner, and its graphic-char-p
+;;; true of an unassigned code).  ASCII is decided here.
+
 (define-syntax (prim.unicode-is-upper c)
-  `(lisp:upper-case-p (lisp:code-char (the-fixnum ,c))))
+  (let ((v (gensym "C")))
+    `(let ((,v (the-fixnum ,c)))
+       (if (< ,v 128) (and (>= ,v 65) (<= ,v 90)) (category-in? ,v '(:Lu :Lt))))))
 (define-syntax (prim.unicode-is-lower c)
-  `(lisp:lower-case-p (lisp:code-char (the-fixnum ,c))))
+  (let ((v (gensym "C")))
+    `(let ((,v (the-fixnum ,c)))
+       (if (< ,v 128) (and (>= ,v 97) (<= ,v 122)) (category-in? ,v '(:Ll))))))
 (define-syntax (prim.unicode-is-alpha c)
-  `(lisp:alpha-char-p (lisp:code-char (the-fixnum ,c))))
+  (let ((v (gensym "C")))
+    `(let ((,v (the-fixnum ,c)))
+       (if (< ,v 128)
+	   (or (and (>= ,v 97) (<= ,v 122)) (and (>= ,v 65) (<= ,v 90)))
+	   (category-in? ,v '(:Lu :Ll :Lt :Lm :Lo))))))
+(define-syntax (prim.unicode-is-alpha-num c)
+  (let ((v (gensym "C")))
+    `(let ((,v (the-fixnum ,c)))
+       (if (< ,v 128)
+	   (or (and (>= ,v 97) (<= ,v 122)) (and (>= ,v 65) (<= ,v 90))
+	       (and (>= ,v 48) (<= ,v 57)))
+	   (category-in? ,v '(:Lu :Ll :Lt :Lm :Lo :Nd :Nl :No))))))
 (define-syntax (prim.unicode-is-print c)
-  `(lisp:graphic-char-p (lisp:code-char (the-fixnum ,c))))
+  (let ((v (gensym "C")))
+    `(let ((,v (the-fixnum ,c)))
+       (if (< ,v 128)
+	   (and (>= ,v 32) (< ,v 127))
+	   (not (category-in? ,v '(:Zl :Zp :Cc :Cf :Cs :Co :Cn)))))))
+;;; (one beyond ASCII)
+(define-syntax (prim.unicode-is-space c)
+  `(category-in? (the-fixnum ,c) '(:Zs)))
+
+(define (category-in? c categories)
+  (if (memq (char-general-category (lisp:code-char (the-fixnum c))) categories)
+      '#t
+      '#f))
 
 ;;; A symbol character beyond ASCII, one that an operator's name may have
 ;;; (the Report's uniSymbol; lexer.mumble's uni-symbol-char?).

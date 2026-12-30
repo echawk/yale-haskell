@@ -1423,7 +1423,21 @@
 		 (body (funcall body-fn (generated-var-ref x)))))))
 
 (define (translate-command pat cmd)
-  (cond ((and (is-type? 'pp-exp-list cmd) (arrow-tail-position (pp-exp-list-exps cmd)))
+  (cond ((is-type? 'exp-sign cmd)
+	 ;; f -< e :: t, the signature e's
+	 (let* ((inner (exp-sign-exp cmd))
+		(i     (and (is-type? 'pp-exp-list inner)
+			    (arrow-tail-position (pp-exp-list-exps inner)))))
+	   (when (not i) (signal-unsupported-command))
+	   (translate-command
+	    pat
+	    (make pp-exp-list
+		  (exps (append (lisp:subseq (pp-exp-list-exps inner) 0 (1+ i))
+				(list (make exp-sign
+					    (exp (exp-from-list
+						  (lisp:nthcdr (1+ i) (pp-exp-list-exps inner))))
+					    (signature (exp-sign-signature cmd))))))))))
+	((and (is-type? 'pp-exp-list cmd) (arrow-tail-position (pp-exp-list-exps cmd)))
 	 (let* ((exps (pp-exp-list-exps cmd))
 		(i    (arrow-tail-position exps))
 		(op   (var-ref-name (list-ref exps i)))

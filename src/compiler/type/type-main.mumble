@@ -61,12 +61,12 @@
         (let* ((ty (ast->gtype '() d))
 	       (ntype (gtype-type ty)))
 	  (cond ((not (null? (gtype-context ty)))
-		 (recoverable-error 'not-monotype
-		   "~A is not a monotype in default decl" ty))
+		 (phase-error 'not-monotype
+		   "The default type ~A has a context." ty))
 		((not (or (type-in-class? ntype (core-symbol "Num"))
 			  (default-list-of-any-type? m)))
-		 (recoverable-error 'not-Num-class
-		   "~A is not in class Num" ty))
+		 (phase-error 'not-Num-class
+		   "The default type ~A is not an instance of Num." ty))
 		(else
 		 (push ntype default-types)))))
       (push (tuple (module-name m) (reverse default-types)) *default-decls*)))

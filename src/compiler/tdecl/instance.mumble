@@ -260,10 +260,6 @@
 			       (identical-head-type (tyapp-fun t1) (tyapp-fun t2) pairs)))
 	(else 'no)))
 
-(define (same-instance-heads? types1 types2)
-  (every (lambda (t1 t2) (instance-types-may-overlap? t1 t2 8))
-	 types1 types2))
-
 (define (instance-types-may-overlap? t1 t2 depth)
   (let ((t1 (expand-head-synonym t1 depth))
 	(t2 (expand-head-synonym t2 depth)))
@@ -301,7 +297,8 @@
 
 (define (signal-mp-instance-arity class n)
   (phase-error 'mp-instance-arity
-    "The class ~A does not take ~A type arguments." class n))
+    "The class ~A takes ~A type arguments, not ~A."
+    class (max 1 (length (class-tyvars class))) n))
 
 (define (signal-multiple-mp-instance class)
   (phase-error 'multiple-instance
@@ -407,6 +404,8 @@
       (let ((alg-def (tycon-def simple))
 	    (class-def (class-ref-class class))
 	    (flexible? (flexible-instance-head? simple)))
+	(when (mp-class? class-def)
+	  (signal-mp-instance-arity class-def 1))
         ;; or a data family: instance NFData (Vector a), for each of its
 	;; data instances (util/instance-manager.mumble's
 	;; data-family-instance)
@@ -648,7 +647,10 @@
 					   (instance-scoped-tyvars? inst))
 				       (not (memq tyvar taken)))
 				  tyvar
-				  (gentyvar "tv"))))
+				  ;; (shown as TYVAR in messages:
+				  ;; use-signature-names; -i as a class
+				  ;; loaded from the cache may have a-12)
+				  (gentyvar (string-append (symbol->string tyvar) "-i")))))
 		     (instance-tyvars inst))))
 	  (setf (instance-tyvars inst) (map (function tuple-2-2) new-tyvars))
 	  (setf (instance-head-args inst)
@@ -926,7 +928,8 @@
         (when (not (eq? method *undefined-def*))
          (let ((m-v (assq method new-instance-vars)))
           (cond ((memq method methods-used)
-		 (signal-multiple-instance-def method))
+		 (remember-context var
+		   (signal-multiple-instance-def method)))
 		((eq? m-v '#f)
 		 (remember-context var
 		   (signal-not-in-class (def-name method) new-instance-vars)))
@@ -939,8 +942,8 @@
 
 (define (signal-multiple-instance-def method)
   (phase-error 'multiple-instance-def
-    "The instance declaration has multiple definitions of the method ~a."
-     method))
+    "The instance declaration defines the method ~a more than once."
+    (def-name method)))
 
 ;;; NAME is defined in an instance of a class whose methods are those of
 ;;; INSTANCE-VARS, (method variable) pairs.

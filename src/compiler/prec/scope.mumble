@@ -665,7 +665,7 @@
 	       (is-type? 'omitted-guard (guarded-rhs-guard (car rhss))))
 	  (setf (guarded-rhs-rhs (car rhss))
 		(ip-let-or-let decls (guarded-rhs-rhs (car rhss))))
-	  (phase-error 'implicit-parameter-where
+	  (fatal-error 'implicit-parameter-where
 	    "An implicit parameter cannot be bound for several guards; use let ?x = .. in each."))
       (setf (single-fun-def-where-decls object) '()))))
 
@@ -902,8 +902,8 @@
 	   (m  (table-entry *modules* '|Control.Arrow|))
 	   (def (and m (table-entry (module-symbol-table m) name))))
       (if (or (eq? def '#f) (not (var? def)))
-	  (phase-error 'proc-needs-arrow
-	    "proc notation needs Control.Arrow (~A); import it or a module that does." name)
+	  (fatal-error 'proc-needs-arrow
+	    "proc notation needs Control.Arrow: import it, or a module that does.")
 	  (setf (var-ref-var object) def))))
   (when (and (eq? (var-ref-var object) *undefined-def*)
 	     (eq? (var-ref-name object) '|%ip|))
@@ -1619,13 +1619,13 @@
 	     (bind (and field (assq field binds))))
 	(push (cond (bind (tuple-2-2 bind))
 		    (else
-		     (when (and (pair? strict)
-				(list-ref strict (+ i (length (con-existential con)))))
+		     (if (and (pair? strict)
+			      (list-ref strict (+ i (length (con-existential con)))))
 		       (phase-error 'missing-strict-field
 			 "The strict field ~A of ~A is missing in a record construction."
 			 (if field (def-name field) i)
-			 (remove-con-prefix (symbol->string (def-name con)))))
-		     (signal-missing-field field i con)
+			 (remove-con-prefix (symbol->string (def-name con))))
+		       (signal-missing-field field i con))
 		     (**abort
 		      (missing-field-message (if field (def-name field) "")))))
 	      args)))
