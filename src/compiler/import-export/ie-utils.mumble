@@ -136,11 +136,16 @@
     (let ((fixity (fixity-decl-fixity fixity-decl)))
       (dolist (op (fixity-decl-names fixity-decl))
         (let ((def (resolve-toplevel-name op)))
-	  (cond ((and (eq? def '#f)
+	  (cond ((and (or (eq? def '#f)
+			  ;; (:+, with Data.Complex's constructor known here)
+			  (not (eq? *module-name* (def-module def))))
 		      ;; a pattern synonym operator (infixr 5 :<|): its
 		      ;; fixity is used when patterns are parsed
 		      (let ((b (resolve-toplevel-name (pattern-builder-name op))))
 			(and b (eq? *module-name* (def-module b)))))
+		 ;; (and its builder's when it is used in an expression)
+		 (setf (var-fixity (resolve-toplevel-name (pattern-builder-name op)))
+		       fixity)
 		 (setf (table-entry *fixity-table* op) fixity))
 		((and (eq? def '#f)
 		      ;; a type operator's (infix 4 :~:), kept for

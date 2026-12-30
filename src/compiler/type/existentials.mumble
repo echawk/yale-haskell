@@ -186,8 +186,8 @@
 (define *gadt-soft-vars* '())
 (define *gadt-soft-decl* '#f)   ; the declaration of the clause
 
-;;; (those of a pattern with a GADT constructor in it are exactly typed by
-;;; the constructor: eval (Add a b) = eval a + eval b)
+;;; (those of a GADT constructor's fields are mostly exactly typed by the
+;;; constructor, at no refined variable: eval (Add a b) = eval a + eval b)
 (define (gadt-pattern-vars pats)
   (let ((refined (gadt-refined-tyvars)))
     (lisp:remove-if-not
@@ -201,11 +201,10 @@
 	 (and ty
 	 (lisp:some (lambda (tv) (memq tv refined))
 		    (ntype-free-tyvars (if (gtype? ty) (gtype-type ty) ty))))))
-     (lisp:mapcan (lambda (p)
-		    (if (pattern-has-gadt-con? p)
-			'()
-			(map (function var-ref-var) (collect-pattern-vars p))))
-		  pats))))
+     ;; (and beside a GADT constructor in the same pattern: g of Typed (SFun
+     ;; p r) g, Typed :: STy t -> Tm t -> Typed)
+     (map (function var-ref-var)
+	  (lisp:mapcan (function collect-pattern-vars) pats)))))
 
 ;;; The argument patterns of the declaration being checked: a case in it may
 ;;; refine their types (f :: a -> Vector n a, n refined by the alternative).

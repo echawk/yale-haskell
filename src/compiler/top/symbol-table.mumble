@@ -267,7 +267,7 @@
 (define (insert-top-definition name def)
   (let ((old-definition (resolve-toplevel-name name)))
     (cond ((eq? old-definition '#f)
-	   (when (not (def-prelude? def))
+	   (when (or (not (def-prelude? def)) (core-name-needs-import? name))
 	       (setf (table-entry *symbol-table* name) def))
 	   (when (and (var? def) (not (eq? (var-fixity def) '#f)))
              (setf (table-entry *fixity-table* name)
@@ -276,7 +276,8 @@
              (setf (table-entry *fixity-table* name)
 		   (con-fixity def)))
 	   (when (not (def-prelude? def))
- 	    (if (eq? (local-name def) '#f)
+ 	    ;; (rangeSize has its own name in the Prelude's table)
+	    (if (memq (local-name def) (list '#f name))
 		(setf (table-entry *inverted-symbol-table* def) name)
 		(signal-multiple-name-conflict name (local-name def) def))))
 	  ((eq? old-definition def)
@@ -608,6 +609,20 @@
        (let ((d  (table-entry *symbol-table* name)))
 	 (and d (not (def-prelude? d))))))
 
+;;; Data.Ix's, Data.Complex's and Data.Array's names that the compiler's
+;;; Prelude defines: in a program's module, not in scope unless imported.
+(define (unimported-core-name? name)
+  (and (core-name-needs-import? name)
+       (not (table-entry *symbol-table* name))))
+
+(define (core-name-needs-import? name)
+  (and (memq name *ix-core-names*)
+       (haskell98?)
+       ;; (nor in an interface, BasePrims.hi)
+       (not (eq? (module-type *module*) 'interface))
+       (not (module-prelude? *module*))
+       (not (module-library? *module*))))
+
 ;;; TemplateHaskell: in a splice's code (th/splices.mumble), a qualified
 ;;; name M.x not in scope here is x of module M, a global name's NameG
 ;;; whose module need not be imported; GHC.Internal.Types.x and the like
@@ -645,7 +660,8 @@
 (define (resolve-toplevel-name-0 name)
   (let ((pc (table-entry *prelude-core-symbols* name)))
     (cond ((and (not (eq? pc '#f)) (not (hidden-core-name? name))
-		(not (own-definition-shadows-core? name)))
+		(not (own-definition-shadows-core? name))
+		(not (unimported-core-name? name)))
 	   pc)
 	  ((name-clash name)
 	   (resolve-toplevel-name-1 name))
@@ -671,6 +687,7 @@
 
 (define (prelude-symbol-entry name)
   (and (not (memq name *hidden-prelude-names*))
+       (not (unimported-core-name? name))
        (not (and (memq name *not-in-2010-prelude*)
 		 (or (dynamic *compiling-package?*)
 		     (and (haskell2010?) (not (module-library? *module*))))))
