@@ -25,6 +25,10 @@
 ;;; .. and how many times a match, or an argument's polymorphic type, gave
 ;;; constraints that hold only there (report-family-equalities)
 (define *local-givens-count* 0)
+
+;;; type/polytypes.mumble's link-instance-tyvars: a variable's signature's
+;;; type variables in polytype-arguments' instance.
+(define *polytype-instance-tyvars* (lisp:make-hash-table :test (function lisp:eq)))
 (define *app-argument-matches* 0)   ; as the application's argument began
 
 ;;; The types of a GADT clause's soft-typed variable uses, not generalized
