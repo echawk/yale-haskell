@@ -16,6 +16,7 @@
 (defvar *seen-lock* (sb-thread:make-mutex :name "coverage"))
 
 (defun note-call (name)
+  "Write NAME to this process's file, if a directory for such files is given."
   (let ((dir (uiop:getenv "YALE_COVERAGE_DIR")))
     (when dir
       (sb-sys:without-interrupts
@@ -31,6 +32,7 @@
           (finish-output *seen-stream*))))))
 
 (defun watch (name)
+  "Have the first call of the function NAME noted."
   (sb-int:encapsulate name 'coverage
                       (lambda (function &rest args)
                         (sb-int:unencapsulate name 'coverage)
