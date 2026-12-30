@@ -33,5 +33,5 @@ enclosing declaration now (`coercion-waits?`).
 
 ## Tests
 
-`language/coerce-accepted.hs`, 24 lines of right uses against GHC's output;
+`language/coerce-accepted.hs`, 22 lines of right uses against GHC's output;
 `tests/messages/cases/coercions.txt`.
