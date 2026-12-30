@@ -21,7 +21,7 @@ Metamorphic: `ord-instances`, `restricted-polymorphic`, `big-case-default` and `
 
 Real programs against their GHC builds: the 45 runs of alex, BNFC, language-c, haskell-src-exts, MicroHs, happy, djinn, lhs2TeX, hsc2hs and Cabal's parser that are compared give what they gave: 44 the same, and language-c's compute_size differs in one error's text, as before.
 
-The Bluespec compiler, built with these tickets in: its library of 128 files compiles, and of the commands of its own test suite that need no simulator, m4 or bluetcl 4,379 give what is expected and 57 do not. 9 of those ran out of 90 s: 4 of them wait for z3, which stands in for Yices, the others are slow here. 27 want a file, a user or a memory limit that the runner does not give them; 5 want what bluetcl makes; the others show names in another order, which bsc takes from the order in which it first meets them, and so from how its Haskell compiler evaluates.
+The Bluespec compiler, built with these tickets in: its library of 128 files compiles, and of the commands of its own test suite that need no simulator, m4 or bluetcl 4,379 give what is expected and 57 do not: 29 want a file, an order or a user that the script does not give them (an ordinary one, for unreadable files), 6 what bluetcl makes, and 5 GHC's limits on memory; 4 wait for z3, which stands in for Yices; 5 show names in another order, which bsc takes from the order in which it first meets them and so from how its Haskell compiler evaluates; 8 are too slow or too big here, with 90 s and 4 GB (mkTH, Mpmc_TLM, TbEnv, the three of perf-creg-blowup, handshake_protocol's Design).
 
 Speed: bench/RESULTS.md. Over nofib's programs YHS-6.14 changes nothing beyond the noise between runs.
 
