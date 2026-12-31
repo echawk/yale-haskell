@@ -94,7 +94,12 @@
   (predicate type-app?)
   (slots
    (exp (type exp))
-   (type (type type))))
+   (type (type type))
+   ;; or the types at which exp's constraint of this class is, whatever
+   ;; variables they are for (an instance's method that is the class's
+   ;; default)
+   (class (type t) (default '#f))
+   (class-types (type (list type)) (default '()))))
 
 ;;; ImplicitParams (GHC): let ?x = e in body, from a let (or a do's let)
 ;;; of implicit-parameter bindings (parser/exp-parser.mumble's
@@ -275,7 +280,9 @@
   (slots
    (stmts (type (list qual)))
    ;; QualifiedDo: the module name of M.do, or #f
-   (qualifier (type t) (default '#f))))
+   (qualifier (type t) (default '#f))
+   ;; it stands for a monad comprehension
+   (comprehension? (type bool) (default '#f))))
 
 ;;; Record construction and update (report 3.15):
 ;;;   <con> { <fbind> , ... }      <aexp> { <fbind> , ... }

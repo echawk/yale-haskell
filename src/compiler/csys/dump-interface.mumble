@@ -573,7 +573,7 @@
 ;;;  - a call with the wrong number of arguments.
 ;;; Any other is reported as a warning naming it, except a constant
 ;;; folding's division by zero (the program's own x `div` 0, which
-;;; raises its exception when run).
+;;; raises its exception when run) and other-constructor-warning?'s.
 
 #+sbcl
 (define (undefined-local-variable c)
@@ -604,7 +604,19 @@
 (define (reportable-lisp-warning? c)
   (and (not (lisp:typep c 'lisp:style-warning))
        (not (lisp:typep c 'sb-ext:compiler-note))
-       (not (string=? (lisp:princ-to-string c) "division by zero"))))
+       (not (string=? (lisp:princ-to-string c) "division by zero"))
+       (not (other-constructor-warning? (lisp:princ-to-string c)))))
+
+;;; Another constructor's branch, after a test that a known value fails: r
+;;; <- return Nothing, with print r inlined, takes the field of Just r where
+;;; r is not Nothing.  Such code is never run.
+#+sbcl
+(define (other-constructor-warning? message)
+  (and (lisp:search "Derived type of" message)
+       (or (lisp:search "is (VALUES (SIMPLE-VECTOR" message)
+	   (lisp:search "is (VALUES NULL" message))
+       (or (lisp:search "asserted type CONS" message)
+	   (lisp:search "asserted type SIMPLE-VECTOR" message))))
 
 (define (signal-lisp-warning message name)
   (dynamic-let ((*phase* 'lisp-compile))

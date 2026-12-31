@@ -10,6 +10,10 @@
 ;;; Basic support
 ;;;===================================================================
 
+(predefine (failure-function))
+
+;;; Where the pattern is, for the message of one that fails.
+(define *failing-block* "'do' block")
 (define (scope-modules modules)
   (walk-modules modules
     (lambda ()
@@ -1057,8 +1061,12 @@
       (scope-quoted-do object env)
       (scope-ast-1 (or (and (module-extension? "ApplicativeDo")
 			    (not (do-exp-qualifier object))
+			    (not (do-exp-comprehension? object))
 			    (applicative-do (do-exp-stmts object)))
-		       (desugar-do (do-exp-stmts object) (do-exp-qualifier object)))
+		       (dynamic-let ((*failing-block* (if (do-exp-comprehension? object)
+							 "monad comprehension"
+							 "'do' block")))
+			 (desugar-do (do-exp-stmts object) (do-exp-qualifier object))))
 		   env)))
 
 ;;; Whether STMTS are statements of the plain kinds, the last one an
@@ -1400,7 +1408,7 @@
 	     (**var (string->symbol opname)))
 	    ((string=? core ">>") (**var/def (core-symbol ">>")))
 	    ((string=? core ">>=") (**var/def (core-symbol ">>=")))
-	    (else (**var/def (core-symbol "fail"))))))
+	    (else (**var/def (failure-function))))))
 
 (define (desugar-do stmts . qs)
   (let ((q (if (pair? qs) (car qs) '#f)))
@@ -1452,15 +1460,22 @@
 					    (**wildcard-pat)
 					    (do-failure-exp q place)))))))))))
 
+;;; What a pattern that fails in a do block, or a filter of a monad
+;;; comprehension, calls: MonadFail's fail where that is the module's fail
+;;; (so a monad's own instance is asked), or else the Haskell 98 Monad's.
+(define (failure-function)
+  (or (and (monadfail-fail-module?) (prelude-modern-def '|fail|))
+      (core-symbol "fail")))
+
 (define (do-failure-exp q place)
-  (let ((message (**string (format '#f "Pattern match failure in 'do' block~A"
+  (let ((message (**string (format '#f "Pattern match failure in ~A~A" (dynamic *failing-block*)
 				   (if place
 				       (string-append " at " (place->span-string (shown-place place)))
 				       "")))))
     (cond ((or q (module-extension? "RebindableSyntax"))
 	   (**app (do-operator q "fail" "fail") message))
 	  ((feature? 'monad-fail)
-	   (**app (**var/def (core-symbol "fail")) message))
+	   (**app (**var/def (failure-function)) message))
 	  (else
 	   (**var/def (core-symbol "zero"))))))
 

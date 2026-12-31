@@ -1,0 +1,9 @@
+(P (Left "mine: Pattern match failure in 'do' block"),P (Right 'a'))
+(Nothing,"xz")
+(P (Left "mine: Pattern match failure in 'do' block"),P (Right 3))
+Nothing
+Nothing
+[Right 3]
+P (Left "mine: Pattern match failure in monad comprehension")
+user error (Pattern match failure in 'do' block
+Nothing

@@ -624,6 +624,7 @@
 	  (dynamic *gadt-cast-types*))))
 
 (predefine (signal-soft-clash object decl inner outer))
+(predefine (impossible-match?))
 (predefine (use-signature-names var))
 (predefine (decl-var-or-false decl))
 (define *soft-clash* '#f)
@@ -658,7 +659,7 @@
 		      ((not (eq? (car entry) 'coerce))
 		       (setf *soft-clash* '#f)
 		       (soft-unify-refined inner outer)
-		       (when *soft-clash*
+		       (when (and *soft-clash* (not (impossible-match?)))
 			 (signal-soft-clash (car entry) decl inner outer)))
 		      ;; r <- newIORef (Age 1); .. (coerce r :: IORef Int): r's
 		      ;; type comes from around, the enclosing declaration's
@@ -843,7 +844,13 @@
 			    (lisp:find-if
 			     (lambda (e)
 			       (and (family-app? (car e))
-				    (ntype-identical? (refine-ntype-args (car e) env) new)))
+				    ;; (its arguments at the variables' types only:
+				    ;; a family's application in them may be E's)
+				    (ntype-identical?
+				     (refine-ntype-args
+				      (car e)
+				      (lisp:remove-if (lambda (b) (family-app? (car b))) env))
+				     new)))
 			     env))))
 	     (if b (refine-ntype (cdr b) env) new)))
 	  ((ntyapp? type)
@@ -965,6 +972,23 @@
 ;;; Two types that soft-unify-parts found to be different constructors', at
 ;;; the types that the matches around make equal: Bool and Int in f :: T a
 ;;; -> a; f A = True, A :: T Int.  (*soft-clash*)
+
+;;; Whether one of the matches around cannot be, its type and the
+;;; constructor's being different ones: Bar2 :: Bar Bool b in an instance for
+;;; Bar Int, derived code's.
+(define (impossible-match?)
+  (lisp:some (lambda (r) (constructors-clash? (car r) (cdr r) 16))
+	     (dynamic *gadt-index-refinements*)))
+
+(define (constructors-clash? t1 t2 depth)
+  (let ((t1 (prune (expand-ntype-synonym (prune t1))))
+	(t2 (prune (expand-ntype-synonym (prune t2)))))
+    (and (> depth 0) (ntycon? t1) (ntycon? t2)
+	 (not (family-app? t1)) (not (family-app? t2))
+	 (or (not (eq? (ntycon-tycon t1) (ntycon-tycon t2)))
+	     (and (eqv? (length (ntycon-args t1)) (length (ntycon-args t2)))
+		  (lisp:some (lambda (a b) (constructors-clash? a b (1- depth)))
+			     (ntycon-args t1) (ntycon-args t2)))))))
 
 (define (signal-soft-clash object decl inner outer)
   (let* ((clash *soft-clash*)

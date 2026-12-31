@@ -1,0 +1,14 @@
+open a
+open b
+close a
+close b
+"user error (boom)"
+step 1
+Left "too deep: 3"
+acq
+rel
+1
+rel2
+Stats (Sum {getSum = 14},MaxI 9)
+("user error (Pattern match failure in ",[])
+(Left "three",[1,2,3])

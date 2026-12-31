@@ -784,16 +784,19 @@
 				      (ntype-identical? (prune (cdr p)) t1))))
 			   *deferred-family-equalities*))
       (let ((pair (cons type1 type2)))
-	(when (or (dynamic *under-local-givens?*)
-		  (pair? (dynamic *gadt-index-refinements*))
-		  (pair? (dynamic *local-mp-params*)))
-	  (setf (lisp:gethash pair *equalities-under-givens*) '#t))
+	(let ((givens (or (dynamic *under-local-givens?*)
+			  (and (pair? (dynamic *gadt-index-refinements*))
+			       (dynamic *gadt-index-refinements*))
+			  (pair? (dynamic *local-mp-params*)))))
+	  (when givens
+	    (setf (lisp:gethash pair *equalities-under-givens*) givens)))
 	(push pair *deferred-family-equalities*)))))
 
 ;;; The deferred equalities that came up where a match or a polymorphic
 ;;; argument's context gives something, which may decide them: at the end
 ;;; one of these is dropped, any other is an error (finish-family-equalities).
-(define *equalities-under-givens* (lisp:make-hash-table :test (function lisp:eq)))
+;;; Each with the matches' refinements that it came up under, or #t:
+;;; *equalities-under-givens* (type-macros.mumble).
 (define *under-local-givens?* '#f)   ; one of them is tried again
 
 (define *family-depth* 0)
@@ -1050,14 +1053,21 @@
       (let ((t1 (prune (car p))) (t2 (prune (cdr p))))
 	(dolist (side (list (tuple t1 t2) (tuple t2 t1)))
 	  (let ((app (tuple-2-1 side))
-		(other (tuple-2-2 side)))
+		(other (tuple-2-2 side))
+		;; (what two matches make of one application may differ: Val
+		;; t is Int in one clause and Bool in another)
+		(match (let ((g (lisp:gethash p *equalities-under-givens*)))
+			 (and (pair? g) g))))
 	    (when (and (not joined?) (family-app? app))
-	      (let ((before (lisp:find-if (lambda (s) (ntype-identical? (car s) app)) seen)))
-		(if (and before (not (ntype-identical? (prune (cdr before)) (prune other))))
+	      (let ((before (lisp:find-if (lambda (s)
+					    (and (eq? (cddr s) match)
+						 (ntype-identical? (car s) app)))
+					  seen)))
+		(if (and before (not (ntype-identical? (prune (cadr before)) (prune other))))
 		    (begin
-		      (unify (cdr before) other)
+		      (unify (cadr before) other)
 		      (setf joined? '#t))
-		    (push (cons app other) seen))))))))
+		    (push (cons app (cons other match)) seen))))))))
     joined?))
 
 (define (data-family-app? type)

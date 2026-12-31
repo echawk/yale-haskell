@@ -290,8 +290,9 @@
 ;;; (instance c ~ Char => IsLabel x [c]) matches by the head as written, and
 ;;; its variables' types are then unified with those given.
 (define (match-general-head positions inst types)
-  (let ((bindings (match-mp-head positions (instance-general-types inst)
-				 types (list (tuple '|%none| '|%none|))))
+  (let ((bindings (dynamic-let ((*head-equalities?* '#f))
+		    (match-mp-head positions (instance-general-types inst)
+				   types (list (tuple '|%none| '|%none|)))))
 	(ok? '#t))
     (and bindings
 	 (begin
@@ -924,9 +925,41 @@
   (let ((mps '()))
     (dolist (p placeholders)
       (when (and (mp-placeholder? p)
-		 (not (null? (class-fundeps (mp-placeholder-class p)))))
+		 (or (not (null? (class-fundeps (mp-placeholder-class p))))
+		     (class-improves-by-heads? (mp-placeholder-class p))))
 	(push p mps)))
     (improve-mp-loop mps 50)))
+
+;;; Whether an instance of CLASS has an equality of its head's variables:
+;;; instance l ~ k => IsLabel l (Label k).  Once the head as written matches,
+;;; the equality holds, before the constraints next to it are looked at
+;;; (field #boss . field #name).
+(define (class-improves-by-heads? class)
+  (and (class? class)
+       (lisp:some (function instance-with-head-equality?)
+		  (class-instances class))))
+
+(define (instance-with-head-equality? inst)
+  (and (pair? (instance-mp-types inst))
+       (or (instance-head-equalities? inst)
+	   (pair? (instance-general-types inst)))))
+
+(define (improve-by-instance-head p class types)
+  (dolist (inst (class-instances class))
+    (when (and (instance-with-head-equality? inst) (instance-ok? inst)
+		 ;; the one instance that these types can have, and nothing
+		 ;; given for the class
+		 (not (lisp:some (lambda (param) (eq? (mp-param-class param) class))
+				 (mp-placeholder-local-params p)))
+		 (not (lisp:some
+		       (lambda (i)
+			 (and (not (eq? i inst)) (instance-ok? i)
+			      (not (eq? (ntypes-unify (instance-heads-at-new-tyvars i) types '())
+					'apart))))
+		       (class-instances class))))
+	;; (this makes them equal)
+	(find-mp-instance-1 (list inst) (mp-determining-positions class)
+			    (map (function reduce-mp-type) types)))))
 
 ;;; Repeats while types change; a type error can leave them changing, so
 ;;; there is a limit.
@@ -944,6 +977,8 @@
 	;; by each functional dependency: an instance whose head agrees at
 	;; its `from' positions (strict -> lazy improves the lazy type from
 	;; the strict one)
+	(when (class-improves-by-heads? class)
+	  (improve-by-instance-head p class types))
 	(dolist (fd (class-fundeps class))
 	  (let ((found (find-mp-instance-1 (mp-instances-for class types) (tuple-2-1 fd)
 					   (map (function reduce-mp-type) types))))

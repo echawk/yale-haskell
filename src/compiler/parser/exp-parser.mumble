@@ -1,5 +1,6 @@
 ;;; File: expr-parser           Author: John
 
+(predefine (failure-function))   ; in prec/scope.mumble
 (define (parse-exp)
  (trace-parser exp
    (parse-exp-0)))
@@ -1017,6 +1018,7 @@
 
 (define (build-monad-comp exp quals)
   (make do-exp
+	(comprehension? '#t)
 	(stmts (append
 		(map (lambda (q)
 		       (cond ((let-qual? q) (make qual-let (decls (cdr q))))
@@ -1025,7 +1027,7 @@
 				    (exp (make if (test-exp (qual-filter-exp q))
 					       (then-exp (**app (**var/def (core-symbol "return"))
 								(**con/def (core-symbol "UnitConstructor"))))
-					       (else-exp (**app (**var/def (core-symbol "fail"))
+					       (else-exp (**app (**var/def (failure-function))
 								(make string-const (value ""))))))))
 			     (else q)))
 		     quals)
