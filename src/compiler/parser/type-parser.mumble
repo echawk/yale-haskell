@@ -120,19 +120,27 @@
       ;; the operands and operators, associated by the operators'
       ;; fixities once they are known (a %type-op-chain, symbol-table's
       ;; reassociate-type-chain!)
-      (let ((items (list left)))
-	(do () ((not (type-operator-here?)))
-	  (let* ((name (type-operator-name))
-		 (right (parse-btype)))
-	    (setf items (append items
-				(list (make tycon (name name) (def *undefined-def*) (args '()))
-				      right)))))
-	(parse-type-operators
-	 (if (null? (cdddr items))
-	     (make tycon (name (tycon-name (cadr items))) (def *undefined-def*)
-		   (args (list (car items) (caddr items))))
-	     (make tycon (name '|%type-op-chain|) (def *undefined-def*) (args items)))))
+      (parse-type-operators (type-operator-chain (parse-type-operator-items left)))
       left))
+
+;;; LEFT op t op t ..: operands and operators in turn.
+(define (parse-type-operator-items left)
+  (let ((items (list left)))
+    (do () ((not (type-operator-here?)))
+      (let* ((name (type-operator-name))
+	     (right (parse-btype)))
+	(setf items (append items
+			    (list (make tycon (name name) (def *undefined-def*) (args '()))
+				  right)))))
+    items))
+
+(define (type-operator-chain items)
+  (cond ((null? (cdr items)) (car items))
+	((null? (cdddr items))
+	 (make tycon (name (tycon-name (cadr items))) (def *undefined-def*)
+	       (args (list (car items) (caddr items)))))
+	(else
+	 (make tycon (name '|%type-op-chain|) (def *undefined-def*) (args items)))))
 
 ;;; A type operator's name; a varsym (+) gets a prefix, as types and
 ;;; values share the symbol tables and a constructor operator's do.
@@ -612,7 +620,9 @@
 		      (setf op '#t))
 		    (setf done? '#t))
 		   ((and (eqv? depth 0) (memq type '(varsym consym)))
-		    (if (mem-string (cadr (car rest)) '("~" "." ":" "*"))
+		    (if (and (mem-string (cadr (car rest)) '("~" "." ":" "*"))
+			     (not (and (string=? (cadr (car rest)) "*")
+				       (language-extension? "NoStarIsType"))))
 			(begin (setf op '#f) (setf done? '#t))
 			(setf op '#t))))
 	     (setf rest (cdr rest))))
@@ -678,9 +688,12 @@
      (list (parse-equality-assertion)))
     ;; TypeOperators: a :=> b, a class's
     ((no-advance satisfies operator-assertion-ahead?)
-     (let* ((left (parse-btype))
-	    (class (make class-ref (name (type-operator-name)) (class *undefined-def*))))
-       (list (**mp-context class (list left (parse-btype))))))
+     (let* ((items (parse-type-operator-items (parse-btype)))
+	    (i     (assertion-operator-position items)))
+       (list (**mp-context (make class-ref (name (tycon-name (list-ref items i)))
+				 (class *undefined-def*))
+			   (list (type-operator-chain (lisp:subseq items 0 i))
+				 (type-operator-chain (list-tail items (1+ i))))))))
     ;; ImplicitParams: ?x :: t is IP "x" t (PreludeModern's class)
     ((no-advance ipvar)
      (let ((name (car *token-args*)))
@@ -695,6 +708,24 @@
      (list (parse-constraint-variable-assertion)))
     (\( (parse-contexts))
     (else (signal-missing-token "<tycon>" "class assertion"))))
+
+;;; Which of ITEMS, operands and operators in turn, is the assertion's own
+;;; operator: a comparison (i + 1 <= n), which binds looser than arithmetic,
+;;; or else the first.  (The operators' fixities are not known yet.)
+(define (assertion-operator-position items)
+  (let ((comparison (lisp:position-if
+		     (lambda (item)
+		       (and (is-type? 'tycon item)
+			    (null? (tycon-args item))
+			    (comparison-operator-name? (symbol->string (tycon-name item)))))
+		     items)))
+    (or comparison 1)))
+
+(define (comparison-operator-name? name)
+  (let ((start (lisp:search "type%" name)))
+    (and start
+	 (mem-string (substring name (+ start 5) (string-length name))
+		     '("<=" ">=" "<" ">")))))
 
 ;;; The rest of forall TYVARS. PREMISES => ..: its head.  One that is an
 ;;; equality is dropped.

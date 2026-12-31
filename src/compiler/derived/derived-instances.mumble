@@ -380,7 +380,11 @@
 		    ;; (a dictionary of its own, its methods coerced: shared
 		    ;; with the field type's, Foldable (Strict.Vector) would
 		    ;; have V.Vector's type, vector's Data.Vector.Strict)
-		    (add-special-derived-instance alg class 'newtype)))
+		    (begin
+		      (add-special-derived-instance alg class 'newtype)
+		      ;; (GHC derives them as for data where traverse, by its
+		      ;; type, could not be coerced)
+		      (forget-method-coercions class alg))))
 	       ((eq? class (core-symbol "Ix"))
 		(if (or (algdata-enum? alg)
 			(algdata-tuple? alg))
