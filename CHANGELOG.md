@@ -73,6 +73,8 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
 - **Library:** run-time errors, small integers, `read` and `printf` agree with
   GHC in about 1,500 calls compared; reading a Double is about five times
   faster (YHS-1.25).
+- **Temporary files:** a directory left by a killed process of another user no
+  longer stops a program with "Permission denied" (YHS-1.31).
 - **Template Haskell:** `[d| |]` numbers its names and keeps the order written;
   `do`, tuple sections and record dots stay as written (YHS-1.27).
 - **Library writers' own type errors** (`TypeError`, GHC.TypeLits) are shown
