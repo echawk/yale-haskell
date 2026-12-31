@@ -49,7 +49,8 @@ main = do
   tr "show" [showEFloat (Just 2) x "" ++ " " ++ showFFloat (Just 3) x "" ++ " " ++ showGFloat (Just 2) x "" ++ " " ++ showFFloat Nothing x "" | x <- take 8 ds]
   tr "hexfloat" (map (`showHFloat` "") (take 8 ds), 0x1.8p3 :: Double)
   tr "atan2" [atan2 y x | y <- [0, -0.0, 1, -1], x <- [0, -0.0, 1, -1]] 
-  tr "trig" (map (\f -> f 0.5) [sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, asinh, atanh, exp, log, sqrt] :: [Double])
+  -- (to 12 places: the last digits are the C library's)
+  tr "trig" (map (\f -> fromIntegral (round (f 0.5 * 1e12) :: Integer) / 1e12) [sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, asinh, atanh, exp, log, sqrt] :: [Double])
   tr "minmax" (max (0 / 0) 1 :: Double, min 1 (0 / 0) :: Double, compare (0 / 0) (1 :: Double), maximum [1, 0 / 0, 2 :: Double])
   tr "fixed" (3.14159 :: Centi, 2.5 * 1.5 :: Milli, (-7.25) `mod'` 2 :: Double, 7.5 `div'` 2 :: Int, resolution (1 :: Micro))
   tr "readf" (read "1e3" :: Double, read "NaN" :: Double, read "-Infinity" :: Double, reads "1.5e" :: [(Double, String)], reads "0x1F" :: [(Int, String)])

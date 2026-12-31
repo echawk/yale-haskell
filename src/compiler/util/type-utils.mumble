@@ -327,6 +327,11 @@
 (predefine (type-literal-char c))
 (predefine (ntype-identical? t1 t2))  ; in type/mp-classes.mumble
 
+;;; Whether family applications are left alone: where two equations are
+;;; compared, as in GHC.  (Elem e (a :<|> b) = Or (Elem e a) (Elem e b) would
+;;; compare its own equations again to reduce its result, for ever.)
+(define *families-as-written?* '#f)
+
 ;;; SEEN: the family applications this expansion has reduced from.
 (define (expand-ntype-synonym/seen type seen)
   (if (and (ntycon? type)
@@ -335,6 +340,7 @@
        (if (synonym-family? syn)
 	;; a type family application: its equation's right-hand side, or
 	;; itself while its arguments do not decide (families below)
+	(if (dynamic *families-as-written?*) type
 	(let ((r (reduce-family-app type)))
 	  (cond ((eq? r 'stuck) type)
 		;; given equalities that reduce in a cycle stop where it
@@ -349,7 +355,7 @@
 		((or (lisp:some (lambda (s) (ntype-identical? s type)) seen)
 		     (> (length seen) 200))
 		 type)
-		(else (expand-ntype-synonym/seen r (cons type seen)))))
+		(else (expand-ntype-synonym/seen r (cons type seen))))))
 	;; over-applied (type R = Either String; R a): the expansion
 	;; applied to the arguments beyond the synonym's own
 	(let* ((n (length (synonym-args syn)))
@@ -447,7 +453,7 @@
 ;;; and the identities GHC knows (0 + n is n).
 
 (define (type-lits-family? def)
-  (and (memq (def-module def) '(|GHC.TypeNats| |GHC.TypeLits| |Data.Type.Ord|))
+  (and (memq (def-module def) '(|GHC.TypeNats| |GHC.TypeLits| |GHC.TypeOrd|))
        (null? (synonym-equations def))))
 
 (define (reduce-type-lits-app name args)
@@ -666,9 +672,10 @@
 (define (compatible-equations-1? e1 e2)
   (mlet (((pats1 rhs1) (equation-instance e1))
 	 ((pats2 rhs2) (equation-instance e2)))
-    (let ((env (ntypes-unify pats1 pats2 '())))
-      (or (eq? env 'apart)
-	  (ntypes-same-under? (funcall rhs1) (funcall rhs2) env)))))
+    (dynamic-let ((*families-as-written?* '#t))
+      (let ((env (ntypes-unify pats1 pats2 '())))
+	(or (eq? env 'apart)
+	    (ntypes-same-under? (funcall rhs1) (funcall rhs2) env))))))
 
 ;;; TYPES1 and TYPES2 unified without a change to them: the substitution
 ;;; ((type-variable-or-family-application . type) ..), or apart.

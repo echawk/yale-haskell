@@ -9,11 +9,9 @@ module Data.Type.Ord (
   ) where
 
 import GHC.TypeNats (type (<=), type (<=?))
+import GHC.TypeOrd (Compare, OrderingI(LTI, EQI, GTI))
 
 infix 4 >=?, >?, <?, >=, >, <
-
--- Computed by the compiler (util/type-utils.mumble's reduce-type-lits-app).
-type family Compare a b :: Ordering
 
 type family OrdCond (o :: Ordering) lt eq gt where
   OrdCond 'LT lt eq gt = lt
@@ -31,18 +29,3 @@ type a < b = ()
 
 type Max a b = OrdCond (Compare a b) b b a
 type Min a b = OrdCond (Compare a b) a a b
-
-data OrderingI a b where
-  LTI :: Compare a b ~ 'LT => OrderingI a b
-  EQI :: Compare a a ~ 'EQ => OrderingI a a
-  GTI :: Compare a b ~ 'GT => OrderingI a b
-
-instance Show (OrderingI a b) where
-  showsPrec _ LTI = showString "LTI"
-  showsPrec _ EQI = showString "EQI"
-  showsPrec _ GTI = showString "GTI"
-instance Eq (OrderingI a b) where
-  LTI == LTI = True
-  EQI == EQI = True
-  GTI == GTI = True
-  _ == _ = False

@@ -4,13 +4,14 @@ module GHC.TypeNats (
     Nat, Natural, KnownNat(natSing), SNat, natVal, fromSNat,
     withKnownNat, withSomeSNat,
     KnownBits(bitsValue), BitsValue(..), type (+), type (*), type (^), type (-), type (<=?), type (<=), Div, Mod, Log2, CmpNat,
-    SomeNat(..), someNatVal, sameNat
+    SomeNat(..), someNatVal, sameNat, cmpNat, OrderingI(..)
   ) where
 
 import Numeric.Natural (Natural)
 import Unsafe.Coerce (unsafeCoerce)
 import Data.Proxy (Proxy(..))
 import Data.Type.Equality ((:~:)(..))
+import GHC.TypeOrd (OrderingI(..))
 import PreludeCore (TypeNat, TypeB0, TypeB1, PromotedNil, PromotedCons)
 
 type Nat = Natural
@@ -113,6 +114,13 @@ sameNat :: (KnownNat a, KnownNat b) => proxy1 a -> proxy2 b -> Maybe (a :~: b)
 sameNat x y
   | natVal x == natVal y = Just (unsafeCoerce Refl)
   | otherwise            = Nothing
+
+-- How the two numbers compare
+cmpNat :: (KnownNat a, KnownNat b) => proxy1 a -> proxy2 b -> OrderingI a b
+cmpNat x y = case compare (natVal x) (natVal y) of
+  EQ -> unsafeCoerce (EQI :: OrderingI 0 0)
+  LT -> unsafeCoerce (LTI :: OrderingI 0 1)
+  GT -> unsafeCoerce (GTI :: OrderingI 1 0)
 
 -- (n <= m is a synonym of (): not checked, util/signature.mumble)
 type a <= b = ()

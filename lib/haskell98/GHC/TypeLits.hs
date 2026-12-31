@@ -12,12 +12,14 @@ module GHC.TypeLits (
     ErrorMessage(..), TypeError, type (+), type (*), type (^), type (-), type (<=?), type (<=), Div, Mod, Log2, CmpNat,
     AppendSymbol, CmpSymbol, CmpChar, ConsSymbol, UnconsSymbol, CharToNat, NatToChar,
     SomeNat(..), someNatVal, sameNat, SomeSymbol(..), someSymbolVal, sameSymbol,
-    SomeChar(..), someCharVal, sameChar
+    SomeChar(..), someCharVal, sameChar,
+    OrderingI(..), cmpNat, cmpSymbol, cmpChar
   ) where
 
 import Numeric.Natural (Natural)
 import Unsafe.Coerce (unsafeCoerce)
-import GHC.TypeNats (Nat, KnownNat(natSing), SNat, fromSNat, withKnownNat, withSomeSNat, KnownBits(bitsValue), BitsValue(..), type (+), type (*), type (^), type (-), type (<=?), type (<=), Div, Mod, Log2, CmpNat, SomeNat(..), sameNat)
+import GHC.TypeNats (Nat, KnownNat(natSing), SNat, fromSNat, withKnownNat, withSomeSNat, KnownBits(bitsValue), BitsValue(..), type (+), type (*), type (^), type (-), type (<=?), type (<=), Div, Mod, Log2, CmpNat, SomeNat(..), sameNat, cmpNat)
+import GHC.TypeOrd (OrderingI(..))
 import qualified GHC.TypeNats as N
 import Data.Proxy (Proxy(..))
 import Data.Type.Equality ((:~:)(..))
@@ -186,3 +188,15 @@ data ErrorMessage
   | ErrorMessage :$$: ErrorMessage
 
 type family TypeError (msg :: ErrorMessage) :: k
+
+-- How two strings, or characters, compare
+cmpSymbol :: (KnownSymbol a, KnownSymbol b) => proxy1 a -> proxy2 b -> OrderingI a b
+cmpSymbol x y = orderingI (compare (symbolVal x) (symbolVal y))
+
+cmpChar :: (KnownChar a, KnownChar b) => proxy1 a -> proxy2 b -> OrderingI a b
+cmpChar x y = orderingI (compare (charVal x) (charVal y))
+
+orderingI :: Ordering -> OrderingI a b
+orderingI LT = unsafeCoerce (LTI :: OrderingI 0 1)
+orderingI EQ = unsafeCoerce (EQI :: OrderingI 0 0)
+orderingI GT = unsafeCoerce (GTI :: OrderingI 1 0)
