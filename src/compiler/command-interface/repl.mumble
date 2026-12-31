@@ -445,6 +445,8 @@
 		 (repl-define-1 d)))
 	     '#t)))))
 
+(define *repl-scratch-directory* '#f)
+
 (define (repl-scratch-file)
   (when (not *repl-scratch-directory*)
     (setf *repl-scratch-directory* (new-temporary-directory "-repl")))
@@ -457,7 +459,6 @@
 			  *repl-scratch-directory*))))
 
 (define *repl-scratch-count* 0)
-(define *repl-scratch-directory* '#f)
 
 (define (repl-ensure-module)
   (when (not (table-entry *modules* *repl-module*))
