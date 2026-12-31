@@ -783,7 +783,18 @@
 				 (and (ntype-identical? (prune (car p)) t2)
 				      (ntype-identical? (prune (cdr p)) t1))))
 			   *deferred-family-equalities*))
-      (push (cons type1 type2) *deferred-family-equalities*))))
+      (let ((pair (cons type1 type2)))
+	(when (or (dynamic *under-local-givens?*)
+		  (pair? (dynamic *gadt-index-refinements*))
+		  (pair? (dynamic *local-mp-params*)))
+	  (setf (lisp:gethash pair *equalities-under-givens*) '#t))
+	(push pair *deferred-family-equalities*)))))
+
+;;; The deferred equalities that came up where a match or a polymorphic
+;;; argument's context gives something, which may decide them: at the end
+;;; one of these is dropped, any other is an error (finish-family-equalities).
+(define *equalities-under-givens* (lisp:make-hash-table :test (function lisp:eq)))
+(define *under-local-givens?* '#f)   ; one of them is tried again
 
 (define *family-depth* 0)
 (define *family-depth-limit* 200)     ; GHC's -freduction-depth
@@ -1009,6 +1020,8 @@
       (dolist (p pairs)
 	(let ((t1 (prune (car p)))
 	      (t2 (prune (cdr p))))
+	 (dynamic-let ((*under-local-givens?*
+			(lisp:values (lisp:gethash p *equalities-under-givens*))))
 	  (if (or (and (family-app? t1) (not (eq? (reduce-family-app t1) 'stuck)))
 		  (and (family-app? t2) (not (eq? (reduce-family-app t2) 'stuck)))
 		  (same-head-over-applied-family? t1 t2)
@@ -1019,7 +1032,7 @@
 		(unify t1 t2))
 	      ;; still undecided: kept for a later try (a bounded number)
 	      (when (< (length *deferred-family-equalities*) 500)
-		(defer-family-equality t1 t2)))))
+		(defer-family-equality t1 t2))))))
       ;; two undecided equalities with the same family application on
       ;; one side make their other sides equal (t ~ AbsOfRef (t, Elim)
       ;; and AbsOfRef (t, Elim) ~ Expr give t ~ Expr: Agda's foldM (curry

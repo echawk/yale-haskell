@@ -129,6 +129,13 @@
 		   (con-signature (ast->gtype (append exist-context con-context)
 					      con-type exist-mcontext order)))
 	      (setf (con-signature con) con-signature)
+	      (when (and (pair? (constr-equalities constr))
+			 (prelude-modern-def '|TypeEquality|))
+		(setf (con-gadt? con) '#t)
+		(setf (con-given-equalities con)
+		      (equality-gtypes (constr-equalities constr)
+				       (append exist-context con-context)
+				       con-type exist-mcontext order)))
 	      (when (not (and (null? exist-context) (null? exist-mcontext)))
 		(push (list *module* constr exist-sig) *constrained-constructors*)
 		(add-existential-fields con exist-context con-signature))
@@ -162,6 +169,20 @@
 	(when (not (eq? (module-type *module*) 'interface))
 	  (add-field-selectors def))
 	def))))
+
+;;; EQUALITIES, (tuple left right), as gtypes numbered as the signature of
+;;; the rest is: put in it as constraints of their own.
+(define (equality-gtypes equalities context type mcontext order)
+  (let ((g (ast->gtype context type
+		       (append mcontext
+			       (map (lambda (e)
+				      (**mp-context
+				       (**class/def (prelude-modern-def '|TypeEquality|))
+				       (list (tuple-2-1 e) (tuple-2-2 e))))
+				    equalities))
+		       order)))
+    (map (lambda (c) (tuple (car (cdr c)) (cadr (cdr c))))
+	 (lisp:last (gtype-mcontext g) (length equalities)))))
 
 ;;; A newtype's constructor is only a name for its field: there is nowhere to
 ;;; keep a dictionary, and no match that could tell a type.
@@ -245,8 +266,23 @@
 						    (mp-context-types c))))
 			       mcontext)
 			  (reverse moved)))))))
+    ;; those of a family's application that are left: what a match gives
+    (setf (constr-equalities constr)
+	  (if keep?
+	      '()
+	      (lisp:mapcan
+	       (lambda (e)
+		 (let ((left (cadr e)) (right (caddr e)))
+		   (dolist (d done)
+		     (setf left (substitute-tyvar left (car d) (cdr d)))
+		     (setf right (substitute-tyvar right (car d) (cdr d))))
+		   (resolve-type-1 left '() '#t)
+		   (resolve-type-1 right '() '#t)
+		   (if (or (family-application-ast? left) (family-application-ast? right))
+		       (list (tuple left right))
+		       '())))
+	       equalities)))
     (when (not (null? done))
-      (setf (constr-equalities constr) '())
       (setf (constr-types constr) types)
       (setf (constr-exist-context constr) context)
       (setf (constr-exist-mcontext constr) mcontext)
