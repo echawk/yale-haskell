@@ -78,6 +78,16 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-1.18 | Signatures with gaps (PartialTypeSignatures) | YHS-1.17 | done | (2026-12-30) See `notes/YHS-1.18.md`, `notes/YHS-1.18.review.md`. |
 | YHS-1.19 | Constraints as types, and arithmetic in types | YHS-1.18 | done | (2026-12-30) See `notes/YHS-1.19.md`, `notes/YHS-1.19.review.md`. |
 | YHS-1.20 | Small programs in library styles | YHS-1.19 | done | (2026-12-30) See `notes/YHS-1.20.md`, `notes/YHS-1.20.review.md`. |
+| YHS-1.21 | Signatures that decide nothing | YHS-1.20 | done | (2026-12-30) See `notes/YHS-1.21.md`, `notes/YHS-1.21.review.md`. |
+| YHS-1.22 | A class passed as an argument, matched on | YHS-1.21 | done | (2026-12-30) See `notes/YHS-1.22.md`, `notes/YHS-1.22.review.md`. |
+| YHS-1.23 | More programs in library styles | YHS-1.22 | done | (2026-12-30) See `notes/YHS-1.23.md`, `notes/YHS-1.23.review.md`. |
+| YHS-1.24 | Methods at type arguments; superclasses that may be the class | YHS-1.23 | done | (2026-12-30) See `notes/YHS-1.24.md`, `notes/YHS-1.24.review.md`. |
+| YHS-1.25 | Run-time errors, small integers, readers, library edges | YHS-1.24 | done | (2026-12-30) See `notes/YHS-1.25.md`, `notes/YHS-1.25.review.md`. |
+| YHS-1.26 | What every branch needs | YHS-1.25 | done | (2026-12-30) See `notes/YHS-1.26.md`, `notes/YHS-1.26.review.md`. |
+| YHS-1.27 | `*` as a type, and quotes as written | YHS-1.26 | done | (2026-12-30) See `notes/YHS-1.27.md`, `notes/YHS-1.27.review.md`. |
+| YHS-1.28 | Roles | YHS-1.27 | done | (2026-12-30) See `notes/YHS-1.28.md`, `notes/YHS-1.28.review.md`. |
+| YHS-1.29 | A dictionary that is a value | YHS-1.28 | done | (2026-12-30) See `notes/YHS-1.29.md`, `notes/YHS-1.29.review.md`. |
+| YHS-1.30 | withDict, and constraints on types without variables | YHS-1.29 | done | (2026-12-31) See `notes/YHS-1.30.md`, `notes/YHS-1.30.review.md`. |
 | YHS-3.28 | The Bluespec compiler; text encodings and newline modes on handles; Unicode character tests as GHC's | YHS-3.27 | done | See `notes/YHS-3.28.md`, `notes/YHS-1.9.review.md`. |
 | GATE-1 | Milestone 1 gate | YHS-1.1–1.6 | todo | |
 

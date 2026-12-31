@@ -33,7 +33,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   ImplicitParams, ApplicativeDo and QuantifiedConstraints work without the
   modern Prelude (YHS-1.14).
 - **Right programs that were refused** (YHS-1.15): of GHC's own programs that
-  are only compiled, 2,535 of 2,737 are accepted (2,349 before).  Polymorphic
+  are only compiled, 2,537 of 2,737 are accepted (2,349 before).  Polymorphic
   fields in GADT syntax, constraints and equalities in constructors' contexts,
   several standalone derivings of one type, `import Prelude hiding (Monad(..))`
   with the module's own `>>=`, superclasses that decide a type, pattern synonyms
@@ -57,6 +57,24 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   exception it matches; a pattern may stand on a field that carries its own
   constraint; Template Haskell's `isInstance` and `reifyInstances` answer as
   GHC's (YHS-1.20).
+- **Wrong code, mended:** data types whose constructors hold only dictionaries
+  matched the wrong branch (YHS-1.23); a method used at a type argument, and an
+  instance whose context gives a class only by way of two superclasses, could
+  take the wrong dictionary (YHS-1.24); arrays indexed by a derived type did
+  not check their bounds (YHS-1.25); a function that ends in an error could be
+  taken for an endless loop (YHS-1.26).
+- **Wrong programs refused:** signatures with a constraint on a type that
+  nothing decides (YHS-1.21), and `coerce`, newtype deriving and `deriving via`
+  where the roles forbid them; `type role` is enforced (YHS-1.28).
+- **Types:** classes passed as arguments and matched on (YHS-1.22), `*` as a
+  type (YHS-1.27), `withDict` at type variables and constraints on types
+  without variables, `Given Int =>` (YHS-1.30).  A dictionary that is a plain
+  value is computed only when it is needed (YHS-1.29).
+- **Library:** run-time errors, small integers, `read` and `printf` agree with
+  GHC in about 1,500 calls compared; reading a Double is about five times
+  faster (YHS-1.25).
+- **Template Haskell:** `[d| |]` numbers its names and keeps the order written;
+  `do`, tuple sections and record dots stay as written (YHS-1.27).
 - **Library writers' own type errors** (`TypeError`, GHC.TypeLits) are shown
   as written (YHS-1.17).
 - **Safe mode:** `YALE_HASKELL_SAFETY=1` or `3` compiles programs and
