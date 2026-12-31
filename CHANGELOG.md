@@ -70,6 +70,10 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   type (YHS-1.27), `withDict` at type variables and constraints on types
   without variables, `Given Int =>` (YHS-1.30).  A dictionary that is a plain
   value is computed only when it is needed (YHS-1.29).
+- **More programs in library styles** (YHS-1.32): a type family whose equation
+  uses the family itself no longer sends the type checker round for ever;
+  constraints may have sums beside `<=` (`i + 1 <= n`); `cmpNat`, `cmpSymbol`
+  and `cmpChar`.
 - **Library:** run-time errors, small integers, `read` and `printf` agree with
   GHC in about 1,500 calls compared; reading a Double is about five times
   faster (YHS-1.25).

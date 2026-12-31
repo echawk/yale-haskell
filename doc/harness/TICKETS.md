@@ -89,6 +89,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-1.29 | A dictionary that is a value | YHS-1.28 | done | (2026-12-30) See `notes/YHS-1.29.md`, `notes/YHS-1.29.review.md`. |
 | YHS-1.30 | withDict, and constraints on types without variables | YHS-1.29 | done | (2026-12-31) See `notes/YHS-1.30.md`, `notes/YHS-1.30.review.md`. |
 | YHS-1.31 | Temporary directories left by another process | YHS-1.30 | done | (2026-12-31) See `notes/YHS-1.31.md`, `notes/YHS-1.31.review.md`. |
+| YHS-1.32 | Library styles, fourth batch: Traversable of newtypes, families that use themselves, sums in constraints, cmpNat | YHS-1.31 | done | (2026-12-31) See `notes/YHS-1.32.md`, `notes/YHS-1.32.review.md`. |
 | YHS-3.28 | The Bluespec compiler; text encodings and newline modes on handles; Unicode character tests as GHC's | YHS-3.27 | done | See `notes/YHS-3.28.md`, `notes/YHS-1.9.review.md`. |
 | GATE-1 | Milestone 1 gate | YHS-1.1–1.6 | todo | |
 
