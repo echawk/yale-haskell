@@ -104,7 +104,7 @@ instance Eq SomeNat where
 instance Ord SomeNat where
   compare a b = compare (someNatNatural a) (someNatNatural b)
 instance Show SomeNat where
-  showsPrec p n = showParen (p > 10) (showString "SomeNat " . showsPrec 11 (someNatNatural n))
+  showsPrec p n = showsPrec p (someNatNatural n)
 instance Read SomeNat where
   readsPrec p xs = [ (someNatVal a, ys) | (a, ys) <- readsPrec p xs ]
 

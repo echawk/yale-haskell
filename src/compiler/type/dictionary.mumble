@@ -591,6 +591,18 @@
 		       code)))
       def1)))
 
+;;; Whether a signature around the bindings being processed gives CLASS (or
+;;; a subclass) at TYPE.
+(define (enclosing-given-at? class type)
+  (lisp:some (lambda (g)
+	       (and (class? (tuple-2-1 g))
+		    (pair? (tuple-2-2 g))
+		    (null? (cdr (tuple-2-2 g)))
+		    (or (eq? (tuple-2-1 g) class)
+			(memq class (class-super* (tuple-2-1 g))))
+		    (mp-type-equal? (car (tuple-2-2 g)) type)))
+	     (dynamic *given-mp-constraints*)))
+
 (define (process-instantiated-tyvar-1 tycon p deferred decls)
   (let* ((alg (ntycon-tycon tycon))
 	 (edecls (placeholder-enclosing-decls p))
@@ -600,6 +612,11 @@
 		    (method-var-class (method-placeholder-method p))))
 	 (instance (lookup-instance/type alg class tycon)))
     (cond
+     ((and (not instance) (enclosing-given-at? class tycon))
+      ;; given by the signature of a binding around the one being
+      ;; processed (g :: Given Int => ..; g = .. (given :: Int)): left
+      ;; for that one
+      (setf deferred (cons p deferred)))
      ((not instance)
       ;; (a constraint given as an argument, D :: c => D c at D (Show T),
       ;; is seen here first)

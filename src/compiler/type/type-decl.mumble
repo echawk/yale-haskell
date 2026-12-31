@@ -84,6 +84,18 @@
 ;;; The type of each variable is marked as recursive.
 
 (define (type-recursive decls)
+  (with-enclosing-givens (lambda () (type-recursive-1 decls))))
+
+;;; The constraints given where THUNK's binding is: those of the bindings
+;;; around it, which its own are added to while it is checked.
+(define (with-enclosing-givens thunk)
+  (dynamic-let ((*given-mp-constraints*
+		 (if (null? (dynamic *enclosing-decls*))
+		     '()
+		     (dynamic *given-mp-constraints*))))
+    (funcall thunk)))
+
+(define (type-recursive-1 decls)
   (let ((old-ng (dynamic *non-generic-tyvars*))
 	(old-placeholders (dynamic *placeholders*))
 	(all-vars '())
@@ -163,7 +175,6 @@
 			    "The two sides of this definition have different types."
 			    "Left" lhs-type "Right" rhs-type))))))
        (setf (dynamic *non-generic-tyvars*) old-ng)
-       (setf (dynamic *given-mp-constraints*) '())
        (let ((sig-contexts (check-user-signatures all-vars)))
 	 (retry-family-equalities/given)
 	 (restrict-stuck-family-tyvars all-vars decls)
@@ -273,6 +284,10 @@
        (eq? (def-module (car vars)) '|Main|)))
 
 (define (type-non-recursive decl . signed?)
+  (with-enclosing-givens
+    (lambda () (type-non-recursive-1 decl (and (pair? signed?) (car signed?))))))
+
+(define (type-non-recursive-1 decl signed?)
  (remember-context decl
   (fresh-type lhs-type
     (let ((old-placeholders (dynamic *placeholders*))
@@ -313,7 +328,7 @@
 			      (dynamic *given-mp-constraints*)))
 		     (*non-generic-tyvars* (append (map (function tuple-2-2) scoped)
 						   (dynamic *non-generic-tyvars*))))
-	(let ((rhs-type (if (and (pair? signed?) (car signed?)
+	(let ((rhs-type (if (and signed?
 				 (var-signature (car all-vars)))
 			    (type-decl-rhs/at-signature decl all-vars)
 			    (type-decl-rhs decl))))
@@ -328,7 +343,6 @@
 	  (type-unify lhs-type io
 	    (type-mismatch decl "`main' must be an IO action."
 			   "Expected" io "Actual" lhs-type))))
-      (setf (dynamic *given-mp-constraints*) '())
       (check-user-signatures all-vars)
       (retry-family-equalities/given)
       (restrict-stuck-family-tyvars all-vars (list decl))
@@ -903,6 +917,13 @@
 ;;; The instance the body was checked against (existentials.mumble's
 ;;; shared-signature-instance), its variables still distinct variables
 ;;; (else the signature is too general), or a new one.
+(define (closed-ntype? type)
+  (let ((type (prune type)))
+    (cond ((ntycon? type) (every (function closed-ntype?) (ntycon-args type)))
+	  ((ntyapp? type) (and (closed-ntype? (ntyapp-fun type))
+			       (every (function closed-ntype?) (ntyapp-args type))))
+	  (else '#f))))
+
 ;;; The constraints at whole types (Sat [a]) that the signatures of VARS
 ;;; give, at their scoped instances: for bodies typed with those.
 (define (scoped-signature-givens vars)
@@ -911,7 +932,12 @@
      (let ((sig    (var-signature v))
 	   (tyvars (scoped-instance-tyvars v)))
        (if (or (not sig) (null? tyvars))
-	   '()
+	   ;; (those on types without variables need none: Given String)
+	   (if (and (gtype? sig) (pair? (gtype-mcontext sig)))
+	       (lisp:remove-if-not
+		(lambda (g) (every (function closed-ntype?) (cdr g)))
+		(gtype-mcontext sig))
+	       '())
 	   (let ((givens (gtype-mcontext-at sig tyvars)))
 	     (append givens (equality-class-givens sig tyvars givens))))))
    vars))

@@ -1800,11 +1800,14 @@
 	       (setf (placeholder-exp p)
 		     (mp-dict-use p (cfam-given-component p class types decls)))
 	       deferred)
-      ;; given by a constraint variable's constraint (withDict @(Given
+	      ;; given by a constraint variable's constraint (withDict @(Given
 	      ;; T) t (f x), f :: Given T => ..)
 	      ((and (null? (cdr types))
 		    (null? (cdr (class-tyvars class)))
-		    (ntycon? (prune (car types)))
+		    (or (ntycon? (prune (car types)))
+			(and (ntyvar? (prune (car types)))
+			     (not (context-implies? (ntyvar-context (prune (car types)))
+						    (list class)))))
 		    (cfam-given-component p class types decls))
 	       (setf (placeholder-exp p)
 		     (mp-dict-use p (cfam-given-component p class types decls)))
