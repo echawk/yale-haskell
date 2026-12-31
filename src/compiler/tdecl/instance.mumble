@@ -1456,13 +1456,36 @@
 	   (not (instance-context-gives? inst super))
 	   (let ((super-inst (lookup-instance (instance-algdata inst) super)))
 	     (and super-inst
-		  (not (null? (instance-mcontext super-inst)))
+		  (or (not (null? (instance-mcontext super-inst)))
+		      ;; ((Show a, Ord a) => Show (Poly a) beside Num a =>
+		      ;; Num (Poly a))
+		      (needs-more-context? super-inst inst))
 		  ;; (Num (f a) => Num (Alt f a), Data.Monoid's: Num gives
 		  ;; no Eq in modern modules, as in GHC)
 		  (every (lambda (c)
 			   (eq? (class-ref-class (mp-context-class c))
 				(core-symbol "Num")))
 			 (instance-mcontext inst)))))))
+
+;;; Whether SUPER-INST, at the same type as INST, has a class in its context
+;;; that INST's does not give.
+(define (needs-more-context? super-inst inst)
+  (and (null? (instance-head-args super-inst))
+       (null? (instance-head-args inst))
+       (eqv? (length (instance-tyvars super-inst)) (length (instance-tyvars inst)))
+       (lisp:some
+	(lambda (c)
+	  (let ((i (lisp:position (context-tyvar c) (instance-tyvars super-inst)))
+		(class (class-ref-class (context-class c))))
+	    (and i
+		 (not (lisp:some
+		       (lambda (c2)
+			 (let ((class2 (class-ref-class (context-class c2))))
+			   (and (eq? (context-tyvar c2) (list-ref (instance-tyvars inst) i))
+				(or (eq? class2 class)
+				    (memq class (class-super* class2))))))
+		       (instance-context inst))))))
+	(instance-context super-inst))))
 
 ;;; Whether a constraint of INST's context, or a superclass of one, is of
 ;;; class SUPER.
