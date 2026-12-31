@@ -1040,8 +1040,10 @@
        (if (null? (class-method-vars class))
 	   (value-dictionary-class? (car (class-super* class)))
 	   (let* ((sig  (method-var-method-signature (car (class-method-vars class))))
-		  (type (signature-type sig)))
-	     (and (null? (signature-context sig))
+		  ;; (not a signature after an error in the class)
+		  (type (and (is-type? 'signature sig) (signature-type sig))))
+	     (and type
+		  (null? (signature-context sig))
 		  (null? (signature-mcontext sig))
 		  (not (forall-type? type))
 		  (let ((type (if (and (tycon? type) (synonym? (tycon-def type))

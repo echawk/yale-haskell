@@ -476,7 +476,7 @@
 		    (or (eq? (tuple-2-1 g) class)
 			(and (class? (tuple-2-1 g))
 			     (memq class (class-super* (tuple-2-1 g)))))
-		    (let ((given (prune (car (tuple-2-2 g)))))
+		    (let ((given (prune (expand-ntype-synonym (prune (car (tuple-2-2 g)))))))
 		      (and (ntycon? given)
 			   (eq? (ntycon-tycon given) (ntycon-tycon type))
 			   (eqv? (length (ntycon-args given)) (length (ntycon-args type)))
