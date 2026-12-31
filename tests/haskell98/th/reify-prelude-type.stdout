@@ -1,1 +1,1 @@
-TyConI (DataD [ / forall a . a -> GHC.Internal.Maybe.Maybe a
+TyConI (DataD [ / forall (a_0 :: *) . a_0 %1 -> GHC.Internal.Maybe.Maybe a_0

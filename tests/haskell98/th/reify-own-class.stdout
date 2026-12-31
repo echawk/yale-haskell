@@ -1,4 +1,4 @@
-ClassI (ClassD [AppT (ConT GHC.Internal.Show.Show) (VarT a)] Main.Pretty [PlainTV a BndrReq] [] [SigD Main.pretty (AppT (AppT ArrowT (VarT a)) (ConT GHC.Internal.Base.String)),SigD Main.prettyList (AppT (AppT ArrowT (AppT ListT (VarT a))) (ConT GHC.Internal.Base.String))]) [InstanceD Nothing [] (AppT (ConT Main.Pretty) (ConT Main.T)) [],InstanceD Nothing [] (AppT (ConT Main.Pretty) (ConT GHC.Internal.Types.Bool)) []]
-instance Main.Pretty Main.T
+ClassI (ClassD [AppT (ConT GHC.Internal.Show.Show) (VarT a_0)] Main.Pretty [KindedTV a_0 BndrReq StarT] [] [SigD Main.pretty (AppT (AppT ArrowT (VarT a_0)) (ConT GHC.Internal.Base.String)),SigD Main.prettyList (AppT (AppT ArrowT (AppT ListT (VarT a_0))) (ConT GHC.Internal.Base.String))]) [InstanceD Nothing [] (AppT (ConT Main.Pretty) (ConT GHC.Internal.Types.Bool)) [],InstanceD Nothing [] (AppT (ConT Main.Pretty) (ConT Main.T)) []]
 instance Main.Pretty GHC.Internal.Types.Bool
+instance Main.Pretty Main.T
 1

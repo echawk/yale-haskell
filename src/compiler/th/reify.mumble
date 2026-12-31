@@ -134,9 +134,7 @@
 		 (and frag
 		      (walk-modules (list frag)
 			(lambda ()
-			  (lisp:some (lambda (k)
-				       (let ((d (resolve-toplevel-name k)))
-					 (and d (not (eq? d *undefined-def*)) d)))
+			  (lisp:some (lambda (k) (reify-kept (resolve-toplevel-name k) keys))
 				     keys))))
 		 (reify-find keys *prelude-core-symbols*)
 		 (reify-builtin occ)
@@ -148,9 +146,7 @@
 			    '(|PreludeModern| |Prelude| |PreludeCore|)))))
 	  ((string-starts? "GHC.Internal." modname)
 	   (or (reify-builtin occ)
-	       (lisp:some (lambda (k)
-			    (let ((d (th-global-name-def modname k)))
-			      (and d (not (eq? d *undefined-def*)) d)))
+	       (lisp:some (lambda (k) (reify-kept (th-global-name-def modname k) keys))
 			  keys)))
 	  (else
 	   (let ((m (table-entry *modules* (string->symbol modname)))
@@ -161,7 +157,8 @@
 		      (walk-modules (list frag)
 			(lambda ()
 			  (lisp:some (lambda (key)
-				       (resolve-toplevel-name (qualified-key modname key)))
+				       (reify-kept (resolve-toplevel-name (qualified-key modname key))
+						   keys))
 				     keys))))
 		 ;; a module not loaded here, or one whose name only GHC's
 		 ;; library has (GHC.Types.Int, GHC.Maybe.Maybe): the
@@ -192,10 +189,16 @@
 (define (reify-find keys table)
   (if (null? keys)
       '#f
-      (let ((def (table-entry table (car keys))))
-	(if (and def (not (eq? def *undefined-def*)))
-	    def
-	    (reify-find (cdr keys) table)))))
+      (or (reify-kept (table-entry table (car keys)) keys)
+	  (reify-find (cdr keys) table))))
+
+;;; DEF, if it is what a name with KEYS can mean: a type's name, which has
+;;; two, is not the constructor's (Compose).
+(define (reify-kept def keys)
+  (and def
+       (not (eq? def *undefined-def*))
+       (not (and (con? def) (pair? keys) (pair? (cdr keys))))
+       def))
 
 (define (reify-builtin occ)
   (cond ((string=? occ "List") (core-symbol "List"))
@@ -211,14 +214,18 @@
 	((and (synonym? def) (synonym-family? def)) (reify-family def))
 	((synonym? def)
 	 (if (synonym-body def)
-	     (lisp:format lisp:nil "(tycon (syn ~A (~{~S~^ ~}) ~A))"
+	     (lisp:format lisp:nil "(tycon (syn ~A ~A ~A))"
 		     (reify-name def "tc")
-		     (map (function symbol->string) (synonym-args def))
+		     (reify-binders (synonym-args def)
+				    (parameter-kinds (tycon-def-kind def)))
 		     (reify-ast-type (synonym-body def)))
 	     "(unsupported \"type families\")"))
 	((con? def)
 	 (lisp:format lisp:nil "(datacon ~A ~A ~A)" (reify-name def "d")
-		 (reify-gtype (con-signature def) '())
+		 (dynamic-let ((*linear-arrows*
+				(length (arrow-argument-types
+					 (gtype-type (con-signature def))))))
+		   (reify-gtype (con-signature def) '()))
 		 (reify-name (con-alg def) "tc")))
 	((class? def) (reify-class def))
 	((var? def)
@@ -309,7 +316,9 @@
 	(named? (lambda (ref) (eq? (class-ref-name ref) name))))
     (if (not mod)
 	'()
-	(append
+	;; (the last first, as GHC has them)
+	(reverse
+	 (append
 	 (lisp:mapcan (lambda (i)
 			(if (funcall named? (instance-decl-class i))
 			    (list (reify-instance
@@ -329,15 +338,14 @@
 				   class (list (reify-ast-type (data-decl-simple dd)))
 				   '() '()))
 			    '()))
-		      (module-algdatas mod))))))
+		      (module-algdatas mod)))))))
 
 ;;; A class: (class NAME (TV ..) (SUPER ..) ((METHOD TYPE) ..) (INST ..)).
 (define (reify-class def)
-  (lisp:format lisp:nil "(class ~A (~{~S~^ ~}) (~{~A~^ ~}) (~{~A~^ ~}) (~{~A~^ ~}))"
+  (lisp:format lisp:nil "(class ~A ~A (~{~A~^ ~}) (~{~A~^ ~}) (~{~A~^ ~}))"
 	  (reify-name def "tc")
-	  (if (mp-class? def)
-	      (map (function symbol->string) (class-tyvars def))
-	      (list (symbol->string (class-tyvar def))))
+	  (reify-binders (if (mp-class? def) (class-tyvars def) (list (class-tyvar def)))
+			 (class-kinds def))
 	  (map (lambda (c) (reify-name c "tc")) (class-super def))
 	  (lisp:mapcan (lambda (m)
 			 (let ((ty (var-type m)))
@@ -383,12 +391,37 @@
 ;;; arguments of its result type map them back.
 
 (define (reify-algdata def)
-  (let ((tyvars (map (function symbol->string) (algdata-tyvars def)))
+  (let ((tyvars (reify-binders (algdata-tyvars def)
+			       (parameter-kinds (tycon-def-kind def))))
 	(cons (map (lambda (c) (reify-con c (algdata-tyvars def)))
 		   (algdata-constrs def))))
     (if (and (algdata-newtype? def) (not (null? cons)))
-	(lisp:format lisp:nil "(newtype ~A (~{~S~^ ~}) ~A)" (reify-name def "tc") tyvars (car cons))
-	(lisp:format lisp:nil "(data ~A (~{~S~^ ~}) (~{~A~^ ~}))" (reify-name def "tc") tyvars cons))))
+	(lisp:format lisp:nil "(newtype ~A ~A ~A)" (reify-name def "tc") tyvars (car cons))
+	(lisp:format lisp:nil "(data ~A ~A (~{~A~^ ~}))" (reify-name def "tc") tyvars cons))))
+
+;;; Type variables with their kinds, as far as those are known: (TV ..), a
+;;; TV "a" or (kinded "a" KIND), a KIND * or (-> KIND KIND).
+(define (reify-binders tyvars kinds)
+  (lisp:format lisp:nil "(~{~A~^ ~})"
+	  (map (lambda (v)
+		 (let ((k (if (null? kinds) '#f (kind-description (pop kinds)))))
+		   (if k
+		       (lisp:format lisp:nil "(kinded ~S ~A)" (symbol->string v) k)
+		       (lisp:format lisp:nil "~S" (symbol->string v)))))
+	       tyvars)))
+
+(define (kind-description k)
+  (cond ((eq? k '*) "*")
+	((pair? k)
+	 (let ((from (kind-description (cadr k)))
+	       (to (kind-description (caddr k))))
+	   (and from to (lisp:format lisp:nil "(-> ~A ~A)" from to))))
+	(else '#f)))
+
+(define (parameter-kinds kind)
+  (if (pair? kind)
+      (cons (cadr kind) (parameter-kinds (caddr kind)))
+      '()))
 
 (define (reify-con con tyvars)
   (let* ((g (con-signature con))
@@ -427,6 +460,7 @@
 ;;; A gtype: forall its variables, its context => its type.
 (define (reify-gtype g names)
   (let* ((n (length (gtype-context g)))
+	 (kinds (gtype-variable-kinds g))
 	 (vars '())
 	 (preds '()))
     (dotimes (i n)
@@ -438,12 +472,50 @@
     (let ((type (reify-ntype (gtype-type g) names)))
       (if (null? vars)
 	  type
-	  (lisp:format lisp:nil "(forall (~{~S~^ ~}) (~{~A~^ ~}) ~A)"
-		  (reverse vars) (reverse preds) type)))))
+	  (lisp:format lisp:nil "(forall ~A (~{~A~^ ~}) ~A)"
+		  (reify-binders (map (function string->symbol) (reverse vars)) kinds)
+		  (reverse preds) type)))))
+
+;;; The kinds of the variables of G, in order, from what the type is made of.
+(define (gtype-variable-kinds g)
+  (let ((kinds (new-kind-vars (length (gtype-context g)))))
+    (dolist2 (classes (gtype-context g)) (k kinds)
+      (dolist (class classes)
+	(when (and (class? class) (pair? (class-kinds class)))
+	  (unify-kinds k (car (class-kinds class))))))
+    (unify-kinds (ntype-kind (gtype-type g) kinds) '*)
+    (map (function settled-kind) kinds)))
+
+(define (ntype-kind ty kinds)
+  (let ((ty (prune ty)))
+    (cond ((gtyvar? ty)
+	   (if (< (gtyvar-varnum ty) (length kinds))
+	       (list-ref kinds (gtyvar-varnum ty))
+	       '?))
+	  ((ntycon? ty)
+	   (kind-of-application (tycon-def-kind-now (ntycon-tycon ty))
+				(map (lambda (a) (ntype-kind a kinds)) (ntycon-args ty))))
+	  ((ntyapp? ty)
+	   (kind-of-application (ntype-kind (ntyapp-fun ty) kinds)
+				(map (lambda (a) (ntype-kind a kinds)) (ntyapp-args ty))))
+	  ((gtype? ty) '*)
+	  (else '?))))
+
+;;; How many arrows more of the type being described are a constructor's,
+;;; which GHC gives as linear ones (a %1 -> Maybe a).
+(define *linear-arrows* 0)
 
 (define (reify-ntype ty names)
   (let ((ty (prune ty)))
-    (cond ((gtyvar? ty) (lisp:format lisp:nil "(var ~S)" (gtyvar-name (gtyvar-varnum ty) names)))
+    (cond ((and (> (dynamic *linear-arrows*) 0) (ntycon? ty)
+		(eq? (ntycon-tycon ty) (core-symbol "Arrow")))
+	   (let ((n (dynamic *linear-arrows*)))
+	     (reify-apply "(larrow)"
+			  (list (dynamic-let ((*linear-arrows* 0))
+				  (reify-ntype (car (ntycon-args ty)) names))
+				(dynamic-let ((*linear-arrows* (1- n)))
+				  (reify-ntype (cadr (ntycon-args ty)) names))))))
+	  ((gtyvar? ty) (lisp:format lisp:nil "(var ~S)" (gtyvar-name (gtyvar-varnum ty) names)))
 	  ((ntycon? ty)
 	   (reify-apply (reify-tycon (ntycon-tycon ty))
 			(map (lambda (a) (reify-ntype a names)) (ntycon-args ty))))
@@ -488,16 +560,20 @@
 		(reify-tycon def))
 	    (map (function reify-ast-type) (tycon-args ty)))))
 	((forall-type? ty)
-	 (reify-ast-forall (forall-type-tyvars ty) (forall-type-context ty)
-			   (forall-type-mcontext ty) (reify-ast-type (forall-type-type ty))))
+	 (with-own-kinds (forall-type-tyvars ty) (forall-type-context ty)
+			 (list (forall-type-type ty))
+	   (lambda ()
+	     (reify-ast-forall (forall-type-tyvars ty) (own-kinds-now (forall-type-tyvars ty))
+			       (forall-type-context ty) (forall-type-mcontext ty)
+			       (reify-ast-type (forall-type-type ty))))))
 	(else "(var \"t\")")))
 
 ;;; TYPE (described) under a forall and a context, if it has either.
-(define (reify-ast-forall tyvars context mcontext type)
+(define (reify-ast-forall tyvars kinds context mcontext type)
   (if (and (null? tyvars) (null? context) (null? mcontext))
       type
-      (lisp:format lisp:nil "(forall (~{~S~^ ~}) (~{~A~^ ~}~{ ~A~}) ~A)"
-	      (map (function symbol->string) tyvars)
+      (lisp:format lisp:nil "(forall ~A (~{~A~^ ~}~{ ~A~}) ~A)"
+	      (reify-binders tyvars kinds)
 	      (map (function reify-ast-context) context)
 	      (map (function reify-mp-context) mcontext)
 	      type)))
@@ -530,8 +606,11 @@
 		     (lisp:remove-if (lambda (v) (memq v bound))
 				     (lisp:remove-duplicates (ast-tyvar-names type) :from-end '#t))
 		     (signature-foralls sig))))
-    (reify-ast-forall tyvars (signature-context sig) (signature-mcontext sig)
-		      (reify-ast-type type))))
+    (with-own-kinds tyvars (signature-context sig) (list type)
+      (lambda ()
+	(reify-ast-forall tyvars (own-kinds-now tyvars)
+			  (signature-context sig) (signature-mcontext sig)
+			  (reify-ast-type type))))))
 
 ;;; An unresolved type constructor of the splicing module's declarations,
 ;;; through the module's imports when it can be (pandoc-types' Meta's
@@ -587,10 +666,9 @@
 			    (module-synonyms mod))
 		 (lisp:some (lambda (sd)
 			      (and (memq (tycon-name (synonym-decl-simple sd)) (list sym csym))
-				   (lisp:format lisp:nil "(tycon (syn ~A (~{~S~^ ~}) ~A))"
+				   (lisp:format lisp:nil "(tycon (syn ~A ~A ~A))"
 					   (same-module-name mod "tc" occ)
-					   (map (function symbol->string)
-						(simple-tyvar-list (synonym-decl-simple sd)))
+					   (reify-own-binders (synonym-decl-simple sd) mod)
 					   (reify-ast-type (synonym-decl-body sd)))))
 			    (module-synonyms mod))
 		 (lisp:some (lambda (cd)
@@ -631,7 +709,7 @@
 			  (lisp:format lisp:nil "(var ~A ~A)"
 				  (same-module-name mod "v" occ)
 				  (reify-data-function
-				   dd (list (reify-data-type dd))
+				   dd '#f (list (reify-data-type dd))
 				   (reify-ast-type (tuple-2-1 (list-ref (constr-types c) i))))))))
 		 (data-decl-constrs dd)))
 	      (module-algdatas mod)))
@@ -648,9 +726,9 @@
 					(class-decl-class-vars cd)))
 			      (class (reify-class-name
 				      (class-ref-name (class-decl-class cd)))))
-			  (lisp:format lisp:nil "(classop ~A (forall (~{~S~^ ~}) (~A) ~A) ~A)"
+			  (lisp:format lisp:nil "(classop ~A (forall ~A (~A) ~A) ~A)"
 				  (same-module-name mod "v" occ)
-				  (map (function symbol->string) vars)
+				  (reify-binders vars (own-class-kinds cd vars))
 				  (reify-apply (lisp:format lisp:nil "(con ~A)" class)
 					       (map (function reify-type-variable) vars))
 				  (reify-ast-signature (signdecl-signature d) vars)
@@ -673,12 +751,12 @@
 ;;; their signatures give them, its instances the module's.
 (define (reify-class-decl cd occ mod)
   (let ((name (class-ref-name (class-decl-class cd))))
-    (lisp:format lisp:nil "(class ~A (~{~S~^ ~}) (~{~A~^ ~}) (~{~A~^ ~}) (~{~A~^ ~}))"
+    (lisp:format lisp:nil "(class ~A ~A (~{~A~^ ~}) (~{~A~^ ~}) (~{~A~^ ~}))"
 	    (same-module-name mod "tc" occ)
-	    (map (function symbol->string)
-		 (if (null? (class-decl-class-vars cd))
-		     (list (class-decl-class-var cd))
-		     (class-decl-class-vars cd)))
+	    (let ((vars (if (null? (class-decl-class-vars cd))
+			    (list (class-decl-class-var cd))
+			    (class-decl-class-vars cd))))
+	      (reify-binders vars (own-class-kinds cd vars)))
 	    (map (lambda (c)
 		   (reify-class-name (class-ref-name (context-class c))))
 		 (class-decl-super-classes cd))
@@ -723,12 +801,134 @@
 
 (define (reify-data-decl dd mod)
   (let* ((simple (data-decl-simple dd))
-	 (tyvars (map (function symbol->string) (simple-tyvar-list simple)))
+	 (tyvars (reify-own-binders simple mod))
 	 (cons (map (lambda (c) (reify-constr c mod)) (data-decl-constrs dd)))
 	 (name (same-module-name mod "tc" (simple-occ simple))))
     (if (and (data-decl-newtype? dd) (not (null? cons)))
-	(lisp:format lisp:nil "(newtype ~A (~{~S~^ ~}) ~A)" name tyvars (car cons))
-	(lisp:format lisp:nil "(data ~A (~{~S~^ ~}) (~{~A~^ ~}))" name tyvars cons))))
+	(lisp:format lisp:nil "(newtype ~A ~A ~A)" name tyvars (car cons))
+	(lisp:format lisp:nil "(data ~A ~A (~{~A~^ ~}))" name tyvars cons))))
+
+;;; The kinds of the parameters of a type that the module whose splice runs
+;;; declares, found from the declaration, as the type checker has not seen
+;;; it yet (tdecl/kinds.mumble finds those of whole groups later).
+(define (reify-own-binders simple mod)
+  (reify-binders (simple-tyvar-list simple)
+		 (map (function own-parameter-kind)
+		      (own-type-kinds (tycon-name simple) mod))))
+
+;;; (without PolyKinds, one that nothing decides is *)
+(define (own-parameter-kind k)
+  (let ((k (settled-kind k)))
+    (if (and (eq? k '?) (not (module-extension? "PolyKinds")))
+	'*
+	k)))
+
+(define *own-kinds* '())	; the types begun: ((name . parameters' kinds) ..)
+(define *own-kind-env* '())	; ((type variable . kind) ..)
+
+;;; THUNK with the kinds of TYVARS that CONTEXT and TYPES, which are of kind
+;;; *, give them.
+(define (with-own-kinds tyvars context types thunk)
+  (dynamic-let ((*own-kind-env* (append (map (lambda (v) (cons v (new-kind-var))) tyvars)
+					(dynamic *own-kind-env*))))
+    (dolist (c context)
+      (own-context-kind c))
+    (dolist (ty types)
+      (unify-kinds (own-kind ty) '*))
+    (funcall thunk)))
+
+(define (own-context-kind c)
+  (let* ((v (context-tyvar c))
+	 (name (class-ref-name (context-class c)))
+	 (def (and (not (reify-own-type? name))
+		   (reify-lookup "tc" "" (remove-con-prefix/maybe (symbol->string name))))))
+    (when (and (symbol? v) def (class? def) (pair? (class-kinds def)))
+      (unify-kinds (own-tyvar-kind v) (car (class-kinds def))))))
+
+(define (own-tyvar-kind v)
+  (let ((b (assq v (dynamic *own-kind-env*))))
+    (if b (cdr b) '?)))
+
+(define (own-kinds-now tyvars)
+  (map (lambda (v) (own-parameter-kind (own-tyvar-kind v))) tyvars))
+
+(define (own-type-kinds name mod)
+  (let ((begun (assq name (dynamic *own-kinds*)))
+	(dd (lisp:find name (module-algdatas mod)
+		       :key (lambda (d) (tycon-name (data-decl-simple d)))))
+	(sd (lisp:find name (module-synonyms mod)
+		       :key (lambda (d) (tycon-name (synonym-decl-simple d))))))
+    (cond (begun (cdr begun))
+	  ((and (not dd) (not sd)) '())
+	  (else
+	   (let* ((vars (simple-tyvar-list
+			 (if dd (data-decl-simple dd) (synonym-decl-simple sd))))
+		  (kinds (new-kind-vars (length vars))))
+	     (dynamic-let ((*own-kinds* (cons (cons name kinds) (dynamic *own-kinds*)))
+			   (*own-kind-env* (map (function cons) vars kinds)))
+	       (cond (dd
+		      (dolist (c (data-decl-constrs dd))
+			;; (a GADT's constructor has variables of its own)
+			(when (not (constr-gadt-result c))
+			  (with-constr-kinds c (lambda () '#f)))))
+		     ((not (synonym-decl-family? sd))
+		      (own-kind (synonym-decl-body sd)))))
+	     kinds)))))
+
+;;; THUNK with the kinds of the variables that constructor C has of its own.
+(define (with-constr-kinds c thunk)
+  (with-own-kinds (constr-exist-tyvars c) (constr-exist-context c)
+		  (append (map (function tuple-2-1) (constr-types c))
+			  (if (constr-gadt-result c) (list (constr-gadt-result c)) '()))
+		  thunk))
+
+(define (own-class-kinds cd vars)
+  (with-own-kinds vars (if (null? (cdr vars)) (class-decl-super-classes cd) '()) '()
+    (lambda ()
+      (dolist (d (class-decl-decls cd))
+	(when (signdecl? d)
+	  (let* ((sig (signdecl-signature d))
+		 (type (signature-type sig)))
+	    (with-own-kinds (lisp:remove-if (lambda (v) (memq v vars)) (ast-tyvar-names type))
+			    (signature-context sig) (list type)
+	      (lambda () '#f)))))
+      (own-kinds-now vars))))
+
+(define (own-kind type)
+  (cond ((tyvar? type) (own-tyvar-kind (tyvar-name type)))
+	((tyapp? type)
+	 (own-kind-applied (own-kind (tyapp-fun type)) (tyapp-args type)))
+	((forall-type? type)
+	 (with-own-kinds (forall-type-tyvars type) (forall-type-context type)
+			 (list (forall-type-type type))
+	   (lambda () '*)))
+	((tycon? type)
+	 (own-kind-applied
+	  (let ((def (reify-resolve-tycon type)))
+	    (if (and def (not (eq? def *undefined-def*)))
+		(tycon-def-kind-now def)
+		(let ((kinds (own-type-kinds (tycon-name type) (dynamic *splice-parent*))))
+		  (if (null? kinds)
+		      '?
+		      (kinds->kind kinds '*)))))
+	  (tycon-args type)))
+	(else '?)))
+
+(define (own-kind-applied kind args)
+  (kind-of-application kind (map (function own-kind) args)))
+
+(define (kind-of-application kind kinds)
+  (dolist (ka kinds)
+    (let ((k (prune-kind kind)))
+      (cond ((vector? k)
+	     (let ((kr (new-kind-var)))
+	       (unify-kinds k (kind-arrow ka kr))
+	       (setf kind kr)))
+	    ((pair? k)
+	     (unify-kinds ka (cadr k))
+	     (setf kind (caddr k)))
+	    (else (setf kind '?)))))
+  kind)
 
 (define (reify-constr c mod)
   (let ((name (same-module-name mod "d" (remove-con-prefix
@@ -753,13 +953,17 @@
 
 ;;; An existential constructor's forall and context, a GADT one's result.
 (define (reify-constr-forall c con)
+  (with-constr-kinds c (lambda () (reify-constr-forall-1 c con))))
+
+(define (reify-constr-forall-1 c con)
   (let ((con (if (constr-gadt-result c)
 		 (lisp:format lisp:nil "(gadt ~A ~A)" con (reify-ast-type (constr-gadt-result c)))
 		 con)))
     (if (and (null? (constr-exist-tyvars c)) (null? (constr-exist-context c)))
 	con
-	(lisp:format lisp:nil "(forallc (~{~S~^ ~}) (~{~A~^ ~}) ~A)"
-		(map (function symbol->string) (constr-exist-tyvars c))
+	(lisp:format lisp:nil "(forallc ~A (~{~A~^ ~}) ~A)"
+		(reify-binders (constr-exist-tyvars c)
+			       (own-kinds-now (constr-exist-tyvars c)))
 		(map (function reify-ast-context) (constr-exist-context c))
 		con))))
 
@@ -772,9 +976,24 @@
 
 ;;; A constructor's type from its declaration: its fields -> T a ...
 (define (reify-constr-type dd c)
-  (reify-data-function dd
-		       (map (lambda (tt) (reify-ast-type (tuple-2-1 tt))) (constr-types c))
-		       (reify-data-type dd)))
+  (if (constr-gadt-result c)
+      ;; (its own variables, not the declaration's)
+      (with-constr-kinds c
+	(lambda ()
+	  (reify-ast-forall (constr-exist-tyvars c) (own-kinds-now (constr-exist-tyvars c))
+			    (constr-exist-context c) '()
+			    (reify-function "(larrow)"
+			      (map (lambda (tt) (reify-ast-type (tuple-2-1 tt)))
+				   (constr-types c))
+			      (reify-ast-type (constr-gadt-result c))))))
+      (reify-data-function dd c
+			   (map (lambda (tt) (reify-ast-type (tuple-2-1 tt))) (constr-types c))
+			   (reify-data-type dd))))
+
+(define (reify-function arrow args result)
+  (dolist (a (reverse args))
+    (setf result (lisp:format lisp:nil "(app (app ~A ~A) ~A)" arrow a result)))
+  result)
 
 (define (reify-type-variable v)
   (lisp:format lisp:nil "(var ~S)" (symbol->string v)))
@@ -787,13 +1006,18 @@
 						(simple-occ simple)))
 		 (map (function reify-type-variable) (simple-tyvar-list simple)))))
 
-;;; ARGS -> RESULT, descriptions, over the variables of DD.
-(define (reify-data-function dd args result)
-  (let ((tyvars (simple-tyvar-list (data-decl-simple dd)))
-	(type result))
-    (dolist (a (reverse args))
-      (setf type (lisp:format lisp:nil "(app (app (arrow) ~A) ~A)" a type)))
-    (if (null? tyvars)
-	type
-	(lisp:format lisp:nil "(forall (~{~S~^ ~}) () ~A)"
-		(map (function symbol->string) tyvars) type))))
+;;; ARGS -> RESULT, descriptions, over the variables of DD, and those of its
+;;; constructor C where C is not #f: the function that C is.
+(define (reify-data-function dd c args result)
+  (let* ((name (tycon-name (data-decl-simple dd)))
+	 (tyvars (simple-tyvar-list (data-decl-simple dd)))
+	 (kinds (map (function own-parameter-kind)
+		     (own-type-kinds name (dynamic *splice-parent*))))
+	 (type (reify-function (if c "(larrow)" "(arrow)") args result)))
+    (if c
+	(with-constr-kinds c
+	  (lambda ()
+	    (reify-ast-forall (append tyvars (constr-exist-tyvars c))
+			      (append kinds (own-kinds-now (constr-exist-tyvars c)))
+			      (constr-exist-context c) '() type)))
+	(reify-ast-forall tyvars kinds '() '() type))))
