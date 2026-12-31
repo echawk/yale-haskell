@@ -1118,7 +1118,21 @@
 ;;; makes bytecodes, where a tail call takes stack (a loop of a million turns
 ;;; is a stack overflow) and a big case is refused ("Too large jump").
 
-(define *code-file-count* 0)
+;;; A new directory of this process's own for temporary files.  One left by
+;;; a killed process with the same number, perhaps another user's, is passed
+;;; over.
+
+(define *temporary-directory-count* 0)
+
+(define (new-temporary-directory kind)
+  (let ((dir (lisp:merge-pathnames
+	      (lisp:format lisp:nil "yale-haskell-~A~A~A/"
+			   (host-pid) kind (incf *temporary-directory-count*))
+	      (lisp:funcall
+	       (lisp:find-symbol "TEMPORARY-DIRECTORY" "UIOP")))))
+    (if (lisp:nth-value 1 (lisp:ensure-directories-exist dir))
+	dir
+	(new-temporary-directory kind))))
 
 (define (load-code-in-core code compile? quality chunk-size)
   #+sbcl (declare (ignore compile?))
@@ -1132,11 +1146,7 @@
 	(call-with-ieee-floats (lambda () (eval code compile?))))))
 
 (define (load-code-through-file code quality chunk-size)
-  (let* ((dir   (lisp:merge-pathnames
-		 (lisp:format lisp:nil "yale-haskell-~A-code~A/"
-			      (host-pid) (incf *code-file-count*))
-		 (lisp:funcall
-		  (lisp:find-symbol "TEMPORARY-DIRECTORY" "UIOP"))))
+  (let* ((dir   (new-temporary-directory "-code"))
 	 (file  (simple-string-of
 		 (lisp:namestring
 		  (lisp:merge-pathnames

@@ -446,19 +446,18 @@
 	     '#t)))))
 
 (define (repl-scratch-file)
-  (let ((dir  (lisp:merge-pathnames
-	       (lisp:format lisp:nil "yale-haskell-~A/" (host-pid))
-	       (lisp:funcall (lisp:find-symbol "TEMPORARY-DIRECTORY" "UIOP")))))
-    ;; a new name each time: the unit cache goes by file name and date
-    ;; (to the second), so a file rewritten at once would look unchanged
-    (incf *repl-scratch-count*)
-    (simple-string-of
-     (lisp:namestring
-      (lisp:ensure-directories-exist
-       (lisp:merge-pathnames (lisp:format lisp:nil "Scratch~A.hs" *repl-scratch-count*)
-			     dir))))))
+  (when (not *repl-scratch-directory*)
+    (setf *repl-scratch-directory* (new-temporary-directory "-repl")))
+  ;; a new name each time: the unit cache goes by file name and date
+  ;; (to the second), so a file rewritten at once would look unchanged
+  (incf *repl-scratch-count*)
+  (simple-string-of
+   (lisp:namestring
+    (lisp:merge-pathnames (lisp:format lisp:nil "Scratch~A.hs" *repl-scratch-count*)
+			  *repl-scratch-directory*))))
 
 (define *repl-scratch-count* 0)
+(define *repl-scratch-directory* '#f)
 
 (define (repl-ensure-module)
   (when (not (table-entry *modules* *repl-module*))
