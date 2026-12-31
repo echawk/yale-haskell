@@ -266,11 +266,12 @@
 						types (list (tuple '|%none| '|%none|)))
 				 (match-general-head positions inst types)))))
 	  (when (not (eq? bindings '#f))
-	    (let ((n (head-specificity (instance-mp-types inst)))
+	    (let ((n (head-specificity (instance-head-as-written inst)))
 		  ;; (as specific at the positions matched: Reifies (Stable w0
 		  ;; w1 a) b is more so than Reifies n Integer)
 		  (at (head-specificity
-		       (map (lambda (i) (list-ref (instance-mp-types inst) i)) positions))))
+		       (map (lambda (i) (list-ref (instance-head-as-written inst) i))
+			    positions))))
 	      (cond ((or (> at best-at) (and (eqv? at best-at) (> n best-n)))
 		     (setf best (tuple inst bindings))
 		     (setf best-unify (dynamic *head-unifications*))
@@ -279,12 +280,45 @@
 		     (setf tie? '#f))
 		    ((and (eqv? n best-n) (eqv? at best-at) (not (eq? inst (tuple-2-1 best))))
 		     (setf tie? '#t))))))))
-    (if tie?
+    (if (or tie?
+	    ;; (to bind the types' own variables, the instance has to be the
+	    ;; only one there can be: d ~ Either d' s => Ancestor a d is not
+	    ;; it for a d not known, beside Ancestor a a)
+	    (and (pair? best-unify)
+		 (lisp:some (lambda (i)
+			      (and (not (eq? i (tuple-2-1 best)))
+				   (instance-ok? i)
+				   (pair? (instance-mp-types i))
+				   (may-yet-match? i positions types)))
+			    instances)))
 	'#f
 	(begin
 	  (dolist (u best-unify)
 	    (type-unify (car u) (cdr u) '#f))
 	  best))))
+
+;;; (d of d ~ Either d' s => Ancestor a d is a variable of the head, so
+;;; Ancestor a a is the closer one)
+(define (instance-head-as-written inst)
+  (if (pair? (instance-general-types inst))
+      (instance-general-types inst)
+      (instance-mp-types inst)))
+
+;;; Whether INST does not match TYPES as they are and may once their
+;;; variables are known.
+(define (may-yet-match? inst positions types)
+  (let ((heads (instance-heads-at-new-tyvars inst)))
+    (and (eq? (match-mp-head positions (instance-mp-types inst) types
+			     (list (tuple '|%none| '|%none|)))
+	      '#f)
+	 (not (lisp:some (lambda (i)
+			   (head-kind-apart? (list-ref (instance-mp-types inst) i)
+					     (list-ref types i)))
+			 positions))
+	 (not (eq? (ntypes-unify (map (lambda (i) (list-ref heads i)) positions)
+				 (map (lambda (i) (list-ref types i)) positions)
+				 '())
+		   'apart)))))
 
 ;;; An instance whose context's equalities give its head's variables types
 ;;; (instance c ~ Char => IsLabel x [c]) matches by the head as written, and
@@ -1134,10 +1168,10 @@
 ;;; head, is for some types that TYPES, not decided yet, can be: X a b with
 ;;; X Int String about.  The use decides, not this binding.
 (define (closer-instance-could-match? class found types)
-  (let ((n (head-specificity (instance-mp-types found))))
+  (let ((n (head-specificity (instance-head-as-written found))))
     (lisp:some (lambda (inst)
 		 (and (not (eq? inst found)) (instance-ok? inst)
-		      (> (head-specificity (instance-mp-types inst)) n)
+		      (> (head-specificity (instance-head-as-written inst)) n)
 		      (not (eq? (ntypes-unify (instance-heads-at-new-tyvars inst) types '())
 				'apart))))
 	       (class-instances class))))
@@ -1925,6 +1959,7 @@
 (define (find-mp-param p class types decls)
   (let ((decl (find-enclosing-decl (placeholder-enclosing-decls p) decls)))
     (or (find-mp-param-1 (mp-placeholder-local-params p) class types)
+	(find-mp-param/gadt (mp-placeholder-local-params p) class types)
 	(and (not (eq? decl '#f))
 	     (or (find-mp-param-1 (valdef-mp-dict-params decl) class types)
 		 (find-mp-param/gadt (valdef-mp-dict-params decl) class types)
