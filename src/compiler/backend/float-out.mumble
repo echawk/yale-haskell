@@ -356,6 +356,44 @@
 ;;; Work
 ;;;=====================================================================
 
+;;; [1 ..], [a .. b]: let go = \ x -> x : go (x + 1) in go 1.  Its elements
+;;; are made as fast as they are read again, and kept, as much of it as a
+;;; call has read stays for ever (elemIndices 1 (take 50000000 (scanl' f 0
+;;; [1 ..]))).
+
+(define (fo-enumeration? exp)
+  (let ((vars (flic-let-bindings exp))
+	(body (flic-let-body exp)))
+    (and (flic-let-recursive? exp)
+	 (pair? vars)
+	 (null? (cdr vars))
+	 (is-type? 'flic-lambda (var-value (car vars)))
+	 (fo-call-of? body (car vars))
+	 (fo-enumerates? (flic-lambda-body (var-value (car vars))) (car vars)))))
+
+(define (fo-call-of? exp var)
+  (and (is-type? 'flic-app exp)
+       (is-type? 'flic-ref (flic-app-fn exp))
+       (eq? (flic-ref-var (flic-app-fn exp)) var)
+       (every (function fo-cheap?) (flic-app-args exp))))
+
+(define (fo-enumerates? exp var)
+  (typecase exp
+    (flic-if
+     (and (fo-cheap? (flic-if-test-exp exp))
+	  (fo-enumerates? (flic-if-then-exp exp) var)
+	  (fo-enumerates? (flic-if-else-exp exp) var)))
+    (flic-app
+     (and (is-type? 'flic-pack (flic-app-fn exp))
+	  (every (lambda (a)
+		   (or (fo-call-of? a var)
+		       (and (not (and (is-type? 'flic-app a)
+				      (is-type? 'flic-pack (flic-app-fn a))))
+			    (fo-cheap? a))))
+		 (flic-app-args exp))))
+    (flic-pack '#t)
+    (else '#f)))
+
 (define (fo-cheap? exp)
   (typecase exp
     ((or flic-ref flic-const flic-pack flic-lambda flic-void) '#t)
@@ -378,8 +416,9 @@
 		     (every (function fo-cheap?) args)))))
 	 (else '#f))))
     (flic-let
-     (and (every (lambda (v) (fo-cheap? (var-value v))) (flic-let-bindings exp))
-	  (fo-cheap? (flic-let-body exp))))
+     (or (fo-enumeration? exp)
+	 (and (every (lambda (v) (fo-cheap? (var-value v))) (flic-let-bindings exp))
+	      (fo-cheap? (flic-let-body exp)))))
     (flic-if
      (and (fo-cheap? (flic-if-test-exp exp))
 	  (fo-cheap? (flic-if-then-exp exp))

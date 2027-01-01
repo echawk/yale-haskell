@@ -7,15 +7,17 @@
 -- one does not build thunks).  An unboxed array of Bool made by newArray
 -- is a bit vector, one bit per element (primNewUMutArr; frozen, the
 -- Array's vector is that bit vector).  newArray_ fills one with its type's
--- zero, as GHC's does (UElt).  UArray is Array.  runSTArray's type is the
--- Haskell 98 one (see Control.Monad.ST's runST).
+-- zero, as GHC's does (UElt).
 module Data.Array.Base (
     MArray(getBounds, getNumElements, newArray, newArray_, unsafeNewArray_, unsafeRead, unsafeWrite),
     readArray, writeArray, modifyArray, modifyArray',
     newListArray, newGenArray, getElems, getAssocs, mapArray,
     freeze, thaw, unsafeFreeze, unsafeThaw,
     STArray, STUArray, IOArray, IOUArray, UArray,
-    runSTArray, runSTUArray, IA.IArray(..),
+    runSTArray, runSTUArray,
+    IA.IArray(bounds, numElements, unsafeArray, unsafeAt, unsafeReplace,
+              unsafeAccum, unsafeAccumArray),
+    (IA.!), IA.array, IA.listArray, IA.elems,
     boundsSTArray, numElementsSTArray, unsafeReadSTArray, unsafeWriteSTArray,
     freezeSTArray, unsafeFreezeSTArray, thawSTArray, unsafeThawSTArray,
     mapIndices, boundsIOArray, arrEleBottom, safeRangeSize,
@@ -29,11 +31,8 @@ import Array
 import Monad (zipWithM_)
 import BasePrims
 import qualified DataArrayIArrayBase as IA
+import DataArrayIArrayBase (UArray(..), UElt(..), UNone)
 import STBase (ST, runST, unsafeIOToST)
-import Data.Int (Int8, Int16, Int32, Int64)
-import Data.Word (Word, Word8, Word16, Word32, Word64)
-import Foreign.Ptr (Ptr, FunPtr, nullPtr, nullFunPtr)
-import Foreign.StablePtr (StablePtr, castPtrToStablePtr)
 
 class Monad m => MArray a e m where
   getBounds       :: Ix i => a i e -> m (i, i)
@@ -47,12 +46,14 @@ class Monad m => MArray a e m where
   -- type of this module's is a vector; another's (STMonadTrans's
   -- STArray over STT) is frozen and thawed element by element
   arrNative       :: a i e -> m Bool          -- the array: only its type
+  arrStrict       :: a i e -> m Bool          -- evaluated elements? (likewise)
   arrVector       :: a i e -> m (MutArr e)
   arrFromVector   :: (i, i) -> Int -> MutArr e -> m (a i e)
   arrIO           :: a i e -> IO x -> m x     -- the array: only its type
 
   getNumElements a = getBounds a >>= \b -> return (rangeSize b)
   arrNative _ = return False
+  arrStrict _ = return False
   arrVector _ = error "MArray: arrVector"
   arrFromVector _ _ _ = error "MArray: arrFromVector"
   arrIO _ = error "MArray: arrIO"
@@ -70,30 +71,6 @@ data STUArray s i e = STUArray (i, i) Int (MutArr e)
 type role STUArray nominal nominal nominal
 data IOUArray i e = IOUArray (i, i) Int (MutArr e)
 type role IOUArray nominal nominal
-
-type UArray = Array
-
--- The types an unboxed array can hold, and what newArray_ fills it with.
-class UElt e where
-  uZero :: e
-
-instance UElt Bool where uZero = False
-instance UElt Char where uZero = '\0'
-instance UElt Int where uZero = 0
-instance UElt Int8 where uZero = 0
-instance UElt Int16 where uZero = 0
-instance UElt Int32 where uZero = 0
-instance UElt Int64 where uZero = 0
-instance UElt Word where uZero = 0
-instance UElt Word8 where uZero = 0
-instance UElt Word16 where uZero = 0
-instance UElt Word32 where uZero = 0
-instance UElt Word64 where uZero = 0
-instance UElt Double where uZero = 0
-instance UElt Float where uZero = 0
-instance UElt (Ptr a) where uZero = nullPtr
-instance UElt (FunPtr a) where uZero = nullFunPtr
-instance UElt (StablePtr a) where uZero = castPtrToStablePtr nullPtr
 
 instance Eq (STArray s i e) where
   STArray _ _ a == STArray _ _ b = primMutArrEq a b
@@ -115,13 +92,26 @@ instance MArray (STArray s) e (ST s) where
   unsafeRead (STArray _ _ v) i = unsafeIOToST (primReadMutArr v i)
   unsafeWrite (STArray _ _ v) i x = unsafeIOToST (primWriteMutArr v i x)
 
-instance UElt e => MArray (STUArray s) e (ST s) where
+-- (as IArray UArray's instances)
+instance MArray (STUArray s) UNone (ST s) where
+  getBounds (STUArray b _ _) = return b
+  newArray _ _ = error "UNone"
+  unsafeRead _ _ = error "UNone"
+  unsafeWrite _ _ _ = error "UNone"
+instance MArray IOUArray UNone IO where
+  getBounds (IOUArray b _ _) = return b
+  newArray _ _ = error "UNone"
+  unsafeRead _ _ = error "UNone"
+  unsafeWrite _ _ _ = error "UNone"
+
+instance {-# OVERLAPPABLE #-} UElt e => MArray (STUArray s) e (ST s) where
   {-# getBounds :: Inline #-}
   {-# unsafeRead :: Inline #-}
   {-# unsafeWrite :: Inline #-}
   arrVector (STUArray _ _ v) = return v
   arrFromVector b n v = return (STUArray b n v)
   arrIO _ = unsafeIOToST
+  arrStrict _ = return True
   arrNative _ = return True
   getBounds (STUArray b _ _) = return b
   newArray b x = x `seq` unsafeIOToST (let n = rangeSize b in
@@ -131,13 +121,14 @@ instance UElt e => MArray (STUArray s) e (ST s) where
   unsafeRead (STUArray _ _ v) i = unsafeIOToST (primReadMutArr v i)
   unsafeWrite (STUArray _ _ v) i x = x `seq` unsafeIOToST (primWriteMutArr v i x)
 
-instance UElt e => MArray IOUArray e IO where
+instance {-# OVERLAPPABLE #-} UElt e => MArray IOUArray e IO where
   {-# getBounds :: Inline #-}
   {-# unsafeRead :: Inline #-}
   {-# unsafeWrite :: Inline #-}
   arrVector (IOUArray _ _ v) = return v
   arrFromVector b n v = return (IOUArray b n v)
   arrIO _ = id
+  arrStrict _ = return True
   arrNative _ = return True
   getBounds (IOUArray b _ _) = return b
   newArray b x = x `seq` (let n = rangeSize b in
@@ -195,45 +186,50 @@ mapArray :: (MArray a e' m, MArray a e m, Ix i) => (e' -> e) -> a i e' -> m (a i
 mapArray f a = getBounds a >>= \b -> getElems a >>= \xs -> newListArray b (map f xs)
 
 -- Array's vector holds the same values as a mutable array's (BasePrims):
--- freezing and thawing copy it, the unsafe versions share it
-freeze :: (Ix i, MArray a e m) => a i e -> m (Array i e)
+-- freezing and thawing copy it, the unsafe versions share it, unless only
+-- one of the two arrays has its elements evaluated
+freeze :: (Ix i, MArray a e m, IA.IArray b e) => a i e -> m (b i e)
 freeze a = arrNative a >>= \native ->
   if native
-    then getBounds a >>= \b -> arrVector a >>= \v -> arrIO a (primCopyMutArrToArray b v)
-    else getBounds a >>= \b -> getElems a >>= \xs -> return (listArray b xs)
+    then getBounds a >>= \b -> arrVector a >>= \v ->
+         arrIO a (primCopyMutArrToArray b v) >>= \arr -> frozen a arr
+    else getBounds a >>= \b -> getElems a >>= \xs -> return (IA.listArray b xs)
 
-unsafeFreeze :: (Ix i, MArray a e m) => a i e -> m (Array i e)
+unsafeFreeze :: (Ix i, MArray a e m, IA.IArray b e) => a i e -> m (b i e)
 unsafeFreeze a = arrNative a >>= \native ->
   if native
-    then getBounds a >>= \b -> arrVector a >>= \v -> return (primMutArrToArray b v)
+    then getBounds a >>= \b -> arrVector a >>= \v ->
+         frozen a (primMutArrToArray b v)
     else freeze a
 
-thaw :: (Ix i, MArray a e m) => Array i e -> m (a i e)
-thaw arr = result
-  where b = bounds arr
-        result = arrNative (resultArray result) >>= \native ->
-          if native
-            then arrIO (resultArray result) (primCopyArrayToMutArr arr) >>= \v ->
+frozen :: (Ix i, MArray a e m, IA.IArray b e) => a i e -> Array i e -> m (b i e)
+frozen a arr = arrStrict a >>= \strict ->
+  let new = IA.fromArr strict arr in new `seq` return new
+
+thaw, unsafeThaw :: (Ix i, IA.IArray a e, MArray b e m) => a i e -> m (b i e)
+thaw = thawWith (\new arr -> arrIO new (primCopyArrayToMutArr arr))
+unsafeThaw = thawWith (\_ arr -> return (primArrayToMutArr arr))
+
+thawWith :: (Ix i, IA.IArray a e, MArray b e m)
+         => (b i e -> Array i e -> m (MutArr e)) -> a i e -> m (b i e)
+thawWith vector arr = result
+  where b = IA.bounds arr
+        new = resultArray result
+        result = arrNative new >>= \native -> arrStrict new >>= \strict ->
+          if native && strict == IA.strictArr arr
+            then vector new (IA.toArr arr) >>= \v ->
                  arrFromVector b (rangeSize b) v
-            else newListArray b (elems arr)
+            else newListArray b (IA.elems arr)
 
 -- only its type is used (arrIO)
 resultArray :: m x -> x
 resultArray _ = error "resultArray"
 
-unsafeThaw :: (Ix i, MArray a e m) => Array i e -> m (a i e)
-unsafeThaw arr = result
-  where b = bounds arr
-        result = arrNative (resultArray result) >>= \native ->
-          if native
-            then arrFromVector b (rangeSize b) (primArrayToMutArr arr)
-            else thaw arr
+runSTArray :: (forall s. ST s (STArray s i e)) -> Array i e
+runSTArray st = runST (st >>= \(STArray b _ v) -> return (primMutArrToArray b v))
 
-runSTArray :: Ix i => (forall s. ST s (STArray s i e)) -> Array i e
-runSTArray st = runST (st >>= unsafeFreeze)
-
-runSTUArray :: Ix i => (forall s. ST s (STUArray s i e)) -> UArray i e
-runSTUArray st = runST (st >>= \(STUArray b _ v) -> return (primMutArrToArray b v))
+runSTUArray :: (forall s. ST s (STUArray s i e)) -> UArray i e
+runSTUArray st = runST (st >>= \(STUArray b _ v) -> return (UArray (primMutArrToArray b v)))
 
 -- GHC.Arr's STArray operations
 boundsIOArray :: IOArray i e -> (i, i)

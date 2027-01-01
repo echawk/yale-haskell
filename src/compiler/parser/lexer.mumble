@@ -412,6 +412,10 @@
   (char-case *char*
     (large
      (let ((word (scan-var-con)))
+       ;; (any case, {-# Inline f #-}; {-# Inline #-} alone is Yale's)
+       (when (and (string-ci=? (list->string word) "INLINE")
+		  (begin (skip-blanks-on-line) (not (memv *char* '(#\# #\: #\,)))))
+	 (setf word (string->list "INLINE")))
        (cond ((and (string=/list? word "INLINE") (inline-of-constructor?))
 	      ;; of a pattern synonym ({-# INLINE Zeroy #-}): not Yale's
 	      (skip-pragma *current-line*))

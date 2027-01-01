@@ -1319,7 +1319,8 @@
 (define (parse-data-instance newtype?)
   (when (eq-token? '|instance|) (advance-token))
   (skip-explicit-forall)
-  (let* ((lhs (let ((lhs (parse-btype)))
+  ;; (also infix, data Bool :->: x = .. in an instance: MemoTrie's)
+  (let* ((lhs (let ((lhs (parse-infix-family-lhs (parse-btype))))
 		;; data instance F Int :: Type -> Type where ..
 		(when (eq-token? '\:\:)
 		  (advance-token)

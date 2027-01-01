@@ -5,6 +5,9 @@
 ;;; 'not-found.  When force-error? is true, signal an error when
 ;;; the module is not found & return 'error.
 
+(predefine (field-original-name var))  ; in prec/scope.mumble
+(predefine (algdata-field-vars def))   ; in tdecl/alg-syn.mumble
+
 ;;; `pattern C' (pattern%C) naming a data constructor, not a synonym (GHC:
 ;;; import Data.List.NonEmpty (pattern (:|))): a group of the constructor.
 
@@ -161,7 +164,6 @@
 		 (error "Bad entity ~s." entity))
 		)))))
 
-(predefine (field-original-name var))  ; in prec/scope.mumble
 
 (define (renamed-field-name n group)
   (let ((n-d (lisp:find-if
@@ -257,7 +259,7 @@
 		    "type constructor or class" name *module-name*))))
 	  ((is-type? 'entity-class entity)
 	   (cond ((class? def)
-		  (let ((group (gather-class-group name def)))
+		  (let ((group (gather-listed-group name def qname)))
 		    ;; (an associated type among the methods: C(m, F))
 		    (match-group-names
 		     group
@@ -268,7 +270,7 @@
 		 ((and (algdata? def) (feature? 'records))
 		  (match-group-names
 		   (bundle-names (entity-class-methods entity) entity
-				 (require-complete-algdata (gather-algdata-group name def)))
+				 (require-complete-algdata (gather-listed-group name def qname)))
 		   (entity-class-methods entity)
 		   entity "constructor or field"))
 		 ;; T() of a synonym (generic-data's DCat())
@@ -290,7 +292,7 @@
 			      "constructor or field"))
 	  ((and (is-type? 'entity-datatype entity) (class? def))
 	   ;; C(F) of a class's associated type
-	   (let ((group (gather-class-group name def)))
+	   (let ((group (gather-listed-group name def qname)))
 	     (match-group-names group
 				(group-member-names
 				 group (entity-datatype-constructors entity))
@@ -304,7 +306,7 @@
 	   (if (algdata? def)
 	       (bundle-pattern-synonyms
 		entity
-		(let* ((group (gather-algdata-group name def))
+		(let* ((group (gather-listed-group name def qname))
 		       (names (map (lambda (n)
 				     (if (assq n (cdr group)) n (or (renamed-field-name n group) n)))
 				   (entity-datatype-constructors entity)))
@@ -388,6 +390,25 @@
   (if (hidden-constructors? group)
       'not-found
       group))
+
+;;; The group of T(C, ...) or Q.T(C, ...), for the names listed: a member
+;;; may be in scope by its own name, or as Q.C.
+(define (gather-listed-group name def qname)
+  (let ((group (if (class? def)
+		   (gather-class-group name def)
+		   (gather-algdata-group name def))))
+    (if (eq? name qname)
+	group
+	(let ((res (reverse group)))
+	  (dolist (n-d (cdr (gather-qualified-group
+			     name def qname
+			     (if (class? def)
+				 (class-method-vars def)
+				 (append (algdata-constrs def)
+					 (algdata-field-vars def))))))
+	    (when (not (assq (tuple-2-1 n-d) group))
+	      (push n-d res)))
+	  (nreverse res)))))
 
 ;;; The group of a type or class exported by a qualified name (Q.T(..)):
 ;;; its members in scope by the same qualifier (Q.C), by their own names.

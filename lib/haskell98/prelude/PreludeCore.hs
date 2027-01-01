@@ -18,7 +18,7 @@ module PreludeCore (
 	      encodeFloat, decodeFloat, exponent, significand, scaleFloat,
 	      isNaN, isInfinite, isDenormalized, isNegativeZero, isIEEE,
 	      atan2),
-    Ix(range, index, inRange, rangeSize, unsafeIndex), hopelessIndexError,
+    Ix(range, index, inRange, rangeSize, unsafeIndex, unsafeRangeSize), hopelessIndexError,
     derivedSuccText, derivedPredText, derivedToEnumText,
     Enum(succ, pred, toEnum, fromEnum,
 	 enumFrom, enumFromThen, enumFromTo, enumFromThenTo),
@@ -262,7 +262,10 @@ class  (Ord a) => Ix a  where
     rangeSize		:: (a,a) -> Int
     -- base's, GHC.Ix exports it: the index of one known to be in range
     unsafeIndex		:: (a,a) -> a -> Int
+    -- and the size where the last is known to be in range
+    unsafeRangeSize	:: (a,a) -> Int
 
+    unsafeRangeSize b@(_,h) = unsafeIndex b h + 1
     -- base's defaults; comparing the bounds would be wrong for tuples
     index b i | inRange b i = unsafeIndex b i
               | otherwise   = hopelessIndexError
