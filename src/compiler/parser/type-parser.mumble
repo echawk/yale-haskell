@@ -888,7 +888,46 @@
 			(signature-mcontext ty))))
 	(else '#f)))
 
+;;; c ~ [E c] of a class's default signature, E a type family, is c ~ [x],
+;;; E c ~ x.
+(define (unfold-circular-equality e)
+  (let* ((flip? (not (tyvar? (cadr e))))
+	 (left (if flip? (caddr e) (cadr e)))
+	 (right (if flip? (cadr e) (caddr e))))
+    (if (and (tyvar? left) (tycon? right)
+	     (memq (tyvar-name left) (ast-tyvar-names right))
+	     ;; (not E c ~ c itself)
+	     (not (lisp:some (function tyvar?) (tycon-args right))))
+	(mlet (((ty app x) (take-application-out right (tyvar-name left))))
+	  (if app
+	      (list (list 'equality left ty) (list 'equality app x))
+	      (list e)))
+	(list e))))
+
+;;; TYPE with a type variable for its first application to the type variable
+;;; NAME, that application, and the variable.
+(define (take-application-out type name)
+  (let ((app '#f) (x '#f))
+    (letrec ((walk
+	      (lambda (ty)
+		(cond ((or app (not (tycon? ty))) ty)
+		      ((lisp:some (lambda (a) (and (tyvar? a) (eq? (tyvar-name a) name)))
+				  (tycon-args ty))
+		       (setf app ty)
+		       (setf x (**tyvar (gentyvar "eq")))
+		       x)
+		      (else
+		       (let ((new (**tycon/def (tycon-def ty)
+					       (map walk (tycon-args ty)))))
+			 (setf (tycon-name new) (tycon-name ty))
+			 new))))))
+      (let ((res (funcall walk type)))
+	(values res app x)))))
+
 (define (apply-equalities equalities sig)
+  (when (dynamic *recording-equalities?*)
+    (setf equalities
+	  (lisp:mapcan (function unfold-circular-equality) equalities)))
   (do ((es (lisp:copy-list equalities) (cdr es)))
       ((null? es))
     (let* ((e (car es)) (left (cadr e)) (right (caddr e))

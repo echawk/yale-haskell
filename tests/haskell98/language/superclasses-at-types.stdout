@@ -1,0 +1,10 @@
+[3]xJust 3y!
+4 1 2'a' 'b'
+(Just 9,Just 'q')
+'a'False'a'
+Just [1]FalseJust [1]
+Left 3FalseLeft 3
+'a'/"b"/["c"]
+3"3"["3"]
+Just [51,53]
+Just (('x',"x"),[('x',"x")])
