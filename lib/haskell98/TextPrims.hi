@@ -1,6 +1,6 @@
--- TextPrims.hi -- the packed Data.Text (a Lisp string) and its
--- primitives: src/base/text-runtime.lisp.  A Char is passed as its code;
--- a TextList is a [Text] (Data.Text coerces), forced by the primitive.
+-- TextPrims.hi -- the packed Data.Text (a Lisp string, or a piece of one)
+-- and its primitives: src/base/text-runtime.lisp.  A Char is passed as its
+-- code; a TextList is a [Text] (Data.Text coerces), forced by the primitive.
 
 interface TextPrims where
 
@@ -12,6 +12,7 @@ data TextList
 
 primTextPack         :: String -> TextRep
 primTextUnpack       :: TextRep -> String
+primTextCopy         :: TextRep -> TextRep
 primBytesPackSome    :: Int -> TextList -> TextRep
 primTextSingleton    :: Char -> TextRep
 primTextLength       :: TextRep -> Int
@@ -60,6 +61,7 @@ primTextHPiece, primBytesHPiece :: HandleObj -> Int -> IO TextRep
 primTextPack         :: LispName("prim.text-pack")
 primBytesPackSome    :: LispName("prim.bytes-pack-some"), Strictness("S,N")
 primTextUnpack       :: LispName("prim.text-unpack")
+primTextCopy         :: LispName("prim.text-copy")
 primTextSingleton    :: LispName("prim.text-singleton")
 primTextLength       :: LispName("prim.text-length")
 primTextIndex        :: LispName("prim.text-index")

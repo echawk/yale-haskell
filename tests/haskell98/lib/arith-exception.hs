@@ -6,4 +6,4 @@ main = do
   r3 <- try (throwIO RatioZeroDenominator) :: IO (Either SomeException ())
   r4 <- try (try (evaluate (error "boom" :: Int)) :: IO (Either ArithException Int))
   print (r1, r2, either show show r3)
-  putStrLn (either (\e -> "ErrorCall: " ++ show (e :: ErrorCall)) show r4)
+  putStrLn (either (\e -> "ErrorCall: " ++ head (lines (show (e :: ErrorCall)))) show r4)

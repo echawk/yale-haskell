@@ -4,7 +4,8 @@
 ;;; like base-runtime.lisp.
 ;;;
 ;;; A Text is a simple string of characters, a ByteString a simple vector
-;;; of octets; both are immutable once made.  A Haskell Char is its code,
+;;; of octets; both are immutable once made.  Either may also be a PIECE
+;;; of a long one (below).  A Haskell Char is its code,
 ;;; Bool a Lisp boolean, and a Haskell list a chain of conses whose cars
 ;;; and cdrs may be thunks.  A list of texts crosses as the opaque
 ;;; TextList / BytesList: given, it is forced here (force-list); made
@@ -26,6 +27,48 @@
 
 (cl:declaim (cl:inline new-text))
 (cl:defun new-text (n) (cl:make-string n :element-type 'cl:character))
+
+;;; A piece of a longer text, which it shares: what drop, tail and the
+;;; like give where much is left.  A program that takes a text apart from
+;;; the front (a parser, a lexer) would else copy all the rest of it at
+;;; each step.  BASE is never a piece.  COPY is the piece as a text of its
+;;; own, once a primitive that wants one has made it.
+;;;
+;;; with-bounds gives a text or a piece as a string and where in it to
+;;; start and end; WHOLE, as a string.
+(cl:defstruct (piece (:constructor make-piece (base start end))
+		     (:copier cl:nil) (:predicate piece-p))
+  (base (new-text 0) :type text :read-only cl:t)
+  (start 0 :type cl:fixnum :read-only cl:t)
+  (end 0 :type cl:fixnum :read-only cl:t)
+  (copy cl:nil))
+
+(cl:defconstant +shortest-piece+ 64)	; less is copied
+
+(cl:declaim (cl:inline text-bounds whole))
+(cl:defun text-bounds (s)
+  (cl:if (piece-p s)
+	 (cl:values (piece-base s) (piece-start s) (piece-end s))
+	 (cl:values s 0 (cl:length (cl:the text s)))))
+
+(cl:defmacro with-bounds ((v start end) s cl:&body body)
+  `(cl:multiple-value-bind (,v ,start ,end) (text-bounds ,s)
+     (cl:declare (text ,v) (cl:fixnum ,start ,end) (cl:ignorable ,end))
+     ,@body))
+
+(cl:defun piece-whole (s)
+  (cl:or (piece-copy s)
+	 (cl:setf (piece-copy s)
+		  (cl:subseq (piece-base s) (piece-start s) (piece-end s)))))
+
+(cl:defun whole (s)
+  (cl:if (piece-p s) (piece-whole s) s))
+
+;;; A primitive whose arguments TEXTS are wanted as strings.
+(cl:defmacro defun-whole (name args texts cl:&body body)
+  `(cl:defun ,name ,args
+     (cl:let ,(cl:loop for x in texts collect `(,x (whole ,x)))
+       ,@body)))
 
 ;;; A Haskell list (forced cell by cell) as a Lisp list of its forced
 ;;; elements; no recursion, so long lists are fine.
@@ -70,48 +113,70 @@
 		   (cl:code-char (cl:logand 255 (cl:the cl:fixnum (force (cl:car s))))))
 	  (cl:when (cl:< (cl:1+ i) k) (cl:setf s (force (cl:cdr s)))))
 	result))))
-(cl:defun prim.text-unpack (s) s)
+(cl:defun prim.text-unpack (s) (whole s))
+;;; of its own: not keeping the text that it was a piece of
+(cl:defun prim.text-copy (s)
+  (with-bounds (v start end) s (cl:subseq v start end)))
 (cl:defun prim.text-singleton (c) (cl:make-string 1 :initial-element c))
 (cl:defun prim.text-empty () (new-text 0))
 
 ;;; Size and access
 
-(cl:defun prim.text-length (s) (cl:length (cl:the text s)))
+(cl:defun prim.text-length (s)
+  (cl:if (piece-p s)
+	 (cl:- (piece-end s) (piece-start s))
+	 (cl:length (cl:the text s))))
 (cl:defun prim.text-index (s i)
-  (cl:char-code (cl:schar (cl:the text s) i)))
+  (cl:declare (cl:fixnum i))
+  (cl:char-code
+   (cl:if (piece-p s)
+	  (cl:schar (piece-base s) (cl:the cl:fixnum (cl:+ (piece-start s) i)))
+	  (cl:schar (cl:the text s) i))))
 
 ;;; Comparison: -1, 0 or 1 by code points, as Haskell's String order.
 (cl:defun prim.text-compare (a b)
   (with-text-speed
-    (cl:let* ((a a) (b b)
-	      (la (cl:length a)) (lb (cl:length b))
-	      (m (cl:mismatch a b)))
-      (cl:declare (text a b) (cl:fixnum la lb))
-      (cl:cond ((cl:null m) 0)
-	       ((cl:= m la) -1)
-	       ((cl:= m lb) 1)
-	       ((cl:char< (cl:schar a m) (cl:schar b m)) -1)
-	       (cl:t 1)))))
+    (with-bounds (a a0 a1) a
+      (with-bounds (b b0 b1) b
+	(cl:let ((m (cl:mismatch a b :start1 a0 :end1 a1 :start2 b0 :end2 b1)))
+	  (cl:if (cl:null m)
+		 0
+		 (cl:let ((i m) (j (cl:+ b0 (cl:- (cl:the cl:fixnum m) a0))))
+		   (cl:declare (cl:fixnum i j))
+		   (cl:cond ((cl:= i a1) -1)
+			    ((cl:= j b1) 1)
+			    ((cl:char< (cl:schar a i) (cl:schar b j)) -1)
+			    (cl:t 1)))))))))
 
-(cl:defun prim.text-eq (a b) (cl:string= (cl:the text a) (cl:the text b)))
+(cl:defun prim.text-eq (a b)
+  (cl:if (cl:or (piece-p a) (piece-p b))
+	 (with-bounds (a a0 a1) a
+	   (with-bounds (b b0 b1) b
+	     (cl:and (cl:= (cl:- a1 a0) (cl:- b1 b0))
+		     (cl:string= a b :start1 a0 :end1 a1 :start2 b0 :end2 b1))))
+	 (cl:string= (cl:the text a) (cl:the text b))))
 
 ;;; Building
 
 (cl:defun prim.text-append (a b)
-  (cl:concatenate 'text a b))
+  (cl:if (cl:or (piece-p a) (piece-p b))
+	 (concat-texts (cl:list a b))
+	 (cl:concatenate 'text a b)))
 
 (cl:defun prim.text-concat (l)
   (concat-texts (force-list l)))
 
 (cl:defun concat-texts (parts)
   (with-text-speed
-    (cl:let* ((n (cl:loop for p in parts sum (cl:length (cl:the text p)) fixnum))
+    (cl:let* ((n (cl:loop for p in parts
+			  sum (cl:the cl:fixnum (prim.text-length p)) fixnum))
 	      (res (new-text n))
 	      (i 0))
       (cl:declare (cl:fixnum n i))
       (cl:dolist (p parts res)
-	(cl:replace res (cl:the text p) :start1 i)
-	(cl:incf i (cl:length (cl:the text p)))))))
+	(with-bounds (v start end) p
+	  (cl:replace res v :start1 i :start2 start :end2 end)
+	  (cl:incf i (cl:the cl:fixnum (cl:- end start))))))))
 
 (cl:defun prim.text-intercalate (sep l)
   (cl:let ((parts (force-list l)))
@@ -120,74 +185,89 @@
 			   when rest collect sep))))
 
 (cl:defun prim.text-cons (c s)
-  (cl:let ((r (new-text (cl:1+ (cl:length s)))))
-    (cl:setf (cl:schar r 0) c)
-    (cl:replace r s :start1 1)
-    r))
+  (with-bounds (v start end) s
+    (cl:let ((r (new-text (cl:1+ (cl:- end start)))))
+      (cl:setf (cl:schar r 0) c)
+      (cl:replace r v :start1 1 :start2 start :end2 end)
+      r)))
 
 (cl:defun prim.text-snoc (s c)
-  (cl:let ((r (new-text (cl:1+ (cl:length s)))))
-    (cl:replace r s)
-    (cl:setf (cl:schar r (cl:length s)) c)
-    r))
+  (with-bounds (v start end) s
+    (cl:let* ((n (cl:- end start))
+	      (r (new-text (cl:1+ n))))
+      (cl:replace r v :start2 start :end2 end)
+      (cl:setf (cl:schar r n) c)
+      r)))
 
 (cl:defun prim.text-replicate (n s)
   (cl:if (cl:<= n 0)
 	 (new-text 0)
 	 (concat-texts (cl:make-list n :initial-element s))))
 
-(cl:defun prim.text-reverse (s) (cl:reverse (cl:the text s)))
+(cl:defun prim.text-reverse (s) (cl:reverse (cl:the text (whole s))))
 
 ;;; Slices, clamped to the text: START <= END.
 (cl:defun prim.text-slice (s start end)
-  (cl:let* ((n (cl:length (cl:the text s)))
-	    (a (cl:max 0 (cl:min start n)))
-	    (b (cl:max a (cl:min end n))))
-    (cl:if (cl:and (cl:= a 0) (cl:= b n)) s (cl:subseq s a b))))
+  (with-bounds (v from to) s
+    (cl:let* ((n (cl:- to from))
+	      (a (cl:max 0 (cl:min start n)))
+	      (b (cl:max a (cl:min end n))))
+      (cl:declare (cl:fixnum n a b))
+      (cl:cond ((cl:and (cl:= a 0) (cl:= b n)) s)
+	       ((cl:< (cl:- b a) +shortest-piece+)
+		(cl:subseq v (cl:+ from a) (cl:+ from b)))
+	       (cl:t (make-piece v (cl:+ from a) (cl:+ from b)))))))
 
 ;;; The position of NEEDLE in HAY at or after START, or nil: CL's search
 ;;; on strings is generic (an element access through the array header
 ;;; per comparison, a third of textproc's searching time).
-(cl:declaim (cl:inline text-find))
 (cl:defun text-find (needle hay start)
   (with-text-speed
-    (cl:let* ((needle needle) (hay hay) (start start)
-	      (m (cl:length needle))
-	      (last (cl:- (cl:length hay) m)))
-      (cl:declare (text needle hay) (cl:fixnum start m last))
-      (cl:cond ((cl:> start last) cl:nil)
-	       ((cl:= m 0) start)
-	       (cl:t
-		(cl:let ((c0 (cl:schar needle 0)))
-		  (cl:loop for i of-type cl:fixnum from start to last
-			   when (cl:and (cl:char= (cl:schar hay i) c0)
-					(cl:loop for j of-type cl:fixnum from 1 below m
-						 always (cl:char= (cl:schar hay (cl:+ i j))
-								  (cl:schar needle j))))
-			     return i)))))))
+    (with-bounds (needle n0 n1) needle
+      (with-bounds (hay from to) hay
+	(cl:let* ((start (cl:+ from (cl:the cl:fixnum start)))
+		  (m (cl:- n1 n0))
+		  (last (cl:- to m)))
+	  (cl:declare (cl:fixnum start m last))
+	  (cl:cond ((cl:> start last) cl:nil)
+		   ((cl:= m 0) (cl:- start from))
+		   (cl:t
+		    (cl:let ((c0 (cl:schar needle n0)))
+		      (cl:loop for i of-type cl:fixnum from start to last
+			       when (cl:and (cl:char= (cl:schar hay i) c0)
+					    (cl:loop for j of-type cl:fixnum from 1 below m
+						     always (cl:char= (cl:schar hay (cl:the cl:fixnum (cl:+ i j)))
+								      (cl:schar needle (cl:the cl:fixnum (cl:+ n0 j))))))
+				 return (cl:- i from))))))))))
 
 ;;; Searching: the position of NEEDLE in HAY at or after START, or -1.
 (cl:defun prim.text-search (needle hay start)
   (cl:or (text-find needle hay start) -1))
 
 (cl:defun prim.text-is-prefix (a b)
-  (cl:let ((la (cl:length a)))
-    (cl:and (cl:<= la (cl:length b)) (cl:string= a b :end2 la))))
+  (with-bounds (a a0 a1) a
+    (with-bounds (b b0 b1) b
+      (cl:let ((la (cl:- a1 a0)))
+	(cl:and (cl:<= la (cl:- b1 b0))
+		(cl:string= a b :start1 a0 :end1 a1 :start2 b0 :end2 (cl:+ b0 la)))))))
 
 (cl:defun prim.text-is-suffix (a b)
-  (cl:let ((la (cl:length a)) (lb (cl:length b)))
-    (cl:and (cl:<= la lb) (cl:string= a b :start2 (cl:- lb la)))))
+  (with-bounds (a a0 a1) a
+    (with-bounds (b b0 b1) b
+      (cl:let ((la (cl:- a1 a0)))
+	(cl:and (cl:<= la (cl:- b1 b0))
+		(cl:string= a b :start1 a0 :end1 a1 :start2 (cl:- b1 la) :end2 b1))))))
 
 (cl:defun prim.text-is-infix (a b)
   (cl:if (text-find a b 0) cl:t cl:nil))
 
 ;;; Non-overlapping occurrences of NEEDLE (not empty)
-(cl:defun prim.text-count (needle hay)
+(defun-whole prim.text-count (needle hay) (needle hay)
   (cl:let ((n (cl:length needle)))
     (cl:loop for i = (text-find needle hay 0) then (text-find needle hay (cl:+ i n))
 	     while i count cl:t)))
 
-(cl:defun prim.text-replace (needle rep hay)
+(defun-whole prim.text-replace (needle rep hay) (needle hay)
   (cl:let ((n (cl:length needle))
 	   (parts '())
 	   (start 0))
@@ -202,7 +282,7 @@
 		     (concat-texts (cl:nreverse parts))))))
 
 ;;; splitOn SEP (not empty)
-(cl:defun prim.text-split-on (sep s)
+(defun-whole prim.text-split-on (sep s) (sep s)
   (cl:let ((n (cl:length sep))
 	   (parts '())
 	   (start 0))
@@ -214,7 +294,7 @@
     (cl:nreverse parts)))
 
 ;;; lines: split at newlines; a final newline ends the last line.
-(cl:defun prim.text-lines (s)
+(defun-whole prim.text-lines (s) (s)
   (with-text-speed
     (cl:let ((s s) (n (cl:length s)) (parts '()) (start 0))
       (cl:declare (text s) (cl:fixnum n start))
@@ -224,7 +304,7 @@
 	  (cl:push (cl:subseq s start (cl:or i n)) parts)
 	  (cl:setf start (cl:if i (cl:1+ (cl:the cl:fixnum i)) n)))))))
 
-(cl:defun prim.text-words (s)
+(defun-whole prim.text-words (s) (s)
   (with-text-speed
     (cl:let ((s s) (n (cl:length s)) (parts '()) (i 0))
       (cl:declare (text s) (cl:fixnum n i))
@@ -247,26 +327,26 @@
 
 ;;; The leading run of spaces, and the trailing one: strip and friends.
 (cl:defun prim.text-strip (s which)	; 0 both, 1 start, 2 end
-  (cl:let* ((n (cl:length s))
-	    (a (cl:if (cl:= which 2) 0
-		      (cl:or (cl:position-if-not (cl:lambda (c) (space-code-p (cl:char-code c))) s)
-			     n)))
-	    (b (cl:if (cl:= which 1) n
-		      (cl:let ((j (cl:position-if-not (cl:lambda (c) (space-code-p (cl:char-code c)))
-						      s :from-end cl:t)))
-			(cl:if j (cl:1+ j) a)))))
-    (prim.text-slice s a (cl:max a b))))
+  (with-bounds (v start end) s
+    (cl:flet ((other? (c) (cl:not (space-code-p (cl:char-code c)))))
+      (cl:let* ((a (cl:if (cl:= which 2) start
+			  (cl:or (cl:position-if #'other? v :start start :end end) end)))
+		(b (cl:if (cl:= which 1) end
+			  (cl:let ((j (cl:position-if #'other? v :start start :end end
+								 :from-end cl:t)))
+			    (cl:if j (cl:1+ j) a)))))
+	(prim.text-slice s (cl:- a start) (cl:- (cl:max a b) start))))))
 
 ;;; Higher-order
 
-(cl:defun prim.text-map (f s)
+(defun-whole prim.text-map (f s) (s)
   (cl:let* ((n (cl:length (cl:the text s)))
 	    (r (new-text n)))
     (cl:dotimes (i n r)
       (cl:setf (cl:schar r i)
 	       (cl:code-char (force (apply-1 f (cl:char-code (cl:schar s i)))))))))
 
-(cl:defun prim.text-filter (p s)
+(defun-whole prim.text-filter (p s) (s)
   (cl:let* ((s s) (n (cl:length s)) (out (new-text n)) (k 0))
     (cl:declare (text s out) (cl:fixnum n k))
     (cl:loop for i of-type cl:fixnum from 0 below n
@@ -279,23 +359,31 @@
 ;;; The length of the longest prefix whose characters satisfy P, and of
 ;;; the longest such suffix.
 (cl:defun prim.text-span-length (p s)
-  (cl:or (cl:position-if-not (cl:lambda (c) (call-pred p c)) (cl:the text s))
-	 (cl:length s)))
+  (with-bounds (v start end) s
+    (cl:- (cl:the cl:fixnum
+		  (cl:or (cl:position-if-not (cl:lambda (c) (call-pred p c)) v
+					     :start start :end end)
+			 end))
+	  start)))
 
 (cl:defun prim.text-span-length-end (p s)
-  (cl:let ((j (cl:position-if-not (cl:lambda (c) (call-pred p c)) (cl:the text s)
-				  :from-end cl:t)))
-    (cl:if j (cl:- (cl:length s) j 1) (cl:length s))))
+  (with-bounds (v start end) s
+    (cl:let ((j (cl:position-if-not (cl:lambda (c) (call-pred p c)) v
+				    :start start :end end :from-end cl:t)))
+      (cl:if j (cl:- end (cl:the cl:fixnum j) 1) (cl:- end start)))))
 
 ;;; The index of the first character satisfying P, or -1.
 (cl:defun prim.text-find-index (p s)
-  (cl:or (cl:position-if (cl:lambda (c) (call-pred p c)) (cl:the text s)) -1))
+  (with-bounds (v start end) s
+    (cl:let ((i (cl:position-if (cl:lambda (c) (call-pred p c)) v :start start :end end)))
+      (cl:if i (cl:- (cl:the cl:fixnum i) start) -1))))
 
 ;;; foldl', with the accumulator evaluated at each step
 (cl:defun prim.text-foldl-strict (f z s)
   (cl:let ((acc (force z)))
-    (cl:loop for c across (cl:the text s)
-	     do (cl:setf acc (force (apply-2 f acc (cl:char-code c)))))
+    (with-bounds (v start end) s
+      (cl:loop for i of-type cl:fixnum from start below end
+	       do (cl:setf acc (force (apply-2 f acc (cl:char-code (cl:schar v i)))))))
     acc))
 
 ;;; Each character converted: by SPECIALS (text-case.lisp), or by SIMPLE
@@ -311,11 +399,11 @@
 	   (text-from-string (cl:get-output-stream-string out)))
 	 (cl:map 'text (cl:lambda (c) (cl:code-char (cl:funcall simple (cl:char-code c)))) s)))
 
-(cl:defun prim.text-to-upper (s)
+(defun-whole prim.text-to-upper (s) (s)
   (convert-case s *text-upper-specials* (cl:lambda (c) (prim.unicode-to-upper c))))
-(cl:defun prim.text-to-lower (s)
+(defun-whole prim.text-to-lower (s) (s)
   (convert-case s *text-lower-specials* (cl:lambda (c) (prim.unicode-to-lower c))))
-(cl:defun prim.text-fold-case (s)
+(defun-whole prim.text-fold-case (s) (s)
   (convert-case s *text-fold-specials* (cl:lambda (c) (prim.unicode-to-lower c))))
 ;;; (as Data.Char's toTitle)
 (cl:defun prim.unicode-to-title (c)
@@ -369,7 +457,7 @@
       (cl:close (handle-stream h)))
     (cl:setf (haskell-handle-state h) 'semi-closed)))
 
-(cl:defun prim.text-h-put-str (h s)
+(defun-whole prim.text-h-put-str (h s) (s)
   (check-writable h "hPutStr")
   (with-handle-errors "hPutStr" h
     (with-write-lock h
@@ -443,7 +531,7 @@
 	 (cl:map 'text #'cl:code-char (babel:string-to-octets s :encoding :utf-8))
 	 #-(or sbcl yale-cffi) s))
 
-(cl:defun prim.bytes-h-put-str (h b)
+(defun-whole prim.bytes-h-put-str (h b) (b)
   (check-writable h "hPutStr")
   (cl:let* ((s (handle-stream h))
 	    (text (cl:if (latin-1-stream-p s) b (bytes-to-text b))))

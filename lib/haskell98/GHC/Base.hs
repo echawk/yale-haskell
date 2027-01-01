@@ -19,6 +19,7 @@ import Data.Char (ord, chr)
 import Data.List.NonEmpty (NonEmpty(..))
 import Data.Void (Void, absurd, vacuous)
 import Control.Applicative
+import Control.Exception (assert)
 import Control.Monad
 import GHC.Err
 import PreludeModern
@@ -36,6 +37,3 @@ modInt = mod
 unsafeChr :: Int -> Char
 unsafeChr = chr
 
--- | As GHC with assertions off (-O, -fignore-asserts): the value.
-assert :: Bool -> a -> a
-assert _ x = x

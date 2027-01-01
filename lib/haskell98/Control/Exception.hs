@@ -1,4 +1,5 @@
-{-# LANGUAGE PatternSynonyms, ViewPatterns #-}
+{-# LANGUAGE PatternSynonyms, ViewPatterns, ImplicitParams, DataKinds,
+             FlexibleContexts #-}
 -- Control.Exception (base, a subset), for Yale Haskell's Haskell 98
 -- dialect.  An exception is a Lisp condition (src/base/base-runtime.lisp):
 -- an IOError, an ErrorCall (error, a failed pattern match) or an
@@ -32,6 +33,7 @@ module Control.Exception (
 
 import Prelude hiding (catch)
 import PreludeIO (IOError(..))
+import PreludeModern (IP, CallStack, callStackText)
 import BasePrims
 import Data.Typeable (Typeable)
 import Data.Dynamic (Dynamic, toDyn, fromDynamic)
@@ -67,8 +69,14 @@ userValue x = case primExcValue x of UserExc d _ -> fromDynamic d
 
 type IOException = IOError
 
-data ErrorCall = ErrorCall String
+-- the message, and where error was called: GHC.Stack's lines, or ""
+data ErrorCall = ErrorCallWithLocation String String
   deriving (Eq, Ord)
+
+pattern ErrorCall :: String -> ErrorCall
+pattern ErrorCall err <- ErrorCallWithLocation err _
+  where ErrorCall err = ErrorCallWithLocation err ""
+{-# COMPLETE ErrorCall #-}
 
 data ArithException = Overflow | Underflow | LossOfPrecision | DivideByZero
                     | Denormal | RatioZeroDenominator
@@ -93,7 +101,7 @@ instance Show Exc where
   showsPrec _ e = showString (excText e)
 
 instance Show ErrorCall where
-  showsPrec _ (ErrorCall m) = showString m
+  showsPrec _ (ErrorCallWithLocation m l) = showString (withLocation m l)
 
 instance Show ArithException where
   showsPrec _ e = showString (primExcMessage (primMakeArithError (arithCode e)))
@@ -128,9 +136,9 @@ instance Exception IOError where
     | otherwise          = Nothing
 
 instance Exception ErrorCall where
-  toException (ErrorCall m) = MkSomeException (primMakeErrorCall m)
+  toException (ErrorCallWithLocation m l) = MkSomeException (primMakeErrorCall m l)
   fromException (MkSomeException e)
-    | primExcKind e == 1, NotRuntimes <- runtimeError m = Just (ErrorCall m)
+    | primExcKind e == 1, NotRuntimes <- runtimeError m = Just (ErrorCallWithLocation m (primExcLocation e))
     | otherwise          = Nothing
     where m = primExcMessage e
 
@@ -229,13 +237,9 @@ instance Show Deadlock where
 
 instance Exception Deadlock
 
--- base's ErrorCall with a location; here the location is empty
-pattern ErrorCallWithLocation :: String -> String -> ErrorCall
-pattern ErrorCallWithLocation err loc <- (errorCallParts -> (err, loc))
-  where ErrorCallWithLocation err _ = ErrorCall err
-
-errorCallParts :: ErrorCall -> (String, String)
-errorCallParts (ErrorCall m) = (m, "")
+withLocation :: String -> String -> String
+withLocation m "" = m
+withLocation m l  = m ++ "\n" ++ l
 
 -- The exceptions base's runtime raises for a failed match, a missing
 -- record field or method, a deferred type error, an infinite loop, a stack
@@ -284,7 +288,7 @@ excDisplay x
 excText :: Exc -> String
 excText e
   | primExcKind e == 1, runtimeError m `elem` [MatchFail, ConError, NoMethod] = m ++ "\n"
-  | otherwise = m
+  | otherwise = withLocation m (primExcLocation e)
   where m = primExcMessage e
 
 newtype PatternMatchFail = PatternMatchFail String
@@ -456,9 +460,11 @@ mask_ act = mask (\_ -> act)
 uninterruptibleMask_ :: IO a -> IO a
 uninterruptibleMask_ act = uninterruptibleMask (\_ -> act)
 
-assert :: Bool -> a -> a
+-- (checked always, as GHC does without -O)
+assert :: IP "callStack" CallStack => Bool -> a -> a
 assert True x  = x
-assert False _ = error "Assertion failed"
+assert False _ = throw (AssertionFailed
+  ("Assertion failed\n" ++ callStackText ?callStack))
 
 instance Functor Handler where
   fmap f (Handler h) = Handler (fmap f . h)

@@ -144,6 +144,7 @@
 	  (else '#f))))
 
 (predefine (expand-synonym type))  ; in derived/derived-instances.mumble
+(predefine (drop-trailing-type-args type dropped))  ; likewise
 
 ;;; TYPE with the synonyms at its head expanded, but for one of a polytype.
 (define (expand-data-synonyms type depth)
@@ -314,6 +315,9 @@
 	  (signal-mp-instance-arity class-def (length types)))
 	(resolve-signature-aux tyvars context)
 	(dolist (c mcontext)
+	  (when newtype-derived?
+	    (setf (mp-context-types c)
+		  (map (function whole-synonym) (mp-context-types c))))
 	  (resolve-class (mp-context-class c))
 	  ;; (its types too: BUMP t (IsBase t), a family application)
 	  (dolist (ty (mp-context-types c))
@@ -351,6 +355,26 @@
 	    (setf (instance-scoped-tyvars? inst) '#t))
 	  (setf (instance-ok? inst) '#t)
 	  inst))))))
+
+;;; TYPE, a derived instance's field type less its last argument, which the
+;;; parser took off: M of newtype T a = T (M a), for a synonym type M a =
+;;; ReaderT Int (State Int) a, is ReaderT Int (State Int).
+(define (whole-synonym type)
+  (when (tycon? type) (resolve-tycon type))
+  (let ((def (and (tycon? type) (tycon-def type))))
+    (if (and (synonym? def)
+	     (not (synonym-family? def))
+	     (> (tycon-def-arity def) (length (tycon-args type))))
+	(let* ((vars (lisp:loop :repeat (- (tycon-def-arity def) (length (tycon-args type)))
+				:collect (gentyvar "e")))
+	       (whole (make tycon (name (tycon-name type)) (def def)
+			    (args (append (tycon-args type)
+					  (map (function **tyvar) vars))))))
+	  (ensure-synonym-defined def)
+	  (let* ((expanded (expand-synonym whole))
+		 (less (drop-trailing-type-args expanded vars)))
+	    (if (eq? less expanded) type less)))
+	type)))
 
 ;;; deriving instance C t1 .. tn-1 (N u1 ..) for a newtype N: each method
 ;;; is the one at N's field type (without N's remaining parameters),
