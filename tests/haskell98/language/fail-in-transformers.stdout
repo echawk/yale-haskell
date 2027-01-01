@@ -1,0 +1,13 @@
+G (Left ["i"])
+G (Right Nothing)
+G (Left ["c"])
+G (Left ["a"])
+G (Left ["s"])
+G (Left ["w"])
+G (Left ["wl"])
+G (Left ["r"])
+G (Left ["rl"])
+G (Left ["ap"])
+G (Left ["alt"])
+G (Left ["rev"])
+[(3,"")]

@@ -284,7 +284,69 @@
    (else '())))
 
 (define (parse-decl-list)
-  (start-layout/empty (function parse-decl-list-1)))
+  (split-signed-patterns
+   (start-layout/empty (function parse-decl-list-1))))
+
+;;; NoMonomorphismRestriction: a pattern whose variables have signatures
+;;; with a context,
+;;;	p, q :: Num a => a
+;;;	(p, q) = e
+;;; binds each variable at its own type, as GHC does: a hidden variable is
+;;; e, and each of the pattern's is a case on that one.
+
+(define *split-pattern-count* 0)
+
+(predefine (generated-var-ref name))                  ; in exp-parser.mumble
+(predefine (shadow-pattern/names pat names))          ; in exp-parser.mumble
+(predefine (copy-pattern p env))                      ; in pattern-parser.mumble
+
+(define (split-signed-patterns decls)
+  (if (and (language-extension? "NoMonomorphismRestriction")
+	   (some (function plain-pattern-binding?) decls))
+      (let ((signed '()))
+	(dolist (d decls)
+	  (when (and (is-type? 'signdecl d)
+		     (or (not (null? (signature-context (signdecl-signature d))))
+			 (not (null? (signature-mcontext (signdecl-signature d))))))
+	    (dolist (v (signdecl-vars d))
+	      (push (var-ref-name v) signed))))
+	(if (null? signed)
+	    decls
+	    (lisp:mapcan
+	     (lambda (d)
+	       (if (and (plain-pattern-binding? d)
+			(some (lambda (v) (memq (var-ref-name v) signed))
+			      (collect-pattern-vars (valdef-lhs d))))
+		   (split-pattern-binding d)
+		   (list d)))
+	     decls)))
+      decls))
+
+(define (plain-pattern-binding? d)
+  (and (is-type? 'valdef d)
+       (not (is-type? 'var-pat (valdef-lhs d)))
+       (not (is-type? 'bang-pat (valdef-lhs d)))
+       (null? (single-fun-def-args (car (valdef-definitions d))))))
+
+(define (split-pattern-binding d)
+  (let* ((pat (valdef-lhs d))
+	 (names (map (function var-ref-name) (collect-pattern-vars pat)))
+	 (hidden (string->symbol
+		  (format '#f "pattern%binding%~A" (incf *split-pattern-count*))))
+	 (parts
+	  (map (lambda (n)
+		 (remember-context d
+		   (**valdef (make var-pat (var (generated-var-ref n)))
+			     '()
+			     (**case (generated-var-ref hidden)
+				     (list (**alt/simple
+					    (shadow-pattern/names
+					     (copy-pattern pat '())
+					     (lisp:remove n names))
+					    (generated-var-ref n)))))))
+	       names)))
+    (setf (valdef-lhs d) (make var-pat (var (generated-var-ref hidden))))
+    (cons d parts)))
 
 (define (parse-decl-list-1 in-layout?)
   (token-case

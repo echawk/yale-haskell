@@ -687,6 +687,46 @@
     "The type ~a has already been declared to be an instance of class ~a."
     alg-def class-def))
 
+;;; A constraint of an instance's at a type that another instance takes apart,
+;;; Show (Maybe a) in
+;;;	instance Show (Maybe a) => Sh (P a),
+;;; is what that one wants, Show a, once all the instances are known: the
+;;; dictionary's signature and the methods' say so (util/signature.mumble's
+;;; reduce-flexible-contexts), and each use passes what INST's contexts say.
+;;; (Again while there is a change: an instance with such a constraint left
+;;; takes no other's apart.)
+(define (reduce-instance-contexts modules)
+  (let ((changed? '#f))
+    (walk-modules modules
+      (lambda ()
+	(dolist (inst (module-instance-defs *module*))
+	  (when (and (instance-ok? inst)
+		     (not (instance-newtype-of inst))
+		     (not (null? (instance-mcontext inst)))
+		     (reduce-instance-context inst))
+	    (setf changed? '#t)))))
+    (when changed?
+      (reduce-instance-contexts modules))))
+
+(define (reduce-instance-context inst)
+  (let ((sig (**signature (instance-context inst)
+			  (**tuple-type/l (map (function **tyvar) (instance-tyvars inst)))))
+	(before (length (instance-mcontext inst))))
+    (setf (signature-mcontext sig) (instance-mcontext inst))
+    (reduce-flexible-contexts sig)
+    (and (< (length (signature-mcontext sig)) before)
+	 (let ((context '()))
+	   (dolist (c (signature-context sig))
+	     (when (not (lisp:some (lambda (d)
+				     (and (eq? (context-tyvar c) (context-tyvar d))
+					  (eq? (class-ref-class (context-class c))
+					       (class-ref-class (context-class d)))))
+				   context))
+	       (push c context)))
+	   (setf (instance-context inst) (reverse context))
+	   (setf (instance-mcontext inst) (signature-mcontext sig))
+	   '#t))))
+
 ;;; This generates the dictionary for each instance and makes a few final
 ;;; integrity checks in the instance context.  This happens after derived
 ;;; instances are inserted.

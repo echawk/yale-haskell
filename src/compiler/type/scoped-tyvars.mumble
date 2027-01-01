@@ -28,6 +28,11 @@
 	  (dolist2 (name (gtype-tyvar-names g)) (tv tyvars)
 	    (when (memq name (gtype-scoped g))
 	      (push (tuple name tv) alist)))
+	  (dolist (e (gtype-equalities g))
+	    (let ((b (assq (tuple-2-1 e) alist)))
+	      (when b
+		(mlet (((ty _) (ast->ntype/bindings (tuple-2-2 e) alist)))
+		  (type-unify (tuple-2-2 b) ty '#f)))))
 	  (values type alist tyvars)))))
 
 ;;; The type variables of each binding's scoped instance, (var . tyvars).
@@ -50,10 +55,16 @@
 ;;; Unify the scoped instance's variables with TYVARS, another instance's
 ;;; of the same signature.
 (define (link-scoped-instance-tyvars var tyvars on-error)
-  (let ((scoped (scoped-instance-tyvars var)))
+  (let* ((scoped (scoped-instance-tyvars var))
+	 (sig (var-signature var))
+	 ;; (a name that an equality makes another type, t ~ (a, b), is
+	 ;; none of the signature's variables)
+	 (equated (if (gtype? sig) (map (function tuple-2-1) (gtype-equalities sig)) '()))
+	 (names (if (null? equated) '() (gtype-tyvar-names sig))))
     (when (eqv? (length scoped) (length tyvars))
       (dolist2 (s scoped) (tyvar tyvars)
-	(type-unify s tyvar (funcall on-error))))))
+	(when (not (and (pair? names) (memq (pop names) equated)))
+	  (type-unify s tyvar (funcall on-error)))))))
 
 ;;; Whether a signature mentions a scoped name.
 

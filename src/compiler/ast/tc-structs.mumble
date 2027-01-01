@@ -68,6 +68,10 @@
    ;; (ScopedTypeVariables; type/scoped-tyvars.mumble)
    (tyvar-names (type (list symbol)) (default '()))
    (scoped (type (list symbol)) (default '()))
+   ;; the equalities a signature with a forall had, v ~ VarOf f, the last
+   ;; applied first: (name type).  The gtype has none of v left but its
+   ;; name, which is VarOf f in the binding's body
+   (equalities (type (list (tuple symbol type))) (default '()))
    ;; a polytype inside another type (RankNTypes, type/polytypes.mumble):
    ;; its own type variables are gtyvars numbered -1, -2, ...
    (nested? (type bool) (default '#f))))
