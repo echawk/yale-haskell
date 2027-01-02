@@ -13,9 +13,10 @@
 ;;;   self-local   a self-recursive function's calls as local calls
 ;;;   rep-types    fixnum/double-float declarations for strict parameters
 ;;;   ftype        result types declared for top-level functions
+;;;   copy-update  r { f = x } of a large record as a copy with one change
 
 (define *all-grin-optimizations*
-  '(fold speculate inline-eval self-local rep-types ftype))
+  '(fold speculate inline-eval self-local rep-types ftype copy-update))
 
 (define *grin-optimizations* *all-grin-optimizations*)
 
@@ -69,7 +70,9 @@
 		   (if (eq? (grin-def-kind def) 'value)
 		       (lisp:remove 'speculate (dynamic *grin-optimizations*))
 		       (dynamic *grin-optimizations*))))
-      (setf (grin-def-body def) (grin-optimize-walk (grin-def-body def) '()))))
+      (setf (grin-def-body def) (grin-optimize-walk (grin-def-body def) '())))
+    (when (grin-opt? 'copy-update)
+      (setf (grin-def-body def) (grin-copy-updates (grin-def-body def)))))
   prog)
 
 ;;; Rewrites read variables early, so they must not touch one that may
@@ -159,6 +162,11 @@
 	 (setf (grin-store-args node) (map g (grin-store-args node))))
 	((grin-fetch? node)
 	 (setf (grin-fetch-arg node) (funcall g (grin-fetch-arg node))))
+	((grin-update? node)
+	 (setf (grin-update-arg node) (funcall g (grin-update-arg node)))
+	 (setf (grin-update-changes node)
+	       (map (lambda (c) (cons (car c) (funcall g (cdr c))))
+		    (grin-update-changes node))))
 	((grin-is-con? node)
 	 (setf (grin-is-con-arg node) (funcall g (grin-is-con-arg node))))
 	((grin-tag? node)
@@ -194,6 +202,115 @@
 	 ;; atoms, constructor values, void, all-evaluated: no children
 	 '#f))
   node)
+
+
+;;;; Updates of large records
+
+;;; r { f = x } reads every other field of r and builds a node of them all:
+;;; for a record of 90 fields, 89 loads and as many stores, and the Lisp
+;;; compiler takes its time over each (a module with a hundred updates of
+;;; such a record took 25 s).  A node most of whose fields are those of
+;;; one variable of the same constructor becomes a copy of that, changed
+;;; (grin-update); the reads that leaves unused go.
+
+(define *smallest-copied-node* 8)
+
+(define (grin-copy-updates node)
+  (let ((fetched  (lisp:make-hash-table :test 'lisp:eq))	; variable -> its grin-fetch
+	(changed? '#f))
+    ;; (a name is bound once)
+    (grin-rewrite! node
+      (lambda (n)
+	(cond ((grin-bind? n)
+	       (when (grin-fetch? (grin-bind-rhs n))
+		 (setf (lisp:gethash (grin-bind-name n) fetched) (grin-bind-rhs n))))
+	      ((grin-letrec? n)
+	       (dolist (b (grin-letrec-bindings n))
+		 (when (and (grin-valbind? b) (grin-fetch? (grin-valbind-rhs b)))
+		   (setf (lisp:gethash (grin-valbind-name b) fetched)
+			 (grin-valbind-rhs b))))))
+	n))
+    (let ((res (grin-rewrite! node
+		 (lambda (n)
+		   (let ((u (and (grin-store? n) (grin-store->update n fetched))))
+		     (when u (setf changed? '#t))
+		     (or u n))))))
+      (if changed?
+	  (grin-drop-unused-fetches res)
+	  res))))
+
+;;; The grin-update that STORE is, or #f.
+(define (grin-store->update store fetched)
+  (let* ((con   (grin-store-con store))
+	 (args  (grin-store-args store))
+	 (n     (length args)))
+    (and (>= n *smallest-copied-node*)
+	 (not (algdata-implemented-by-lisp? (con-alg con)))
+	 (let* ((sources (let ((i -1))
+			   (map (lambda (a)
+				  (incf i)
+				  (grin-field-source a con i fetched))
+				args)))
+		(names   (lisp:remove '#f (map (function grin-source-name) sources)))
+		(best    (and (pair? names) (grin-most-frequent names))))
+	   (and best
+		(>= (* 2 (lisp:count best names)) n)
+		(let ((from '#f) (changes '()) (i 0))
+		  (dolist2 (a args) (s sources)
+		    (if (eq? (grin-source-name s) best)
+			(setf from s)
+			(push (cons i a) changes))
+		    (incf i))
+		  (make-grin-update con from (nreverse changes))))))))
+
+(define (grin-most-frequent names)
+  (let ((best '#f) (count 0))
+    (dolist (n (lisp:remove-duplicates names))
+      (let ((c (lisp:count n names)))
+	(when (> c count) (setf best n) (setf count c))))
+    best))
+
+;;; The variable, or its evaluation, whose field I of constructor CON ARG is;
+;;; or #f.
+(define (grin-field-source arg con i fetched)
+  (let ((f (cond ((grin-fetch? arg) arg)
+		 ((grin-var? arg) (lisp:gethash (grin-var-name arg) fetched))
+		 (else '#f))))
+    (and f
+	 (eq? (grin-fetch-con f) con)
+	 (eqv? (grin-fetch-i f) i)
+	 (grin-source-name (grin-fetch-arg f))
+	 (grin-fetch-arg f))))
+
+(define (grin-source-name node)
+  (cond ((grin-var? node) (grin-var-name node))
+	((and (grin-eval? node) (grin-var? (grin-eval-arg node)))
+	 (grin-var-name (grin-eval-arg node)))
+	(else '#f)))
+
+(define (grin-drop-unused-fetches node)
+  (let ((used (lisp:make-hash-table :test 'lisp:eq)))
+    (grin-rewrite! node
+      (lambda (n)
+	(cond ((grin-var? n) (setf (lisp:gethash (grin-var-name n) used) '#t))
+	      ((grin-all-evaluated? n)
+	       (dolist (v (grin-all-evaluated-names n))
+		 (setf (lisp:gethash v used) '#t))))
+	n))
+    (grin-rewrite! node
+      (lambda (n)
+	(cond ((and (grin-bind? n) (grin-fetch? (grin-bind-rhs n))
+		    (not (lisp:gethash (grin-bind-name n) used)))
+	       (grin-bind-body n))
+	      ((grin-letrec? n)
+	       (setf (grin-letrec-bindings n)
+		     (lisp:remove-if
+		      (lambda (b)
+			(and (grin-valbind? b) (grin-fetch? (grin-valbind-rhs b))
+			     (not (lisp:gethash (grin-valbind-name b) used))))
+		      (grin-letrec-bindings n)))
+	       (if (null? (grin-letrec-bindings n)) (grin-letrec-body n) n))
+	      (else n))))))
 
 
 ;;;; Speculation (dynamic cheap eagerness)

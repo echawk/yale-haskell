@@ -173,6 +173,13 @@
   (codegen-constructor-app-aux (grin-store-con object)
 			       (grin-emit-list (grin-store-args object))))
 
+;;; The fields of a node of many fields begin after its tag, if it has one.
+(define-grin-emit grin-update (object)
+  (let ((first (if (algdata-tuple? (con-alg (grin-update-con object))) 0 1)))
+    `(update-data ,(grin-emit (grin-update-arg object))
+		  ,@(map (lambda (c) (list (+ first (car c)) (grin-emit (cdr c))))
+			 (grin-update-changes object)))))
+
 (define-grin-emit grin-fetch (object)
   (codegen-flic-sel-aux (grin-fetch-con object) (grin-fetch-i object)
 			(grin-emit (grin-fetch-arg object))))

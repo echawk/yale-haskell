@@ -64,7 +64,7 @@
                         :description "file for --emit's output (default: standard output)")
    (clingon:make-option :string :long-name "grin-optimizations" :short-name #\g
                         :key :grin-optimizations :persistent t
-                        :description "GRIN optimizations, comma-separated: names (exactly these), +name, -name, all, none; of fold,speculate,inline-eval,self-local,rep-types,ftype")
+                        :description "GRIN optimizations, comma-separated: names (exactly these), +name, -name, all, none; of fold,speculate,inline-eval,self-local,rep-types,ftype,copy-update")
    (clingon:make-option :list :long-name "search-dir" :short-name #\i
                         :key :search-dir :persistent t
                         :description "a directory to look for imported modules in (repeatable; also $YALE_HASKELL_PATH)")

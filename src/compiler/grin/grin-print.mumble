@@ -60,6 +60,12 @@
   `(store (,(con-name (grin-store-con object))
 	   ,@(grin->sexp-list (grin-store-args object)))))
 
+(define-grin->sexp grin-update (object)
+  `(update ,(con-name (grin-update-con object))
+	   ,(grin->sexp (grin-update-arg object))
+	   ,@(map (lambda (c) (list (car c) (grin->sexp (cdr c))))
+		  (grin-update-changes object))))
+
 (define-grin->sexp grin-fetch (object)
   `(fetch ,(con-name (grin-fetch-con object)) ,(grin-fetch-i object)
 	  ,(grin->sexp (grin-fetch-arg object))))

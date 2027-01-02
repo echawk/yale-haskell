@@ -124,6 +124,13 @@
   (con (type con))
   (args (type (list grin-node))))
 
+;;; A copy of ARG, an evaluated node of constructor CON, with other values
+;;; in the fields CHANGES says: (i . value).
+(define-grin grin-update
+  (con (type con))
+  (arg (type grin-node))
+  (changes (type list)))
+
 ;;; Field I of an evaluated node of constructor CON.
 (define-grin grin-fetch
   (con (type con))

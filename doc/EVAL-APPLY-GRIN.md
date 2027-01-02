@@ -524,7 +524,7 @@ or to rule it out when hunting a bug: `*grin-optimizations*` in
 grin-opt.mumble, `yale-haskell -g LIST` (e.g. `-g -ftype,-rep-types`,
 `-g none`, `-g fold,speculate`) and `:set grin ...` / `:unset grin ...`
 at the prompt.  The names: `fold`, `speculate`, `inline-eval`,
-`self-local`, `rep-types`, `ftype`.  New optimisations should get one.
+`self-local`, `rep-types`, `ftype`, `copy-update`.  New optimisations should get one.
 Measured 2026-10-08 (bench/run-bench, whole runs): `-rep-types` makes
 loop 0.31 → 0.49 s and a local `Int -> Double -> Double` loop
 0.29 → 0.35 s; `ftype` is within noise on every benchmark (SBCL already

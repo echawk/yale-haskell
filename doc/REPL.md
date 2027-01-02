@@ -70,7 +70,7 @@ Any unique prefix works, as in GHCi: `:t`, `:l`, `:r`, `:q`, `:b`, `:i`, `:m`.
 | `:asm EXPR` | the machine code SBCL compiled for it (`disassemble`): for a function's name, the function's entry points; for another expression, the thunk that evaluates it |
 | `:set backend grin` / `flic` | the code generator for what is compiled next |
 | `:set printers P ...` | print these compiler passes for everything compiled (`:set printers` alone turns them off); the pass names are those of `--printers` and `*all-printers*` (`parse`, `type`, `flic`, `optimize`, `strictness`, `grin`, `codegen`, `phase-time`, ...) |
-| `:set grin O ...` | the GRIN optimizations (`fold speculate inline-eval self-local rep-types ftype`): names alone set exactly those, `+o`/`-o` add or remove one, `all`/`none`; `:unset grin O` removes; `:set grin` shows them.  On the command line, `-g`/`--grin-optimizations` with the same words comma-separated |
+| `:set grin O ...` | the GRIN optimizations (`fold speculate inline-eval self-local rep-types ftype copy-update`): names alone set exactly those, `+o`/`-o` add or remove one, `all`/`none`; `:unset grin O` removes; `:set grin` shows them.  On the command line, `-g`/`--grin-optimizations` with the same words comma-separated |
 | `:set optimizers O ...` | the FLIC optimizer passes (`foldr inline constant lisp arity float float-in once`); `:set noopt` turns them off, `:unset noopt` on |
 | `:profile EXPR` | evaluate under SBCL's statistical profiler and print the top of a flat report (`make profile FILE=...` does this for a whole program) |
 

@@ -534,6 +534,22 @@
       `(vector-ref (the vector ,object) (the fixnum ,(1+ i)))))
 
 
+;;; (update-data object (slot value) ...)
+;;;   a copy of "object", a vector, with other values in those slots
+
+(define-syntax (update-data object . changes)
+  (let ((new   (gensym))
+	(vals  (map (lambda (c) (declare (ignore c)) (gensym)) changes)))
+    `(let* (,@(map (lambda (v c) (list v (cadr c))) vals changes)
+	    (,new (copy-data ,object)))
+       (declare (type vector ,new))
+       ,@(map (lambda (v c) `(setf (vector-ref ,new ,(car c)) ,v)) vals changes)
+       ,new)))
+
+(define (copy-data object)
+  (lisp:copy-seq (the vector object)))
+
+
 ;;; (constructor-number object)
 ;;;   return the tag from "object"
 
