@@ -69,6 +69,11 @@
 ;;; neighbours, as with GHC, whose search path is one for the program.
 (define *program-directories* '())
 
+;;; '#f, or what compiles the stale units that a unit needs in several
+;;; processes, before this one loads them (src/cli/jobs.lisp): a function
+;;; of the unit's name and the flags.
+(define *parallel-build* '#f)
+
 (define (haskell-compile filename cflags)
   (initialize-haskell-system)
   (let/cc abort-compile
@@ -77,6 +82,8 @@
      (initialize-compilation)
      (let ((unit (find-cunit-name filename)))
        (setf *program-directories* (program-directories unit))
+       (when *parallel-build*
+	 (funcall *parallel-build* unit cflags))
        (let ((res (load-compilation-unit unit cflags)))
 	 (map (lambda (x) (module-name x)) (ucache-modules res)))))))
 
@@ -591,7 +598,16 @@
 ;;; nowhere is left alone, and import-export reports it as undefined.
 ;;; Interface files (.hi) are scanned only for the modules they define.
 
+;;; AVAILABLE is a function that gives the names of the modules of C's
+;;; explicit imports.
+
 (define (find-implicit-imports c)
+  (find-implicit-imports-beside
+    c (lambda ()
+	(map (lambda (m) (module-name m))
+	     (collect-all-modules-1 (ucache-explicit-imports c) '() '())))))
+
+(define (find-implicit-imports-beside c available)
   (if (string=? (ucache-ufile c) *prelude-unit-filename*)
       '()
       (let ((defined   '())
@@ -608,9 +624,7 @@
 			(and (modern-prelude?)
 			     (not (library-source-file? (ucache-ufile c)))))
 		(push (cons '|PreludeModern| file) imports)))))
-	(let ((available
-	       (map (lambda (m) (module-name m))
-		    (collect-all-modules-1 (ucache-explicit-imports c) '() '()))))
+	(let ((available  (funcall available)))
 	  (dolist (import (reverse imports))
 	    (let ((name  (car import)))
 	      (when (not (or (memq name defined)

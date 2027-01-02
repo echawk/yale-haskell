@@ -35,7 +35,7 @@ PHASE = re.compile(r'^\s+([A-Z][A-Z0-9-]*(?: \S+)?): ([0-9.e+-]+) s$')
 
 def run(yale, src, cache):
     env = dict(os.environ, YALE_HASKELL_CACHE_DIR=cache, YALE_HASKELL_TRACE='1',
-               YALE_HASKELL_TIME='1')
+               YALE_HASKELL_TIME='1', YALE_HASKELL_JOBS='1')
     r = subprocess.run([yale, '--ghc2021', src], env=env, capture_output=True)
     err = r.stderr.decode('utf-8', 'replace') + r.stdout.decode('utf-8', 'replace')
     m = re.search(r'compile ([0-9.]+) s cpu', err)

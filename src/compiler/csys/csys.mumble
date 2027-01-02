@@ -14,6 +14,9 @@
   (unit compiler-driver
     (require cache-structs unit-cache packages)
     (source-filename "compiler-driver.mumble"))
+  (unit build-plan
+    (require compiler-driver)
+    (source-filename "build-plan.mumble"))
   (unit dump-params
     (require cache-structs)
     (source-filename "dump-params.mumble"))

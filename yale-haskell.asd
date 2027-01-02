@@ -188,6 +188,8 @@
   :depends-on (:yale-haskell/runtime :clingon :yale-liquid)
   :serial t
   :components ((:file "tools/build/executable")
+               (:file "src/cli/package")
+               (:file "src/cli/jobs")
                (:file "src/cli/cli")
                (:file "src/cli/startup"))
   :build-operation "program-op"

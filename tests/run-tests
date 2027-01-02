@@ -135,6 +135,9 @@ export RT_TMP RT_LIMIT RT_VERBOSE
 # a test's own modules compile each time, repeating their warnings.
 YALE_HASKELL_CACHE=${YALE_HASKELL_CACHE:-library}
 export YALE_HASKELL_CACHE
+# -j's tests are processes enough (tests/cache tests the compiler's own)
+YALE_HASKELL_JOBS=${YALE_HASKELL_JOBS:-1}
+export YALE_HASKELL_JOBS
 
 # have_z3: is there a Z3 where src/liquid/z3.lisp looks for one?
 have_z3() {

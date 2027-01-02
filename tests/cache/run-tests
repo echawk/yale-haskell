@@ -1,7 +1,8 @@
 #!/bin/sh
 # Programs run with an empty unit cache, from the cache, and then once for each
 # module named in `recompile', changed so that it (and what imports it) is
-# compiled again against the cached others.
+# compiled again against the cached others.  The file `jobs'
+# has the number of processes that compile (src/cli/jobs.lisp), 1 without it.
 # usage: tests/cache/run-tests [DIR ...]
 cd "$(dirname "$0")" || exit 2
 yh=${YALE_HASKELL:-../../../bin/yale-haskell}
@@ -10,10 +11,11 @@ fail=0; pass=0
 [ $# -gt 0 ] || set -- */
 for t in "$@"; do
   t=${t%/}
+  jobs=$(cat "$t/jobs" 2>/dev/null || echo 1)
   cache=$(mktemp -d) && work=$(mktemp -d) || exit 2
-  cp "$t"/*.hs "$work"
+  cp "$t"/*.hs* "$work"
   # (a source of the same second as its unit counts as newer)
-  touch -t 202601010000 "$work"/*.hs
+  touch -t 202601010000 "$work"/*.hs*
   ok=1
   for step in empty cached $(cat "$t/recompile"); do
     case $step in
@@ -21,10 +23,10 @@ for t in "$@"; do
       *) echo "-- changed" >> "$work/$step.hs"; sleep 1.1;;
     esac
     # an empty cache of its own holds the library's units too
-    (cd "$t" && YALE_HASKELL_CACHE_DIR="$cache" "$bound" "${TEST_TIMEOUT:-120}" "$yh" --modern-prelude "$work/Main.hs" </dev/null) > "$work/out" 2>&1
+    (cd "$t" && YALE_HASKELL_JOBS=$jobs YALE_HASKELL_CACHE_DIR="$cache" "$bound" "${TEST_TIMEOUT:-120}" "$yh" --modern-prelude "$work/Main.hs" </dev/null) > "$work/out" 2>&1
     if ! cmp -s "$work/out" "$t/stdout"; then
       ok=0
-      echo "FAIL  tests/cache/$t ($step)"
+      echo "FAIL  tests/cache/$t ($step, -j $jobs)"
       diff "$t/stdout" "$work/out" | head -12
     fi
   done
