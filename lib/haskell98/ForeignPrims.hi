@@ -7,6 +7,7 @@ interface ForeignPrims where
 
 import PreludeCore(Int,Integer,Float,Double,Char,Bool)
 import IOPrims(HandleObj)
+import TextPrims(TextRep)
 
 -- The peek and poke primitives of the Data.Int and Data.Word types have
 -- a polymorphic value type: those types are newtypes over Int or Integer
@@ -92,6 +93,9 @@ primForeignSymbolPtr :: String -> FunPtr a
 
 -- Foreign.ForeignPtr
 primNewFPState     :: Ptr a -> IO FPState
+-- new memory (mallocForeignPtrBytes), and where it is
+primNewMemory      :: Int -> IO FPState
+primFPPointer      :: FPState -> Ptr a
 primAddFPFinalizer :: FPState -> FunPtr a -> IO ()
 primAddFPFinalizerEnv :: FPState -> FunPtr a -> Ptr b -> IO ()
 primAddFPFinalizerIO :: FPState -> IO () -> IO ()
@@ -100,6 +104,10 @@ primHPutBuf          :: HandleObj -> Ptr a -> Int -> IO ()
 primHGetBuf          :: HandleObj -> Ptr a -> Int -> IO Int
 primFinalizeFP     :: FPState -> IO ()
 primTouchFP        :: FPState -> IO ()
+-- a ByteString's bytes from memory, and to it (Data.ByteString.Rep)
+primBytesAt        :: Ptr a -> Int -> IO TextRep
+primBytesToMemory  :: TextRep -> Ptr a -> IO ()
+primCStringBytes   :: Ptr a -> IO TextRep
 
 -- Foreign.StablePtr
 primNewStablePtr   :: a -> IO (Ptr ())
@@ -176,6 +184,8 @@ primSetErrno       :: LispName("prim.set-errno")
 primErrnoIOError   :: LispName("prim.errno-io-error")
 primForeignSymbolPtr :: LispName("prim.foreign-symbol-ptr")
 primNewFPState     :: LispName("prim.new-fp-state")
+primNewMemory      :: LispName("prim.new-memory")
+primFPPointer      :: LispName("prim.fp-pointer")
 primAddFPFinalizer :: LispName("prim.add-fp-finalizer")
 primAddFPFinalizerEnv :: LispName("prim.add-fp-finalizer-env")
 primAddFPFinalizerIO :: LispName("prim.add-fp-finalizer-io")
@@ -183,6 +193,9 @@ primHPutBuf          :: LispName("prim.h-put-buf")
 primHGetBuf          :: LispName("prim.h-get-buf")
 primFinalizeFP     :: LispName("prim.finalize-fp")
 primTouchFP        :: LispName("prim.touch-fp")
+primBytesAt        :: LispName("prim.bytes-at")
+primBytesToMemory  :: LispName("prim.bytes-to-memory")
+primCStringBytes   :: LispName("prim.c-string-bytes")
 primNewStablePtr   :: LispName("prim.new-stable-ptr"), Strictness("N,S")
 primDerefStablePtr :: LispName("prim.deref-stable-ptr")
 primFreeStablePtr  :: LispName("prim.free-stable-ptr")

@@ -676,3 +676,170 @@
   (read-piece h (cl:lambda () (text-chars h n))))
 (cl:defun prim.bytes-h-piece (h n)
   (read-piece h (cl:lambda () (read-bytes h n :some))))
+
+;;; Buffers, which the Builders of bytestring fill (Data/ByteString/
+;;; Builder.hs).  A buffer grows until it holds LIMIT characters.  The
+;;; functions that write answer whether there was room, and write nothing
+;;; when there was not; buffer-take then gives what has been written and
+;;; empties the buffer.
+
+(cl:defstruct (buffer (:constructor make-buffer (chars limit))
+		      (:copier cl:nil) (:predicate cl:nil))
+  (chars (new-text 0) :type text)
+  (fill 0 :type cl:fixnum)
+  (limit 0 :type cl:fixnum))
+
+(cl:defconstant +first-buffer+ 64)
+
+(cl:defun prim.buffer-new (limit)
+  (make-buffer (new-text (cl:min +first-buffer+ limit)) limit))
+
+;;; Room for N more characters in BUFFER's string, or false.
+(cl:declaim (cl:inline buffer-room))
+(cl:defun buffer-room (buffer n)
+  (cl:declare (cl:fixnum n))
+  (cl:let ((end (cl:+ (buffer-fill buffer) n)))
+    (cl:declare (cl:fixnum end))
+    (cl:cond ((cl:<= end (cl:length (buffer-chars buffer))) cl:t)
+	     ((cl:<= end (buffer-limit buffer)) (grow-buffer buffer end) cl:t))))
+
+(cl:defun grow-buffer (buffer end)
+  (cl:declare (cl:fixnum end))
+  (cl:let ((chars (new-text (cl:min (buffer-limit buffer)
+				    (cl:max end (cl:* 2 (cl:length (buffer-chars buffer))))))))
+    (cl:replace chars (buffer-chars buffer) :end2 (buffer-fill buffer))
+    (cl:setf (buffer-chars buffer) chars)))
+
+;;; (writing-to (buffer n) (v i) form..): the forms write N characters of V
+;;; from I on, if there is room.
+(cl:defmacro writing-to ((buffer n) (v i) cl:&body body)
+  `(with-text-speed
+     (cl:when (buffer-room ,buffer ,n)
+       (cl:let ((,v (buffer-chars ,buffer)) (,i (buffer-fill ,buffer)))
+	 (cl:declare (text ,v) (cl:fixnum ,i))
+	 (cl:setf (buffer-fill ,buffer) (cl:+ ,i ,n))
+	 ,@body
+	 cl:t))))
+
+(cl:defun prim.buffer-put (buffer char)
+  (cl:declare (cl:character char))
+  (writing-to (buffer 1) (v i)
+    (cl:setf (cl:schar v i) char)))
+
+;;; The low 64 bits of an integer.
+(cl:declaim (cl:inline low-word))
+(cl:defun low-word (x)
+  (cl:if (cl:typep x 'cl:fixnum)
+	 (cl:ldb (cl:byte 64 0) (cl:the cl:fixnum x))
+	 (cl:ldb (cl:byte 64 0) (cl:the cl:integer x))))
+
+;;; NUMBER's low N bytes; the most significant first, or last.
+(cl:defun prim.buffer-put-be (buffer n number)
+  (cl:declare (cl:type (cl:integer 0 8) n))
+  (writing-to (buffer n) (v i)
+    (cl:let ((x (low-word number)))
+      (cl:dotimes (k n)
+	(cl:setf (cl:schar v (cl:+ i k))
+		 (cl:code-char (cl:ldb (cl:byte 8 (cl:* 8 (cl:- n k 1))) x)))))))
+(cl:defun prim.buffer-put-le (buffer n number)
+  (cl:declare (cl:type (cl:integer 0 8) n))
+  (writing-to (buffer n) (v i)
+    (cl:let ((x (low-word number)))
+      (cl:dotimes (k n)
+	(cl:setf (cl:schar v (cl:+ i k))
+		 (cl:code-char (cl:ldb (cl:byte 8 (cl:* 8 k)) x)))))))
+
+;;; NUMBER's low 64 bits in hexadecimal: the last N digits, or as many as it
+;;; takes when N is 0.
+(cl:defun prim.buffer-put-hex (buffer n number)
+  (cl:declare (cl:type (cl:integer 0 16) n))
+  (cl:let* ((x (low-word number))
+	    (n (cl:if (cl:eql n 0) (cl:max 1 (cl:ceiling (cl:integer-length x) 4)) n)))
+    (cl:declare (cl:type (cl:integer 0 16) n))
+    (writing-to (buffer n) (v i)
+      (cl:dotimes (k n)
+	(cl:setf (cl:schar v (cl:+ i k))
+		 (cl:schar "0123456789abcdef" (cl:ldb (cl:byte 4 (cl:* 4 (cl:- n k 1))) x)))))))
+
+(cl:defun prim.buffer-put-decimal (buffer x)
+  (cl:if (cl:typep x 'cl:fixnum)
+	 (cl:let ((n (cl:if (cl:< x 0) 2 1)) (rest (cl:abs x)))
+	   (cl:declare (cl:type (cl:integer 0 30) n) (cl:type (cl:unsigned-byte 62) rest))
+	   (cl:loop for r of-type (cl:unsigned-byte 62) = (cl:floor rest 10) then (cl:floor r 10)
+		    until (cl:eql r 0) do (cl:incf n))
+	   (writing-to (buffer n) (v i)
+	     (cl:when (cl:< x 0) (cl:setf (cl:schar v i) #\-))
+	     (cl:loop for j of-type cl:fixnum downfrom (cl:+ i n -1)
+		      do (cl:multiple-value-bind (q digit) (cl:floor rest 10)
+			   (cl:setf (cl:schar v j) (cl:code-char (cl:+ 48 digit)))
+			   (cl:setf rest q))
+		      until (cl:eql rest 0))))
+	 (cl:let* ((digits (cl:format cl:nil "~D" x)) (n (cl:length digits)))
+	   (writing-to (buffer n) (v i)
+	     (cl:replace v (cl:the cl:string digits) :start1 i)))))
+
+;;; A character as its UTF-8 bytes.
+(cl:defun prim.buffer-put-utf8 (buffer char cl:&aux (c (cl:char-code char)))
+  (cl:declare (cl:character char))
+  (cl:macrolet ((bytes (cl:&rest forms)
+		  `(writing-to (buffer ,(cl:length forms)) (v i)
+		     ,@(cl:loop for f in forms for k from 0
+				collect `(cl:setf (cl:schar v (cl:+ i ,k)) (cl:code-char ,f)))))
+		(cont (k) `(cl:logior #x80 (cl:ldb (cl:byte 6 ,k) c))))
+    (cl:cond ((cl:< c #x80) (bytes c))
+	     ((cl:< c #x800) (bytes (cl:logior #xC0 (cl:ash c -6)) (cont 0)))
+	     ((cl:< c #x10000) (bytes (cl:logior #xE0 (cl:ash c -12)) (cont 6) (cont 0)))
+	     (cl:t (bytes (cl:logior #xF0 (cl:ash c -18)) (cont 12) (cont 6) (cont 0))))))
+
+;;; As much of text S, from character K on, as there is room for: where the
+;;; next one starts.
+(cl:defun prim.buffer-put-text (buffer s k)
+  (cl:declare (cl:fixnum k))
+  (with-text-speed
+    (with-bounds (v start end) s
+      (cl:let ((n (cl:min (cl:- (cl:- end start) k)
+			  (cl:- (buffer-limit buffer) (buffer-fill buffer)))))
+	(cl:declare (cl:fixnum n))
+	(writing-to (buffer n) (b i)
+	  (cl:replace b v :start1 i :start2 (cl:+ start k) :end2 (cl:+ start k n)))
+	(cl:+ k n)))))
+
+;;; What BUFFER holds; it is then empty, and LIMIT its limit.
+(cl:defun prim.buffer-take (buffer limit)
+  (cl:let* ((chars (buffer-chars buffer)) (fill (buffer-fill buffer)))
+    (cl:setf (buffer-chars buffer) (new-text (cl:min limit (cl:length chars)))
+	     (buffer-fill buffer) 0
+	     (buffer-limit buffer) limit)
+    (cl:if (cl:eql fill (cl:length chars)) chars (cl:subseq chars 0 fill))))
+
+;;; Bytes in memory (Foreign's Ptr): the N bytes at P, and B's bytes put
+;;; there.
+
+(cl:defun prim.bytes-at (p n)
+  (cl:declare (cl:fixnum n))
+  (cl:let ((b (new-text (cl:max n 0))))
+    (cl:declare (text b))
+    (cl:dotimes (i (cl:length b) b)
+      (cl:setf (cl:schar b i) (cl:code-char (cffi:mem-aref p :uint8 i))))))
+
+(cl:defun prim.bytes-to-memory (b p)
+  (with-bounds (v start end) b
+    (cl:dotimes (i (cl:the cl:fixnum (cl:- end start)) 0)
+      (cl:setf (cffi:mem-aref p :uint8 i)
+	       (cl:logand 255 (cl:char-code (cl:schar v (cl:+ start i))))))))
+
+;;; The bytes at P before the first 0.
+(cl:defun prim.c-string-bytes (p)
+  (prim.bytes-at p (cffi:foreign-funcall "strlen" :pointer p :size)))
+
+;;; System.IO's hPutBuf and hGetBuf: N bytes between memory at P and a
+;;; handle, as they are, whatever the handle's encoding.  hGetBuf gives how
+;;; many it read, less than N only at the end of the input.
+
+(cl:defun prim.h-put-buf (h p n)
+  (prim.bytes-h-put-str h (prim.bytes-at p n)))
+
+(cl:defun prim.h-get-buf (h p n)
+  (cl:let ((b (prim.bytes-h-get h n 0)))
+    (prim.bytes-to-memory b p)
+    (prim.text-length b)))

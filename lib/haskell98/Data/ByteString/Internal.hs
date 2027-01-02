@@ -14,11 +14,11 @@ module Data.ByteString.Internal (
     nullForeignPtr, c_strlen
   ) where
 
-import Data.ByteString.Rep (ByteString, unBS, bsFromString, packChars, c2w, w2c)
+import qualified Data.ByteString as B
+import Data.ByteString.Rep (ByteString, unBS, bsFromString, packCStringLen, packChars, c2w, toMemory, w2c)
 import Data.Word (Word8)
 import Foreign.ForeignPtr (ForeignPtr, mallocForeignPtrBytes, withForeignPtr, plusForeignPtr, newForeignPtr_)
-import Foreign.Ptr (Ptr, nullPtr)
-import Foreign.Marshal.Array (peekArray, pokeArray)
+import Foreign.Ptr (Ptr, castPtr, nullPtr)
 import Foreign.Marshal.Utils (copyBytes, fillBytes)
 import Foreign.Storable (peekByteOff)
 import System.IO.Unsafe (unsafePerformIO, unsafeDupablePerformIO)
@@ -37,10 +37,9 @@ pattern PS fp off len <- (toForeignPtr -> (fp, off, len))
 -- | The bytes in new memory, and their number.
 toForeignPtr0 :: ByteString -> (ForeignPtr Word8, Int)
 toForeignPtr0 bs = unsafePerformIO $ do
-  let ws = map c2w (unBS bs)
-      n = length ws
+  let n = B.length bs
   fp <- mallocForeignPtrBytes (max 1 n)
-  withForeignPtr fp (\p -> pokeArray p ws)
+  withForeignPtr fp (toMemory bs)
   return (fp, n)
 
 toForeignPtr :: ByteString -> (ForeignPtr Word8, Int, Int)
@@ -49,7 +48,7 @@ toForeignPtr bs = case toForeignPtr0 bs of (fp, n) -> (fp, 0, n)
 -- | A ByteString of the LEN bytes at FP (copied).
 fromForeignPtr0 :: ForeignPtr Word8 -> Int -> ByteString
 fromForeignPtr0 fp len = unsafePerformIO $
-  withForeignPtr fp (\p -> fmap (bsFromString . map w2c) (peekArray len p))
+  withForeignPtr fp (\p -> packCStringLen (castPtr p, len))
 
 fromForeignPtr :: ForeignPtr Word8 -> Int -> Int -> ByteString
 fromForeignPtr fp off len = fromForeignPtr0 (plusForeignPtr fp off) len

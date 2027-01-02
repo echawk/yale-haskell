@@ -3,7 +3,7 @@
 -- Ptr with finalizers (C functions) that run once it is unreachable, as
 -- the host Lisp's garbage collector finds, or when finalizeForeignPtr
 -- runs them (src/ffi/ffi-runtime.lisp).  Finalizers run newest first.
--- mallocForeignPtr allocates with malloc, freed by finalizerFree.
+-- mallocForeignPtr's memory goes with its ForeignPtr (prim.new-memory).
 module Foreign.ForeignPtr (
     ForeignPtr, FinalizerPtr, FinalizerEnvPtr,
     newForeignPtr, newForeignPtr_, addForeignPtrFinalizer,
@@ -18,8 +18,7 @@ module Foreign.ForeignPtr (
 import ForeignPrims
 import Foreign.Ptr
 import Foreign.Storable
-import Foreign.Marshal.Alloc (malloc, mallocBytes, finalizerFree)
-import Foreign.Marshal.Array (mallocArray, mallocArray0)
+import GHC.Err (errorWithoutStackTrace)
 
 data ForeignPtr a = ForeignPtr (Ptr a) FPState
 
@@ -82,16 +81,23 @@ castForeignPtr :: ForeignPtr a -> ForeignPtr b
 castForeignPtr (ForeignPtr p st) = ForeignPtr (castPtr p) st
 
 mallocForeignPtr :: Storable a => IO (ForeignPtr a)
-mallocForeignPtr = malloc >>= newForeignPtr finalizerFree
+mallocForeignPtr = mallocForeignPtrArray 1
 
 mallocForeignPtrBytes :: Int -> IO (ForeignPtr a)
-mallocForeignPtrBytes n = mallocBytes n >>= newForeignPtr finalizerFree
+mallocForeignPtrBytes n
+  | n < 0 = errorWithoutStackTrace "mallocForeignPtrBytes: size must be >= 0"
+  | otherwise = do
+      st <- primNewMemory n
+      return (ForeignPtr (primFPPointer st) st)
 
 mallocForeignPtrArray :: Storable a => Int -> IO (ForeignPtr a)
-mallocForeignPtrArray n = mallocArray n >>= newForeignPtr finalizerFree
+mallocForeignPtrArray n = arrayOf undefined
+  where
+    arrayOf :: Storable a => a -> IO (ForeignPtr a)
+    arrayOf x = mallocForeignPtrBytes (n * sizeOf x)
 
 mallocForeignPtrArray0 :: Storable a => Int -> IO (ForeignPtr a)
-mallocForeignPtrArray0 n = mallocArray0 n >>= newForeignPtr finalizerFree
+mallocForeignPtrArray0 n = mallocForeignPtrArray (n + 1)
 
 -- | The address N bytes on, kept alive with (and finalized as) the
 -- original (base's GHC.ForeignPtr).

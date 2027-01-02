@@ -1,3 +1,4 @@
 :output $LIBRARYBIN/Data/Binary/
 :o= all
+:package
 Get.hs

@@ -1,0 +1,29 @@
+done ["rest"] 7 P 5 "hello"
+done ["","r","e","s","t"] 7 P 5 "hello"
+fail "he" 2 "not enough bytes\nbody"
+fail "\SOH\STX" 2 "empty"
+("rest",7,"P 5 \"hello\"")
+right ([5,6,7,8,9],4,4)
+right ([5,6,7,8,9],4,(67305985,67305985))
+right ([2,3,4,5,6,7,8,9],1,1)
+right ([3,4,5,6,7,8,9],2,2)
+right ([2,3,4,5,6,7,8,9],1,1)
+right ([6,7,8,9],5,"\ETX\EOT\ENQ")
+left ([3,4,5,6,7,8,9],2,"isolate: the decoder consumed 2 bytes which is less than the expected 5 bytes")
+left ([],9,"isolate: the decoder consumed 9 bytes which is less than the expected 20 bytes")
+left ([1,2,3,4,5,6,7,8,9],0,"isolate: negative size")
+right ([9],8,578437695752307201)
+left ([2,3,4,5,6,7,8,9],1,"second")
+right ([9],8,4)
+right ([5,6,7,8,9],4,[1,2,3,4])
+right ([5,6,7,8,9],4,False)
+right ([],9,True)
+left ([1,2,3,4,5,6,7,8,9],0,"not enough bytes")
+right ([6,7,8,9],5,[1,2,3,4,5])
+right ([],9,[1,2,3,4,5,6,7,8,9])
+left ([1,2,3,4,5,6,7,8,9],0,"not enough bytes")
+left ([3,4,5,6,7,8,9],2,"here\ninner\nouter")
+"abc"
+[-1,0,-128]
+(1.5,-0.1,-2)
+(-7,-9223372036854775808,3.25,77)

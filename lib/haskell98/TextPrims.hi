@@ -9,6 +9,7 @@ import IOPrims(HandleObj)
 
 data TextRep
 data TextList
+data Buffer
 
 primTextPack         :: String -> TextRep
 primTextUnpack       :: TextRep -> String
@@ -56,6 +57,14 @@ primTextHGetSome     :: HandleObj -> Int -> IO TextRep
 -- lazy hGetContents: the next piece of a semi-closed handle, "" at its end
 primHSemiClose       :: HandleObj -> IO ()
 primTextHPiece, primBytesHPiece :: HandleObj -> Int -> IO TextRep
+-- what the Builders fill: whether there was room, for what is written
+primBufferNew        :: Int -> IO Buffer
+primBufferPut        :: Buffer -> Char -> IO Bool
+primBufferPutBE, primBufferPutLE, primBufferPutHex :: Buffer -> Int -> Integer -> IO Bool
+primBufferPutDecimal :: Buffer -> Integer -> IO Bool
+primBufferPutUtf8    :: Buffer -> Char -> IO Bool
+primBufferPutText    :: Buffer -> TextRep -> Int -> IO Int
+primBufferTake       :: Buffer -> Int -> IO TextRep
 
 {-#
 primTextPack         :: LispName("prim.text-pack")
@@ -109,4 +118,13 @@ primTextHGetSome     :: LispName("prim.text-h-get-some")
 primHSemiClose       :: LispName("prim.h-semi-close")
 primTextHPiece       :: LispName("prim.text-h-piece")
 primBytesHPiece      :: LispName("prim.bytes-h-piece")
+primBufferNew        :: LispName("prim.buffer-new")
+primBufferPut        :: LispName("prim.buffer-put")
+primBufferPutBE      :: LispName("prim.buffer-put-be")
+primBufferPutLE      :: LispName("prim.buffer-put-le")
+primBufferPutHex     :: LispName("prim.buffer-put-hex")
+primBufferPutDecimal :: LispName("prim.buffer-put-decimal")
+primBufferPutUtf8    :: LispName("prim.buffer-put-utf8")
+primBufferPutText    :: LispName("prim.buffer-put-text")
+primBufferTake       :: LispName("prim.buffer-take")
 #-}
