@@ -37,6 +37,10 @@
 
 (define (apply-type-args var args)
   (let ((tyvars (dynamic *instance-tyvars*)))
+    (dolist (a args)
+      (when (pair? a)
+	(apply-class-type-args var (car a) (cdr a) tyvars)))
+    (setf args (lisp:remove-if (function pair?) args))
     (when (< (length tyvars) (length args))
       (phase-error 'type-application
 	"~A has fewer type variables than the type application gives."
@@ -44,6 +48,20 @@
     (dolist2 (ty (lisp:subseq args 0 (min (length tyvars) (length args)))) (tv tyvars)
       (type-unify tv ty
 	(type-error "The type application ~A does not fit ~A." ty (def-name var))))))
+
+;;; VAR, whose type's variables are TYVARS now, has its constraint of CLASS
+;;; at TYPES.
+(define (apply-class-type-args var class types tyvars)
+  (let ((g (if (gtype? (var-signature var)) (var-signature var) (var-type var))))
+    (when (gtype? g)
+      (let ((at (if (mp-class? class)
+		    (cdr (assq class (gtype-mcontext-at g tyvars)))
+		    (let ((i (lisp:position-if (lambda (cs) (memq class cs))
+					       (gtype-context g))))
+		      (if i (list (list-ref tyvars i)) '())))))
+	(when (eqv? (length at) (length types))
+	  (dolist2 (a at) (ty types)
+	    (type-unify a ty '#f)))))))
 
 (define (type-check-var-ref object var type)
  (let ()

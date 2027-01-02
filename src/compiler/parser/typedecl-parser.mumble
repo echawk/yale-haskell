@@ -1025,8 +1025,11 @@
 	    ;; instance a ~ T => C a: C's type is T (type/default.mumble)
 	    (when (and (null? (cdr types)) (tyvar? (car types)) (tycon? (car ts)))
 	      (setf head-equalities? '#t))
+	    ;; (or a variable that the head has twice itself, Has l ((l := t)
+	    ;; ': r) t' with t ~ t': it must match, not be made to)
 	    (when (and head-equalities? (pair? (cdr types))
-		       (lisp:some (function equality-gives-type?) types ts))
+		       (or (lisp:some (function equality-gives-type?) types ts)
+			   (repeated-tyvar? types)))
 	      (setf general-types types))
 	    (setf types ts)))
 	(when (null? types)
@@ -1114,6 +1117,10 @@
 
 ;;; Whether NEW, an instance head's type OLD after its context's
 ;;; equalities, has a type that is not a variable where OLD has one.
+(define (repeated-tyvar? types)
+  (let ((names (lisp:mapcan (function ast-tyvar-names) types)))
+    (not (eqv? (length names) (length (lisp:remove-duplicates names))))))
+
 (define (equality-gives-type? old new)
   (cond ((tyvar? old) (not (tyvar? new)))
 	((and (tycon? old) (tycon? new)

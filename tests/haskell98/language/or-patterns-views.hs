@@ -21,7 +21,7 @@ h x = case x of
 first :: Monad m => m Ordering -> m Ordering -> m Ordering
 first m n = do
   (~LT; EQ) <- m
-  (LT; EQ; GT) <- n
+  (LT; EQ; _) <- n
   m
 
 main :: IO ()

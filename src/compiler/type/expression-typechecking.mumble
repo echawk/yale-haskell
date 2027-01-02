@@ -391,7 +391,7 @@
   (let ((args  '())
 	(exp   object))
     (do () ((not (type-app? exp)))
-      (push (type-app-type exp) args)
+      (push (if (type-app-class exp) exp (type-app-type exp)) args)
       (setf exp (type-app-exp exp)))
     ;; [] @T
     (when (and (is-type? 'list-exp exp) (null? (list-exp-exps exp)))
@@ -408,13 +408,19 @@
   (mlet (((new-exp type)
 	  (dynamic-let ((*type-args*
 			 (map (lambda (ty)
-				(name-wildcards-apart ty)
-				(mlet (((nt _) (ast->ntype/bindings
-						ty (dynamic *scoped-tyvars*))))
-				  nt))
+				(if (type-app? ty)
+				    (cons (type-app-class ty)
+					  (map (function type-argument->ntype)
+					       (type-app-class-types ty)))
+				    (type-argument->ntype ty)))
 			      args)))
 	    (dispatch-type-check exp))))
     (return-type new-exp type)))
+
+(define (type-argument->ntype ty)
+  (name-wildcards-apart ty)
+  (mlet (((nt _) (ast->ntype/bindings ty (dynamic *scoped-tyvars*))))
+    nt))
 
 ;;; Each _ of TYPE is a type variable of its own.
 (define (name-wildcards-apart type)

@@ -735,6 +735,9 @@
       (setf (instance-mp-types inst)
 	    (map (lambda (ty) (rename-ast-tyvars ty new-tyvars))
 		 (instance-mp-types inst)))
+      (setf (instance-general-types inst)
+	    (map (lambda (ty) (rename-ast-tyvars ty new-tyvars))
+		 (instance-general-types inst)))
       (setf (instance-context inst)
 	    (map (lambda (c)
 		   (**context (context-class c)
@@ -765,7 +768,7 @@
 		  (begin
 		    (signal-missing-method method-var inst)
 		    (missing-method-body method-var inst signature))
-		  (**var/def (method-var-default method-var)))))
+		  (default-method-ref inst method-var signature))))
 	  (add-new-module-signature definition-var signature)))
       (setf (instance-methods inst) new-instance-vars)
       (add-new-module-def dictionary
@@ -895,7 +898,7 @@
 			   (signal-missing-method method-var inst)
 			   (missing-method-body method-var inst signature))
 			(else
-			   (**var/def (method-var-default method-var))))))
+			   (default-method-ref inst method-var signature)))))
 		  (add-new-module-def definition-var method-body)
 		  (add-new-module-signature definition-var signature)))))
 	  (setf (instance-methods inst) new-instance-vars)
@@ -1003,6 +1006,29 @@
 			 (lisp:mapcan (function ast-tyvar-names)
 				      (mp-context-types c)))
 		       (instance-mcontext inst))))
+
+;;; The class's default of METHOD-VAR, as an instance's method: where the
+;;; method's type does not say what the instance is (schema :: Schema), with
+;;; the instance's types given.
+(define (default-method-ref inst method-var signature)
+  (let ((exp (**var/def (method-var-default method-var)))
+	(class (instance-class inst)))
+    (if (method-leaves-out-class-tyvar? method-var class)
+	(begin
+	  (when (null? (signature-foralls signature))
+	    (setf (signature-foralls signature) (instance-tyvars inst)))
+	  (make type-app (exp exp) (type (**tycon/def (core-symbol "UnitType") '()))
+		(class class)
+		(class-types (if (mp-class? class)
+				 (instance-mp-types inst)
+				 (list (make-instance-type inst))))))
+	exp)))
+
+(define (method-leaves-out-class-tyvar? method-var class)
+  (let ((in-type (injective-tyvar-names
+		  (signature-type (method-var-method-signature method-var)))))
+    (lisp:some (lambda (v) (not (memq v in-type)))
+	       (if (mp-class? class) (class-tyvars class) (list (class-tyvar class))))))
 
 (define (instance-method-type-app inst method-var inst-var)
   (let* ((g (signature->gtype (generate-method-signature inst method-var '#t)))

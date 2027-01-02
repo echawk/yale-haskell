@@ -1,0 +1,8 @@
+{name = "Ann", age = 41}
+{name = "Ann", age = 42}
+Ann is 42
+("Ann",{name = "Ann", age = 41, boss = {name = "Ann", age = -41}, pay = 2.5})
+(False,True)
+(41,3)
+Ann
+3.5

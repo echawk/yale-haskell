@@ -26,6 +26,9 @@
 ;;; constraints that hold only there (report-family-equalities)
 (define *local-givens-count* 0)
 
+;;; (unify.mumble's defer-family-equality)
+(define *equalities-under-givens* (lisp:make-hash-table :test (function lisp:eq)))
+
 ;;; type/polytypes.mumble's link-instance-tyvars: a variable's signature's
 ;;; type variables in polytype-arguments' instance.
 (define *polytype-instance-tyvars* (lisp:make-hash-table :test (function lisp:eq)))

@@ -1,0 +1,10 @@
+SInt 14 / 14
+SInt 10 / 10
+SFun SInt SInt \ -> 25
+SInt 3628800
+error: not a function: SInt
+error: branches SInt and SBool
+error: argument SInt, wanted SBool
+error: unbound z
+error: wanted Int, got SBool
+SBool True

@@ -498,9 +498,23 @@
 				     (map (lambda (p) (or-pattern-alt p true)) alts)
 				     (list (**alt/simple (**wildcard-pat)
 							 (**con/def (core-symbol "False"))))))))
-		(**pcon/def true '()))
+		;; (one that cannot fail makes the whole so: a do block's
+		;; statement with it needs no MonadFail.  The alternatives
+		;; before it are still tried, so what they demand is demanded)
+		(if (lisp:some (lambda (p)
+				 (and (null? (cdr p)) (irrefutable-alternative? (car p))))
+			       alts)
+		    (make bang-pat (pattern (**wildcard-pat)))
+		    (**pcon/def true '())))
 	  *view-patterns*)
     (make var-pat (var (generated-var-ref name)))))
+
+(define (irrefutable-alternative? pat)
+  (cond ((or (var-pat? pat) (wildcard-pat? pat) (is-type? 'irr-pat pat)) '#t)
+	((is-type? 'as-pat pat) (irrefutable-alternative? (as-pat-pattern pat)))
+	((is-type? 'sig-pat pat) (irrefutable-alternative? (sig-pat-pattern pat)))
+	((is-type? 'bang-pat pat) (irrefutable-alternative? (bang-pat-pattern pat)))
+	(else '#f)))
 
 (define (or-pattern-alt p true)
   (let ((alt  (**alt/simple (car p) (**con/def true))))

@@ -1,0 +1,7 @@
+Config {host = Just "localhost", port = Nothing, tags = Just ["a","bc"], debug = Just True}
+(Nothing,Just (Config {host = "localhost", port = 8080, tags = ["a","bc"], debug = True}))
+Just 8080
+SSum "Shape" [SRec "Circle" [("centre",SRec "Point" [("px",SPrim "int"),("py",SPrim "int")]),("radius",SPrim "int")],SRec "Poly" [("",SList (SRec "Point" [("px",SPrim "int"),("py",SPrim "int")]))],SRec "Unit" []]
+SList (SRec "Point" [("px",SPrim "int"),("py",SPrim "int")])
+(4,2)
+M1 {unM1 = M1 {unM1 = M1 {unM1 = K1 {unK1 = 1}} :*: M1 {unM1 = K1 {unK1 = 2}}}}
