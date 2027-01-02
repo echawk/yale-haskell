@@ -137,6 +137,8 @@
 (load-plain-cl-file "src/base/parallel-runtime.lisp")
 (load-plain-cl-file "src/base/primops-runtime.lisp")
 (load-plain-cl-file "src/base/concurrent-runtime.lisp")
+(load-plain-cl-file "src/cli/package.lisp")
+(load-plain-cl-file "src/cli/jobs.lisp")
 (load-plain-cl-file "src/cli/cli.lisp")
 
 (define (haskell-toplevel)

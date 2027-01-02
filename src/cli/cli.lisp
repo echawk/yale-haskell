@@ -9,23 +9,7 @@
 ;;;; system (command-interface/repl.mumble) are mumble, in MUMBLE-USER.
 ;;;; An image holds one dialect; src/cli/startup.lisp picks the image.
 
-(defpackage :yale-haskell-cli
-  (:use :cl)
-  (:export #:main))
-
 (in-package :yale-haskell-cli)
-
-(defun mumble-fn (name)
-  (symbol-function (find-symbol name "MUMBLE-USER")))
-
-(defun mumble-call (name &rest args)
-  (apply (mumble-fn name) args))
-
-(defun mumble-set (name value)
-  (setf (symbol-value (find-symbol name "MUMBLE-USER")) value))
-
-(defun mumble-value (name)
-  (symbol-value (find-symbol name "MUMBLE-USER")))
 
 (defun options ()
   (list
@@ -65,6 +49,8 @@
    (clingon:make-option :string :long-name "grin-optimizations" :short-name #\g
                         :key :grin-optimizations :persistent t
                         :description "GRIN optimizations, comma-separated: names (exactly these), +name, -name, all, none; of fold,speculate,inline-eval,self-local,rep-types,ftype,copy-update")
+   (clingon:make-option :string :long-name "jobs" :short-name #\j :key :jobs :persistent t
+                        :description "compile in up to this many processes, 0 for one per processor (also $YALE_HASKELL_JOBS; default: one per processor, at most 4)")
    (clingon:make-option :list :long-name "search-dir" :short-name #\i
                         :key :search-dir :persistent t
                         :description "a directory to look for imported modules in (repeatable; also $YALE_HASKELL_PATH)")
@@ -86,7 +72,7 @@
 (defparameter *value-options*
   '("-b" "--backend" "-p" "--printers" "-e" "--eval" "-g" "--grin-optimizations"
     "-l" "--foreign-library" "-D" "--define" "-I" "--include-dir" "--optimizers" "--emit" "-o" "--output"
-    "-i" "--search-dir" "--package-db" "-X" "--extension" "--main-is"))
+    "-j" "--jobs" "-i" "--search-dir" "--package-db" "-X" "--extension" "--main-is"))
 
 (defparameter *sub-commands* '("repl" "run" "compile" "build" "help"))
 
@@ -194,6 +180,7 @@
           (unless (eq loaded t)
             (finish-output *error-output*)
             (uiop:quit 1)))))
+    (set-up-jobs (clingon:getopt* cmd :jobs))
     (let ((grin (clingon:getopt* cmd :grin-optimizations)))
       (when grin
         (mumble-set "*GRIN-OPTIMIZATIONS*"
@@ -415,6 +402,7 @@
   ;; (src/cli/startup.lisp); a launcher script does that on other Lisps.
   (when (fboundp 'startup)
     (setf argv (funcall 'startup argv)))
+  (setf *arguments* argv)
   ;; The compiler interns symbols in the current package and reads with
   ;; mumble's readtable.
   (setf *package* (find-package "MUMBLE-USER"))

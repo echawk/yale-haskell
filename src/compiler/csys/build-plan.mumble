@@ -1,0 +1,143 @@
+;;; build-plan.mumble -- the stale units a program needs, and their order
+;;;
+;;; yale-haskell -j N compiles units in N processes (src/cli/jobs.lisp).
+;;; This finds out which, from the source files' headers alone: a unit's
+;;; imports are those load-compilation-unit-aux-1 would load, but nothing
+;;; is compiled or read.  The plan need not be exact: each unit is checked
+;;; again (unit-valid?) by the process that is given it and by the one that
+;;; loads the program, which compiles what the plan left out.
+
+;;; What the walk knows of a unit (by its ucache-ufile).
+(define-struct planned
+  (slots
+    (unit     (type t))
+    (deps     (type list) (default '()))	; names
+    (modules  (type list) (default '()))	; names its .hu file's importers see
+    (group    (type t) (default '#f))		; in a cycle: the PLANNED that
+						; its units are compiled as
+    (active?  (type bool) (default '#t))	; the walk is inside it
+    (stale?   (type bool) (default '#f))))
+
+;;; The stale units that unit NAME needs and the cache keeps, as a list of
+;;; (name cost . names of the stale units it imports), imports first.
+
+(define (plan-stale-units name)
+  (let ((table    (lisp:make-hash-table :test 'lisp:equal))
+	(order    '())		; innermost last
+	(path     '()))
+    (lisp:labels
+	((walk (name)
+	   (let ((known  (lisp:gethash name table)))
+	     (cond ((not known) (walk-unit name))
+		   ((planned-active? (group-of known)) (join-cycle known) known)
+		   (else known))))
+	 ;; everything entered since KNOWN's group is in a cycle with it
+	 (join-cycle (known)
+	   (let ((g  (group-of known)))
+	     (block done
+	       (dolist (p path)
+		 (when (eq? (group-of p) g)
+		   (return-from done '#f))
+		 (setf (planned-group (group-of p)) g)))))
+	 (walk-unit (name)
+	   (let* ((c     (planned-ucache name))
+		  (self  (make planned (unit c))))
+	     (setf (lisp:gethash name table) self)
+	     (push self path)
+	     (let* ((explicit  (ucache-explicit-imports c))
+		    (modules   (lisp:mapcan (lambda (u) (lisp:copy-list (planned-modules (walk u))))
+					    explicit))
+		    (implicit  (find-implicit-imports-beside c (lambda () modules))))
+	       (setf (planned-modules self)
+		     (append (if (or (ucache-ifile-loaded c)
+				     (string=? name *prelude-unit-filename*))
+				 (cons '|Prelude| (map (lambda (m) (module-name m)) (ucache-modules c)))
+				 (lisp:mapcan (lambda (f) (lisp:copy-list (car (scan-module-header f))))
+					      (ucache-source-files c)))
+			     modules))
+	       (dolist (u implicit)
+		 (walk u))
+	       (setf (planned-deps self) (append explicit implicit)))
+	     (pop path)
+	     (setf (planned-active? self) '#f)
+	     (push self order)
+	     self)))
+      (walk name)
+      (stale-planned (reverse order) table))))
+
+(define (group-of p)
+  (if (planned-group p) (group-of (planned-group p)) p))
+
+(define (planned-ucache name)
+  (or (lookup-compilation-unit name)
+      (let ((c  (parse-compilation-unit name)))
+	(setf (ucache-status c) 'available)
+	c)))
+
+;;; ORDER has a cycle's units before the one they are compiled as.
+
+(define (stale-planned order table)
+  (let ((members  (lisp:make-hash-table :test (function lisp:eq)))
+	(result   '()))
+    (dolist (p order)
+      (push p (lisp:gethash (group-of p) members)))
+    (dolist (p order)
+      (when (eq? (group-of p) p)
+	(let* ((units  (lisp:gethash p members))
+	       (deps   '()))
+	  (dolist (u units)
+	    (dolist (d (planned-deps u))
+	      (let ((g  (group-of (lisp:gethash d table))))
+		(when (and (not (eq? g p)) (planned-stale? g) (not (memq g deps)))
+		  (push g deps)))))
+	  (when (and (unit-in-cache? (planned-unit p))
+		     (or (pair? deps) (planned-out-of-date? p units)))
+	    (setf (planned-stale? p) '#t)
+	    (push (lisp:list* (ucache-ufile (planned-unit p))
+			 (planned-cost units)
+			 (map (lambda (d) (ucache-ufile (planned-unit d))) deps))
+		  result)))))
+    (reverse result)))
+
+(define (planned-out-of-date? p units)
+  (let ((c  (planned-unit p)))
+    (or (not (file-exists? (unit-imports-filename c)))
+	(let ((date  (get-latest-ifiledate (ucache-cifile c) (ucache-sifile c))))
+	  (some (lambda (u)
+		  (not (all-sources-current (ucache-source-files (planned-unit u)) date)))
+		units)))))
+
+;;; The time a unit takes, in no particular measure: the sizes of its
+;;; sources, and something for the rest.
+
+(define (planned-cost units)
+  (let ((cost  0))
+    (dolist (p units)
+      (incf cost 2000)
+      (dolist (f (ucache-source-files (planned-unit p)))
+	(incf cost (or (source-file-size f) 0))))
+    cost))
+
+(define (source-file-size f)
+  (and (file-exists? f)
+       (call-with-input-file f (function lisp:file-length))))
+
+;;; A process that was given unit NAME compiles it here, and whatever it
+;;; needs that is not valid.  True if that went without an error.
+
+(define (build-planned-unit name cflags)
+  (let/cc abort-compile
+    (dynamic-let ((*abort-compilation*
+		   (lambda () (funcall abort-compile '#f))))
+      (load-compilation-unit name cflags)
+      '#t)))
+
+;;; Other processes have written units: their dates, read before, are not
+;;; true any more.
+
+(define (forget-unit-dates)
+  (for-each-unit
+    (lambda (c)
+      (when (not (ucache-ifile-loaded c))
+	(setf (ucache-idate c)
+	      (get-latest-ifiledate (ucache-cifile c) (ucache-sifile c)))))))
