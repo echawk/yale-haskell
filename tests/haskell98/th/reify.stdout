@@ -1,13 +1,14 @@
 ["Red","Green","Blue"]
 ["Nothing","Just"]
 ["Age"]
-data Main.P a
+data Main.P (a_0 :: *)
     = Main.P {Main.px :: GHC.Internal.Types.Int,
-              Main.py :: (GHC.Internal.Maybe.Maybe a)}
-data GHC.Internal.Data.Either.Either a b
-    = GHC.Internal.Data.Either.Left a
-    | GHC.Internal.Data.Either.Right b
-Constructor from GHC.Internal.Maybe.Maybe: GHC.Internal.Maybe.Just :: forall a .
-                                                                      a ->
-                                                                      GHC.Internal.Maybe.Maybe a
-GHC.Internal.Base.map :: forall a b . (a -> b) -> [a] -> [b]
+              Main.py :: (GHC.Internal.Maybe.Maybe a_0)}
+data GHC.Internal.Data.Either.Either (a_0 :: *) (b_1 :: *)
+    = GHC.Internal.Data.Either.Left a_0
+    | GHC.Internal.Data.Either.Right b_1
+Constructor from GHC.Internal.Maybe.Maybe: GHC.Internal.Maybe.Just :: forall (a_0 :: *) .
+                                                                      a_0 %1 ->
+                                                                      GHC.Internal.Maybe.Maybe a_0
+GHC.Internal.Base.map :: forall (a_0 :: *) (b_1 :: *) .
+                         (a_0 -> b_1) -> [a_0] -> [b_1]

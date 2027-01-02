@@ -1,0 +1,18 @@
+Fix f :: (* -> *)
+Free f :: (* -> *) a :: *
+Hide a :: * forall b :: *
+G a :: * forall a :: * b :: *
+S a :: * b :: *
+C f :: (* -> *) cm forall a :: *; -> . cn forall a :: *; -> .
+D a :: * dm forall b :: *; -> -> .
+Maybe a :: *
+Either a :: * b :: *
+StateT s :: * m :: (* -> *) a :: *
+cm forall f :: (* -> *); forall a :: *; -> .
+Fix forall f :: (* -> *); %1 -> .
+Just forall a :: *; %1 -> .
+GP forall a :: *; b :: *; %1 -> %1 -> .
+Hide forall a :: *; b :: *; %1 -> %1 -> .
+map forall a :: *; b :: *; -> -> .
+a type
+* -> (* -> *) -> * -> *

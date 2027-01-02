@@ -385,7 +385,16 @@ instance Quasi IO where
       VarI _ t _      -> return t
       DataConI _ t _  -> return t
       ClassOpI _ t _  -> return t
-      _               -> fail ("reifyType " ++ showName n ++ ": not a value")
+      TyConI (DataD _ _ vs _ _ _)    | Just k <- kind vs -> return k
+      TyConI (NewtypeD _ _ vs _ _ _) | Just k <- kind vs -> return k
+      ClassI (ClassD _ _ vs _ _) _   | Just k <- kindTo (ConT constraintName) vs -> return k
+      _               -> fail ("reifyType " ++ showName n ++ ": its kind is not known")
+    where
+      kind = kindTo StarT
+      kindTo r vs = foldr (\v k -> case v of
+                              KindedTV _ _ a -> fmap (AppT (AppT ArrowT a)) k
+                              _              -> Nothing) (Just r) vs
+      constraintName = mkNameG TcClsName "main" "GHC.Internal.Types" "Constraint"
   -- (those whose head unifies with the types)
   qReifyInstances cls ts = do
     i <- reifyIO cls
@@ -3385,12 +3394,14 @@ qualifiedNameG ns modu occ = mkNameG ns "main" modu occ
 --   NAME  ::= (g v|d|tc "module" "occ") | (s "occ")
 --   TYPE  ::= (con NAME) | (var "a") | (app TYPE TYPE) | (arrow) | (list)
 --           | (tuple N) | (forall (TV ...) (TYPE ...) TYPE)
---   TV    ::= "a"
+--   TV    ::= "a" | (kinded "a" KIND)
+--   KIND  ::= * | (-> KIND KIND)
 
 reifyIO :: Name -> IO Info
 reifyIO n@(Name occ flavour) = do
   s <- primTHReify ns m (occString occ)
-  case parseSExps s of
+  es <- mapM numberVars (parseSExps s)
+  case es of
     [SList [SAtom "unsupported", SStr what]] ->
       fail ("reify " ++ showName n ++ ": " ++ what ++ " are not supported yet")
     [e] | Just i <- sexpInfo e -> return i
@@ -3439,7 +3450,7 @@ sexpInfo (SList [SAtom "classop", n, t, c]) =
 sexpInfo (SList [SAtom "class", n, SList tvs, SList supers, SList methods, SList insts]) =
   do { n' <- sexpName n; vs <- mapM sexpTv tvs; ss <- mapM sexpName supers
      ; ms <- mapM method methods; is <- mapM inst insts
-     ; let tvTypes = [VarT (mkName v) | SStr v <- tvs]
+     ; let tvTypes = map (VarT . bndrName) vs
      ; return (ClassI (ClassD [foldl AppT (ConT s) tvTypes | s <- ss] n' vs [] ms) is) }
   where method (SList [m, t]) = do { m' <- sexpName m; t' <- sexpType t; return (SigD m' t') }
         method _ = Nothing
@@ -3548,7 +3559,8 @@ sexpDec (SList [SAtom "syn", n, SList tvs, t]) =
 sexpDec _ = Nothing
 
 sexpTv :: SExp -> Maybe (TyVarBndr BndrVis)
-sexpTv (SStr v) = Just (PlainTV (mkName v) BndrReq)
+sexpTv (SStr v) = Just (PlainTV (sexpVar v) BndrReq)
+sexpTv (SList [SAtom "kinded", SStr v, k]) = fmap (KindedTV (sexpVar v) BndrReq) (sexpKind k)
 sexpTv _ = Nothing
 
 sexpCon :: SExp -> Maybe Con
@@ -3575,8 +3587,65 @@ sexpCon (SList [SAtom "gadt", c, t]) =
 sexpCon _ = Nothing
 
 sexpSTv :: SExp -> Maybe (TyVarBndr Specificity)
-sexpSTv (SStr v) = Just (PlainTV (mkName v) SpecifiedSpec)
+sexpSTv (SStr v) = Just (PlainTV (sexpVar v) SpecifiedSpec)
+sexpSTv (SList [SAtom "kinded", SStr v, k]) = fmap (KindedTV (sexpVar v) SpecifiedSpec) (sexpKind k)
 sexpSTv _ = Nothing
+
+sexpKind :: SExp -> Maybe Kind
+sexpKind (SAtom "*") = Just StarT
+sexpKind (SList [SAtom "->", a, b]) =
+  do { a' <- sexpKind a; b' <- sexpKind b; return (AppT (AppT ArrowT a') b') }
+sexpKind _ = Nothing
+
+-- A type variable, with the number numberVars gave it.
+sexpVar :: String -> Name
+sexpVar v = case break (== '\0') v of
+  (o, _ : u) -> mkNameU o (read u)
+  _          -> mkName v
+
+-- Type variables of a declaration, an instance, a family's equation or a
+-- forall have a number of their own each, as GHC's (a_0).
+numberVars :: SExp -> IO SExp
+numberVars = go []
+  where
+    go env e = case e of
+      SList [SAtom "var", SStr v] -> return (SList [SAtom "var", SStr (named env v)])
+      -- (a data family's instance: the constructors have the head's variables)
+      SList [SAtom "data", l, SList (d : n : tvs : cs)] -> do
+        let vs = foldr (\v seen -> if v `elem` seen then seen else v : seen) [] (concatMap free (l : cs))
+        bound env (map SStr vs) (\env' _ -> do
+          l' <- go env' l
+          cs' <- mapM (go env') cs
+          return (SList [SAtom "data", l', SList (d : n : tvs : cs')]))
+      SList (SAtom what : n : SList vs : rest)
+        | what `elem` ["data", "newtype", "syn", "class"] -> bound env vs $ \env' vs' ->
+            fmap (\r -> SList (SAtom what : n : SList vs' : r)) (mapM (go env') rest)
+      SList [SAtom "family", w, n, SList vs, SList is] -> bound env vs $ \_ vs' ->
+        fmap (\r -> SList [SAtom "family", w, n, SList vs', SList r]) (mapM (go []) is)
+      SList (SAtom what : SList vs : rest)
+        | what `elem` ["forall", "forallc"] -> bound env vs $ \env' vs' ->
+            fmap (\r -> SList (SAtom what : SList vs' : r)) (mapM (go env') rest)
+      SList es@(SAtom what : rest)
+        | what `elem` ["inst", "eq"] -> do
+            let vs = foldr (\v seen -> if v `elem` seen then seen else v : seen) [] (concatMap free rest)
+            bound env (map SStr vs) (\env' _ -> fmap (SList . (SAtom what :)) (mapM (go env') rest))
+      SList es -> fmap SList (mapM (go env) es)
+      _ -> return e
+    named env v = maybe v id (lookup v env)
+    bound env vs k = do
+      env' <- mapM (\v -> do { u <- atomicModifyIORef' counter (\x -> (x + 1, x)); return (v, v ++ '\0' : show u) })
+                   [v | t <- vs, Just v <- [tvName t]]
+      let new = env' ++ env
+          rename t = case t of
+            SStr v -> SStr (named new v)
+            SList [k, SStr v, t'] -> SList [k, SStr (named new v), t']
+            _ -> t
+      k new (map rename vs)
+    tvName t = case t of { SStr v -> Just v; SList [SAtom "kinded", SStr v, _] -> Just v; _ -> Nothing }
+    free e = case e of
+      SList [SAtom "var", SStr v] -> [v]
+      SList es -> concatMap free es
+      _ -> []
 
 -- a field's type, (strict t) when it has a bang
 sexpField :: SExp -> Maybe (Bang, Type)
@@ -3600,9 +3669,10 @@ sexpName _ = Nothing
 
 sexpType :: SExp -> Maybe Type
 sexpType (SList [SAtom "con", n]) = fmap ConT (sexpName n)
-sexpType (SList [SAtom "var", SStr v]) = Just (VarT (mkName v))
+sexpType (SList [SAtom "var", SStr v]) = Just (VarT (sexpVar v))
 sexpType (SList [SAtom "app", a, b]) = do { a' <- sexpType a; b' <- sexpType b; return (AppT a' b') }
 sexpType (SList [SAtom "arrow"]) = Just ArrowT
+sexpType (SList [SAtom "larrow"]) = Just (AppT MulArrowT (PromotedT oneName))
 sexpType (SList [SAtom "equality"]) = Just EqualityT
 sexpType (SList [SAtom "list"]) = Just ListT
 sexpType (SList [SAtom "tuple", SAtom k]) = Just (TupleT (read k))
