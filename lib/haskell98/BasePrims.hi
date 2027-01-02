@@ -59,7 +59,8 @@ primCatchAny       :: IO a -> (Exc -> IO a) -> IO a
 primThrowExc       :: Exc -> a
 primExcKind        :: Exc -> Int
 primExcMessage     :: Exc -> String
-primMakeErrorCall  :: String -> Exc
+primExcLocation    :: Exc -> String
+primMakeErrorCall  :: String -> String -> Exc
 primMakeArithError :: Int -> Exc
 primArithCode      :: Exc -> Int
 primMakeExit       :: Int -> Exc
@@ -176,6 +177,7 @@ primCatchAny       :: LispName("prim.catch-any"), Strictness("N,S,S")
 primThrowExc       :: LispName("prim.throw-exc")
 primExcKind        :: LispName("prim.exc-kind")
 primExcMessage     :: LispName("prim.exc-message")
+primExcLocation    :: LispName("prim.exc-location")
 primMakeErrorCall  :: LispName("prim.make-error-call")
 primMakeArithError :: LispName("prim.make-arith-error")
 primArithCode      :: LispName("prim.arith-code")

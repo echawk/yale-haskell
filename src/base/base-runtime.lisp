@@ -198,8 +198,12 @@
     (cl:division-by-zero "divide by zero")
     (cl:t (cl:princ-to-string c))))
 
-(cl:defun prim.make-error-call (msg)
-  (cl:make-condition 'haskell-error-call :message msg))
+;;; where error was called, or ""
+(cl:defun prim.exc-location (c)
+  (cl:or (cl:and (cl:typep c 'haskell-error-call) (haskell-error-call-location c)) ""))
+
+(cl:defun prim.make-error-call (msg cl:&optional (location ""))
+  (cl:make-condition 'haskell-error-call :message msg :location location))
 
 ;;; An ArithException thrown by a program (throw Underflow): an
 ;;; arithmetic-error, as the host's own (division by zero) are, with

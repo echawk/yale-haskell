@@ -623,6 +623,17 @@
 		       (lisp:last (tyapp-args type) n) dropped))
 	   (let ((rest (lisp:butlast (tyapp-args type) n)))
 	     (if (null? rest) (tyapp-fun type) (apply-ast-type (tyapp-fun type) rest))))
+	  ;; type M a = ReaderT Int (State Int) a: M alone is what it stands for
+	  ((and (tycon? type) (synonym? (tycon-def type))
+		(not (synonym-family? (tycon-def type)))
+		(synonym-body (tycon-def type))
+		(eqv? (length (tycon-args type))
+		      (length (synonym-args (tycon-def type)))))
+	   (let ((expanded (expand-synonym type)))
+	     (if (eq? expanded type)
+		 type
+		 (let ((less (drop-trailing-type-args expanded dropped)))
+		   (if (eq? less expanded) type less)))))
 	  ((and (tycon? type)
 		(>= (length (tycon-args type)) n)
 		(every (lambda (a v) (and (tyvar? a) (eq? (tyvar-name a) v)))

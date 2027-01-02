@@ -300,7 +300,7 @@ readInteger b = case uncons b of
                   | otherwise -> Just (foldl' (\a d -> a * 10 + toInteger (C.digitToInt d)) 0 ds, r)
 
 copy :: ByteString -> ByteString
-copy b = b
+copy (BS t) = BS (T.copy t)
 
 fromStrict, toStrict :: ByteString -> ByteString
 fromStrict b = b

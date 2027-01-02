@@ -380,7 +380,7 @@ zipWith :: (Char -> Char -> Char) -> Text -> Text -> Text
 zipWith f a b = pack (P.zipWith f (unpack a) (unpack b))
 
 copy :: Text -> Text
-copy t = t
+copy (Text s) = Text (primTextCopy s)
 
 -- (a Text is a packed string: evaluated, evaluated in full)
 

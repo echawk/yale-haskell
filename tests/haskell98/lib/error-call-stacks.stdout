@@ -1,0 +1,26 @@
+show: a
+CallStack (from HasCallStack):
+error:14:23 in main:Main
+
+show: neg
+CallStack (from HasCallStack):
+error:6:28 in main:Main
+f:16:23 in main:Main
+
+pat: neg
+
+loc: neg/CallStack (from HasCallStack):
+error:6:28 in main:Main
+f:20:23 in main:Main
+
+disp: neg
+CallStack (from HasCallStack):
+error:6:28 in main:Main
+f:22:23 in main:Main
+
+undef: Prelude.undefined
+CallStack (from HasCallStack):
+undefined:24:23 in main:Main
+
+h: plain
+
