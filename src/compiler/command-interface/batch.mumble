@@ -178,6 +178,17 @@
 		 (tuple (or output (lisp:pathname-name (lisp:pathname file)))
 			main-var))))))
 
+;;; The library image (csys/unit-cache.mumble): FILE imports the modules
+;;; that it is to hold.
+(define (batch-build-library-image file output)
+  (setup-batch-mode)
+  (setup-unit-cache-for 'all)
+  (when (not (compile/load file))
+    (lisp:finish-output lisp:*error-output*)
+    (exit 1))
+  (make-library-image (find-cunit-name file))
+  (setf *executable-to-save* (tuple output '#f)))
+
 ;;; The saved executable's start: NAME is its argv[0], ARGS the rest.
 (define (run-saved-executable name args)
   (let ((main-var  (tuple-2-2 *executable-to-save*))

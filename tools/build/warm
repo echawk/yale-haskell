@@ -24,10 +24,24 @@ Data.ByteString Data.ByteString.Char8 Data.ByteString.Lazy Data.ByteString.Build
 Data.Array Data.Array.ST Data.Array.Unboxed Data.Array.IO Data.IORef Data.STRef
 System.IO System.Exit System.Environment Control.Exception Control.Concurrent Control.Concurrent.STM Text.Printf Text.Read Debug.Trace
 System.Directory System.Process System.FilePath Data.Time
+Control.Applicative Control.Arrow Control.Category Control.Monad Control.Monad.ST Control.Monad.IO.Class Control.Monad.Fix
+Control.Monad.Trans.Class Control.Monad.Trans.Maybe Control.Monad.Trans.Except Control.Monad.Trans.State.Strict
+Control.DeepSeq Data.Bifunctor Data.Complex Data.Dynamic Data.Either Data.Fixed Data.Functor Data.Functor.Identity
+Data.Functor.Compose Data.Functor.Const Data.Monoid Data.Ratio Data.String Data.Type.Equality Data.Version Numeric Numeric.Natural
+Foreign Foreign.C GHC.Exts GHC.Records GHC.Stack GHC.TypeLits System.IO.Error System.IO.Unsafe System.Mem Text.ParserCombinators.ReadP
 GHC.Generics Data.Typeable Data.Coerce Data.Kind Data.Proxy Data.Void Data.List.NonEmpty Data.Semigroup
 EOF
 
 echo "main = return () :: IO ()" >> "$tmp/Warm.hs"
 
+export YALE_HASKELL_LIBRARY_IMAGE=no
 bin/yale-haskell --ghc2021 -j "$jobs" "$tmp/Warm.hs" || {
   echo "warm: a module did not compile" >&2; exit 1; }
+
+# The library image (src/compiler/csys/unit-cache.mumble), on SBCL
+exe=$(readlink bin/yale-haskell) && exe=bin/$exe || exe=bin/yale-haskell
+if [ "$(head -c 2 "$exe")" != '#!' ]; then
+  YALE_HASKELL_BUILD_LIBRARY_IMAGE=1 bin/yale-haskell build --ghc2021 -o "$exe-library.new" "$tmp/Warm.hs" > /dev/null &&
+    mv "$exe-library.new" "$exe-library" ||
+    echo "warm: no library image was made; programs load their modules from the cache" >&2
+fi

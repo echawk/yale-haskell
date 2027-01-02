@@ -227,6 +227,10 @@
     (add-fp-finalizer state (cffi:foreign-symbol-pointer "free"))
     state))
 
+;;; Before an image is saved: memory does not outlast the process.
+(cl:defun forget-memory-block ()
+  (cl:setf *memory-block* cl:nil))
+
 ;;; The address of N bytes (at most +SMALL-MEMORY+), aligned for any C type,
 ;;; and the state of their block, for the caller to hold on to.
 (cl:defun cut-memory (n)

@@ -359,17 +359,13 @@
 		(gen-symbols-1 (1- n) '()))
 	  (cons (car vars) (gen-symbols-1 (1- n) (cdr vars))))))
 
-;;; This handles the dynamic linking of instances into classes
+;;; This handles the dynamic linking of instances into classes.  Those of
+;;; earlier compiles of the session are gone (initialize-compilation).
 
 (define (link-instances modules)
   (dolist (m modules)
-    ;; clear out any instances sitting around from old compiles
-    (dolist (class (module-class-defs m))
-      (setf (class-instances class) '())))
-  (dolist (m modules)
     (dolist (inst (module-instance-defs m))
-       (link-instance inst)))
-  )
+       (link-instance inst))))
 
 (define (link-instance inst)  ; links an instance into the associated class
   (push inst (class-instances (instance-class inst))))
