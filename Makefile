@@ -1,12 +1,13 @@
 # Makefile for Yale Haskell.
 #
 #   make deps       fetch the Lisp libraries (ocicl install; see ocicl.csv)
-#   make            build the compiler and the Haskell 98 executable
+#   make            build the compiler and the Haskell 98 executable, and
+#                   compile the common library modules into a second one
+#                   (not with WARM=no)
 #   make haskell-1.2  also build the Haskell 1.2 one (the original system)
 #   make test       run the test suite (tests/README.md)
 #   make liquid-test  run yale-liquid's tests (tests/liquid/README.md)
-#   make warm         compile the common library modules now, not when a
-#                     program first imports them (half a minute)
+#   make warm         the common library modules alone
 #   make embed-test   run the tests of Haskell in Lisp files (doc/EMBEDDING.md)
 #   make bench      time the benchmark programs (bench/README.md)
 #   make profile FILE=prog.hs   profile a Haskell 98 program (sb-sprof)
@@ -65,6 +66,12 @@ RUN_YALE := $(if $(filter sbcl,$(BUILD_NAME)),bin,$(BUILD)/haskell98)/yale-haske
 export Y2
 export HASKELL := $(Y2)
 
+# The executable with the common library modules in it (see warm below)
+ifeq ($(WARM)$(BUILD_NAME),sbcl)
+LIBRARY_IMAGE := $(if $(filter haskell98,$(DIALECTS)),$(BUILD)/haskell98/yale-haskell-library)
+LIBRARY_SOURCES := $(shell find lib/haskell98 -name '*.h[siu]')
+endif
+
 COMPILER_SOURCES := $(shell find src tools/build -name '*.mumble' -o -name '*.lisp')
 
 RUN_SBCL = $(SBCL) --dynamic-space-size $(HEAP_MB) --control-stack-size $(STACK_MB) --non-interactive --no-userinit
@@ -115,7 +122,7 @@ endef
 .SECONDEXPANSION:
 .SECONDARY:
 
-all: $(DIALECTS)
+all: $(DIALECTS) $(LIBRARY_IMAGE)
 	@echo "Built $(foreach d,$(DIALECTS),$(BUILD)/$(d)/yale-haskell).  Run $(RUN_YALE) [file.hs]."
 
 compiler: $(BUILD)/.compiler-stamp
@@ -160,9 +167,14 @@ endif
 deps:
 	ocicl install
 
-# The common library modules into the unit cache, before a program needs them
-warm: all
+# The common library modules, compiled before a program needs them and, on
+# SBCL, in an executable that holds them (tools/build/warm): a part of make,
+# unless WARM=no.
+warm: $(DIALECTS)
 	@tools/build/warm
+
+$(BUILD)/haskell98/yale-haskell-library: $(BUILD)/haskell98/yale-haskell tools/build/warm $(LIBRARY_SOURCES)
+	$(call step,library-image,tools/build/warm)
 
 # TESTFLAGS: options and paths for tests/run-tests
 test: all

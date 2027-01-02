@@ -33,6 +33,13 @@
 ;;; The Prelude (in the executable) and units with Lisp files are never
 ;;; cached.
 
+(predefine (for-each-unit proc))		; in compiler-driver.mumble
+(predefine (forget-compilation-unit name))
+
+(define *unit-cache-key* '#f)		; build/mode
+(define *library-image* '#f)		; '#f, or (tuple key table): see
+					; leave-library-image
+(define *run-plain-image* '#f)		; set by src/cli/startup.lisp
 (define *unit-cache-directory* '#f)   ; ends in /; '#f: no cache
 (define *unit-cache-policy* 'off)     ; off, library or all
 (define *unit-cache-program-key* "")  ; "" or "cpp-HASH/": see
@@ -60,7 +67,48 @@
 	    (remove-old-unit-caches root build))
 	  (setf *unit-cache-policy* policy)
 	  (setf *unit-cache-directory*
-		(string-append root build "/" mode-key "/"))))))
+		(string-append root build "/" mode-key "/"))))
+    (setf *unit-cache-key* (and build (string-append build "/" mode-key)))
+    (when (and *library-image*
+	       (or (eq? *unit-cache-policy* 'off)
+		   (not (string=? *unit-cache-key* (tuple-2-1 *library-image*)))))
+      (leave-library-image))))
+
+;;; The library image: the executable with the common library modules loaded
+;;; into it (tools/build/warm), which starts in no time where loading them
+;;; from the cache takes a second.  In it, *library-image* holds the key of
+;;; the cache that they were loaded from (build/mode), and their units by
+;;; the names of their modules.  They are like units that an earlier compile
+;;; of the same session loaded: their dates are checked as ever.
+;;;
+;;; What can't be done in it is done by the plain executable, which starts
+;;; over with the same command: another mode, a library module that has
+;;; changed, and a program with a module of its own of a loaded module's
+;;; name, since that would take the place of the library's own in the
+;;; modules that use it.
+
+(define (leave-library-image)
+  (funcall *run-plain-image*))
+
+(define (module-in-library-image name)
+  (and *library-image*
+       (lisp:gethash name (tuple-2-2 *library-image*) '#f)))
+
+(define (unit-in-library-image? c)
+  (and *library-image*
+       (pair? (ucache-modules c))
+       (eq? (module-in-library-image (module-name (car (ucache-modules c)))) c)))
+
+;;; This session with the units loaded in it, but for the program FILE's
+;;; own, as the library image.
+(define (make-library-image program)
+  (let ((table  (lisp:make-hash-table :test (function lisp:eq))))
+    (forget-compilation-unit program)
+    (for-each-unit
+      (lambda (c)
+	(dolist (m (ucache-modules c))
+	  (setf (lisp:gethash (module-name m) table) c))))
+    (setf *library-image* (tuple *unit-cache-key* table))))
 
 ;;; A new build starts a new cache directory: the old builds' ones (the
 ;;; same Lisp and dialect, another date) are removed then.

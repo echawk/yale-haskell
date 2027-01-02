@@ -98,7 +98,12 @@
   (initialize-module-table)
   (for-each-unit
    (lambda (u)
-     (setf (ucache-status u) 'available))))
+     (setf (ucache-status u) 'available)
+     ;; the units this compile loads link their instances anew
+     ;; (link-instances)
+     (dolist (m (ucache-modules u))
+       (dolist (inst (module-instance-defs m))
+	 (setf (class-instances (instance-class inst)) '()))))))
 
 
 
@@ -496,6 +501,8 @@
     ;; up in ucache-imported-units, so staleness checks and interface
     ;; files treat them alike.
     (setf (ucache-imported-units c) (ucache-explicit-imports c))
+    (when (and *library-image* (takes-library-modules-place? c))
+      (leave-library-image))
     (load-imported-units c cflags)
     (let ((implicit (find-implicit-imports c)))
       (when (not (null? implicit))
@@ -507,15 +514,30 @@
     (let ((cflags  (unit-cflags c cflags)))
       (if (and (not (unit-locked? c)) (unit-valid? c cflags))
 	  (load-compiled-unit c (cflags-load-code? cflags))
-	  (compile-unit-locked
-	    c cflags (function locally-compile)
-	    (lambda (c) (load-compiled-unit c (cflags-load-code? cflags)))))))
+	  (compile-stale-unit c cflags))))
   (setf (ucache-status c) 'loaded)
   ;; Hack, hack.  When loading the prelude, make sure magic symbol
   ;; table stuff is initialized.
   (when (string=? (ucache-ufile c) *prelude-unit-filename*)
     (init-prelude-globals))
   c)
+
+(define (compile-stale-unit c cflags)
+  (when (unit-in-library-image? c)
+    (leave-library-image))
+  (compile-unit-locked
+    c cflags (function locally-compile)
+    (lambda (c) (load-compiled-unit c (cflags-load-code? cflags)))))
+
+;;; Whether C defines a module of the same name as one of another unit in
+;;; the library image (unit-cache.mumble).
+(define (takes-library-modules-place? c)
+  (some (lambda (file)
+	  (some (lambda (name)
+		  (let ((u  (module-in-library-image name)))
+		    (and u (not (eq? u c)))))
+		(car (scan-module-header file))))
+	(ucache-source-files c)))
 
 (define (load-compiled-unit c load-code?)
   (when (and load-code? (not (ucache-code-loaded c)))
@@ -1204,6 +1226,10 @@
     (if (eq? r '#f)
 	(push (cons name c) *unit-cache*)
 	(setf (cdr r) c))))
+
+(define (forget-compilation-unit name)
+  (setf *unit-cache*
+	(lisp:remove name *unit-cache* :key (function car) :test (function string=?))))
 
 (define (for-each-unit proc)
   (dolist (c *unit-cache*)

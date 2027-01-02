@@ -54,6 +54,12 @@ line, or replaces this process with the executable that should run them."
         (setenv "YALE_HASKELL_DIALECT" dialect)
         (exec exe argv)))
     (set-dialect-environment root dialect)
+    (mumble-set "*RUN-PLAIN-IMAGE*"
+                (lambda ()
+                  (setenv "YALE_HASKELL_LIBRARY_IMAGE" "no")
+                  (exec (plain-image-path) argv)))
+    (when (library-image-helps-p argv)
+      (exec (library-image-path) argv))
     (when (and (interactive-args-p argv)
                (isatty 0) (isatty 1)
                (string/= (or (uiop:getenv "YALE_HASKELL_RLWRAP") "") "no"))
@@ -67,6 +73,29 @@ line, or replaces this process with the executable that should run them."
                        "-s" "1000" "-b" "(){}[],;\"'"
                        (executable-path) argv)))))
     argv))
+
+;;; The library image, <root>/build/<lisp>/<dialect>/yale-haskell-library,
+;;; is this executable with the common library modules loaded
+;;; (src/compiler/csys/unit-cache.mumble, tools/build/warm).  A program runs
+;;; in it when it was made from this very build; not the interactive system,
+;;; where a program's module may take a library module's name at any time, nor
+;;; build, whose executables would all hold those modules.
+;;; $YALE_HASKELL_LIBRARY_IMAGE=no leaves it out.
+
+(defun library-image-path ()
+  (namestring (merge-pathnames "yale-haskell-library" (executable-path))))
+
+(defun plain-image-path ()
+  (namestring (merge-pathnames "yale-haskell" (executable-path))))
+
+(defun library-image-helps-p (argv)
+  (and (not (mumble-value "*LIBRARY-IMAGE*"))
+       (not (equal (uiop:getenv "YALE_HASKELL_LIBRARY_IMAGE") "no"))
+       (intersection argv '("--ghc2021" "--ghc2024" "--modern-prelude") :test #'equal)
+       (not (interactive-args-p argv))
+       (not (member "build" argv :test #'equal))
+       (let ((image (ignore-errors (file-write-date (library-image-path)))))
+         (and image (<= (file-write-date (plain-image-path)) image)))))
 
 (defun dialect-flag (arg)
   (cond ((equal arg "--haskell98") "haskell98")

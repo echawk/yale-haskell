@@ -1,0 +1,4 @@
+:load tests/haskell98/repl/Uses.hs
+main
+:load tests/haskell98/repl/Prints.hs
+main

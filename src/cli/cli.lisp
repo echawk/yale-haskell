@@ -221,7 +221,10 @@
     (unless (= (length args) 1)
       (format *error-output* "yale-haskell build: one FILE expected~%")
       (uiop:quit 64))
-    (mumble-call "BATCH-BUILD" (first args) (clingon:getopt* cmd :output))))
+    (mumble-call (if (nonempty-environment "YALE_HASKELL_BUILD_LIBRARY_IMAGE")
+                     "BATCH-BUILD-LIBRARY-IMAGE"
+                     "BATCH-BUILD")
+                 (first args) (clingon:getopt* cmd :output))))
 
 (defun run-handler (cmd)
   (apply-options cmd)
@@ -468,11 +471,19 @@
 #+sbcl
 (defun save-executable ()
   (let* ((request (mumble-value "*EXECUTABLE-TO-SAVE*"))
+         (program-p (cdr request))
          (output (namestring (merge-pathnames (car request) (uiop:getcwd)))))
     (finish-output *standard-output*)
     (finish-output *error-output*)
-    (sb-ext:save-lisp-and-die output :executable t :save-runtime-options t
-                                     :toplevel #'saved-program-main)))
+    (mumble-call "FORGET-MEMORY-BLOCK")
+    (cond (program-p
+           (sb-ext:save-lisp-and-die output :executable t :save-runtime-options t
+                                            :toplevel #'saved-program-main))
+          (t
+           ;; the library image: saved as this executable was (program-op)
+           (mumble-set "*EXECUTABLE-TO-SAVE*" nil)
+           (setf uiop:*image-entry-point* #'main)
+           (uiop:dump-image output :executable t)))))
 
 #+sbcl
 (defun saved-program-main ()

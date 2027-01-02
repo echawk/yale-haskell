@@ -197,10 +197,12 @@ dictionary-passing code inside recursive overloaded functions
 **Compilation.**  `yale-haskell prog.hs` compiles what changed and runs
 it: a 40-line program compiles in under 0.1 s, and a program whose
 compiled units are cached starts in 0.03 s.  Libraries are compiled
-once per build of Yale Haskell and cached (`~/.cache/yale-haskell`):
-the first use of State, Map and Text takes 6 s, and `make warm`
-compiles the common ones ahead in about 12 s (four processors; `-j N`
-says how many modules are compiled at once, src/cli/jobs.lisp).  (aeson and its
+once per build of Yale Haskell and cached (`~/.cache/yale-haskell`).
+`make` compiles the common ones ahead, in about 20 s (four processors;
+`-j N` says how many modules are compiled at once, src/cli/jobs.lisp),
+and puts them into a second executable of 185 MB, in which programs run
+by themselves: one that uses State, Map and Text starts in 0.1 s, where
+loading those modules took 0.5.  `make WARM=no` leaves both out.  (aeson and its
 dependencies took three minutes before December 2026; not timed since.)
 This is slower than GHC for large code bases.
 
