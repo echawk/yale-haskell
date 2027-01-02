@@ -262,7 +262,6 @@ role-misspelt.hs:2:11: error: [BAD-ROLE]
   |
 2 | type role T nominl
   |           ^
-
 ### gadt-branch-type --ghc2021
 {-# LANGUAGE GADTs, TypeFamilies #-}
 data T a where { A :: T Int; B :: T Bool }

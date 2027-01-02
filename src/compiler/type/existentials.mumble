@@ -814,9 +814,11 @@
 	 (and (pair? env)
 	      (same-ntype? (refine-ntype t1 env) (refine-ntype t2 env))))))
 
+;;; (A family's application that a match has decided is what it reduces to:
+;;; HFrom n l with HFrom p (HTail l), where n is Next p.)
 (define (same-ntype? t1 t2)
-  (let ((t1 (prune t1))
-	(t2 (prune t2)))
+  (let ((t1 (reduced-if-family t1))
+	(t2 (reduced-if-family t2)))
     (cond ((eq? t1 t2) '#t)
 	  ((and (ntycon? t1) (ntycon? t2))
 	   (and (eq? (ntycon-tycon t1) (ntycon-tycon t2))
@@ -827,6 +829,12 @@
 		(eqv? (length (ntyapp-args t1)) (length (ntyapp-args t2)))
 		(every (function same-ntype?) (ntyapp-args t1) (ntyapp-args t2))))
 	  (else '#f))))
+
+(define (reduced-if-family type)
+  (let ((type (prune type)))
+    (if (family-app? type)
+	(prune (expand-ntype-synonym type))
+	type)))
 
 (define (refine-ntype-args type env)
   (**ntycon (ntycon-tycon type)

@@ -144,12 +144,31 @@
 	 (env   (add-var-binding-n vars (map (function list) vars)
 				   (init-var-env)))
 	 (term  (compute-strictness-walk (flic-lambda-body val) env stack)))
-    (when (eq? term '#t)
+    (when (and (eq? term '#t) (not (state-token-function? var)))
       (signal-infinite-loop-function var)
       (setf (flic-lambda-body val)
 	    (make-infinite-loop-error)))
     (setf (var-strictness var) (munge-strictness-terms term vars))))
 
+
+;;; Whether VAR takes a state token (GHC.Exts' State#): its loop does what
+;;; it does at each turn, and an exception may end it (go s = case
+;;; atomically# inc s of (# s1, _ #) -> go s1).
+(define (state-token-function? var)
+  (let ((type (or (var-type var) (var-signature var))))
+    (and type
+	 (state-token-argument? (if (gtype? type) (gtype-type type) type)))))
+
+(define (state-token-argument? type)
+  (let ((type (expand-ntype-synonym (prune type))))
+    (and (arrow-type? type)
+	 (or (state-token? (car (ntycon-args type)))
+	     (state-token-argument? (cadr (ntycon-args type)))))))
+
+(define (state-token? type)
+  (let ((type (expand-ntype-synonym (prune type))))
+    (and (ntycon? type)
+	 (eq? (def-name (ntycon-tycon type)) '|State#|))))
 
 (define (signal-infinite-loop-function var)
   (haskell-warning 'infinite-loop-function

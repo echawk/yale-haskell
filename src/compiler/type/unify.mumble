@@ -840,6 +840,12 @@
 	  ((and (eq? r2 'stuck) (data-family-app? type2) (ntycon? r1)
 		(unify-data-family-instance type2 r1))
 	   'OK)
+	  ;; Comp to m applied to more than its arity, Comp to m a b with
+	  ;; (c, d): a is c and b is d, whatever Comp to m is
+	  ((and (eq? r1 'stuck) (over-applied-with-constructor? type1 type2))
+	   (unify-over-applied-family type1 (prune type2)))
+	  ((and (eq? r2 'stuck) (over-applied-with-constructor? type2 type1))
+	   (unify-over-applied-family type2 (prune type1)))
 	  ;; TypeFamilyDependencies: the type decides the injective
 	  ;; arguments, then the application reduces
 	  ((and (eq? r1 'stuck) (ntycon? (prune type2)) (not (family-app? (prune type2)))
@@ -866,6 +872,33 @@
 	  (else
 	   (defer-family-equality type1 type2)
 	   'OK))))
+
+(define (over-applied-with-constructor? app type)
+  (let ((type (as-data-family-app (prune type))))
+    (and (over-applied-family-app? app)
+	 (ntycon? type)
+	 (or (not (synonym? (ntycon-tycon type)))
+	     (data-family-app? type))
+	 (>= (length (ntycon-args type))
+	     (- (length (ntycon-args app)) (family-arity (ntycon-tycon app)))))))
+
+;;; (a data instance, MVector:3 for MVector s (Min a), as its family's
+;;; application)
+(define (as-data-family-app type)
+  (if (and (ntycon? type) (algdata? (ntycon-tycon type))
+	   (algdata-data-family (ntycon-tycon type)))
+      (data-instance-family-app (algdata-data-family (ntycon-tycon type)) type)
+      type))
+
+(define (unify-over-applied-family app con)
+  (let* ((con (as-data-family-app con))
+	 (args (ntycon-args app))
+	 (arity (family-arity (ntycon-tycon app)))
+	 (cargs (ntycon-args con))
+	 (m (- (length cargs) (- (length args) arity))))
+    (unify-list (list-tail args arity) (list-tail cargs m))
+    (unify (**ntycon (ntycon-tycon app) (list-head args arity))
+	   (**ntycon (ntycon-tycon con) (list-head cargs m)))))
 
 ;;; APP, a stuck application of one of GHC.TypeLits' own families, against
 ;;; TYPE: a type variable of APP becomes what the equation says it is, as in
