@@ -102,6 +102,7 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-1.42 | Units compiled in several processes (`-j`) | YHS-1.41 | done | (2027-01-02) See `notes/YHS-1.42.md`, `notes/YHS-1.42.review.md`. |
 | YHS-1.43 | The Elm compiler; binary, builders and small memory | YHS-1.42 | done | (2027-01-02) See `notes/YHS-1.43.md`, `notes/YHS-1.43.review.md`. |
 | YHS-1.44 | An executable that holds the common library modules | YHS-1.43 | done | (2027-01-02) See `notes/YHS-1.44.md`, `notes/YHS-1.44.review.md`. |
+| YHS-1.45 | Equalities in library modules, whatever was loaded before | YHS-1.44 | done | (2027-01-02) See `notes/YHS-1.45.md`, `notes/YHS-1.45.review.md`. |
 | YHS-3.28 | The Bluespec compiler; text encodings and newline modes on handles; Unicode character tests as GHC's | YHS-3.27 | done | See `notes/YHS-3.28.md`, `notes/YHS-1.9.review.md`. |
 | GATE-1 | Milestone 1 gate | YHS-1.1–1.6 | todo | |
 

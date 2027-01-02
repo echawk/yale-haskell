@@ -98,7 +98,9 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   host: the Elm compiler makes a small program in 0.5 s, from 6.7 (YHS-1.43).
 - **Mended:** `hGetBuf` and `hPutBuf` on a handle with a text encoding move
   bytes; `unsafeInterleaveIO` does not evaluate its action at once (YHS-1.43);
-  a second load in the interactive system sees each instance once (YHS-1.44).
+  a second load in the interactive system sees each instance once (YHS-1.44);
+  with several processes, a match on `cmpNat`'s result could be a type error
+  (YHS-1.45).
 - **Updates of records with many fields** are copies with a change: a module
   with a hundred updates of a record of 90 fields compiles in 3 s, from 25
   (YHS-1.41).
