@@ -1,0 +1,8 @@
+Person {name = Just "ann", age = Just 3, tags = Nothing}
+(Nothing,True,GT)
+Just (Person {name = Identity "ann", age = Identity 3, tags = Identity "xy"})
+2
+(In (Ad (In (L 1)) (In (Mu (In (L 2)) (In (L 3))))),True,GT)
+(7,7 :< Ad (1 :< L 1) (6 :< Mu (2 :< L 2) (3 :< L 3)),19,-4 :< L 4)
+(Val (Just "ab"),Val Nothing)
+<Red><In (Ad (In (L 1)) (In (Mu (In (L 2)) (In (L 3)))))><Green><Red>

@@ -576,15 +576,18 @@
 		    (setf r 'stuck)))
 		;; or an argument that is an application reducing so
 		;; (SubstArg (SubstArg a) with SubstArg a ~ a given)
-		(if (eq? r 'stuck) (reduce-with-reduced-args type) r))))
+		;; (which takes all the arguments there are)
+		(if (and (eq? r 'stuck) (<= (length args) arity))
+		    (reduce-with-reduced-args type)
+		    r))))
     ;; a family whose result is a type constructor, applied to more
     ;; arguments than it has (Rep1 f a): the result applied to the rest
     (when (and (eq? res 'stuck) (< (length args) arity)
 	       (eq? (synonym-family? family) 'data))
       (setf res (partial-data-family-app eqs args)))
-    (if (or (eq? res 'stuck) (<= (length args) arity))
-	res
-	(apply-ntype res (list-tail args arity)))))
+    (cond ((<= (length args) arity) res)
+	  ((eq? res 'stuck) (reduce-with-reduced-args type))
+	  (else (apply-ntype res (list-tail args arity))))))
 
 ;;; A data family's application to fewer arguments than its instances
 ;;; have, data instance H [b] c a = .. at H [t]: its data type's, where the
@@ -626,7 +629,17 @@
 
 ;;; TYPE, a stuck family application, reduced after its arguments that
 ;;; are family applications reducing are; else 'stuck.
+(define *args-being-reduced* '())	; the applications it is at
+
 (define (reduce-with-reduced-args type)
+  ;; (with R ~ Int ': F R given, F R would come to F (Int ': F R), and on)
+  (if (lisp:some (lambda (s) (ntype-identical? s type)) (dynamic *args-being-reduced*))
+      'stuck
+      (dynamic-let ((*args-being-reduced*
+		     (cons type (dynamic *args-being-reduced*))))
+	(reduce-with-reduced-args-1 type))))
+
+(define (reduce-with-reduced-args-1 type)
   (let* ((changed '#f)
 	 (args (map (lambda (a)
 		      (let ((e (reduced-inside a)))
@@ -641,8 +654,18 @@
 	;; constraint may be about)
 	(let* ((app (**ntycon (ntycon-tycon type) args))
 	       (r (reduce-family-app app)))
-	  (if (eq? r 'stuck) app r))
+	  (cond ((not (eq? r 'stuck)) r)
+		((ntype-inside? type app) 'stuck)
+		(else app)))
 	'stuck)))
+
+(define (ntype-inside? type in)
+  (let ((in (prune in)))
+    (or (ntype-identical? type in)
+	(and (ntycon? in)
+	     (lisp:some (lambda (a) (ntype-inside? type a)) (ntycon-args in)))
+	(and (ntyapp? in)
+	     (lisp:some (lambda (a) (ntype-inside? type a)) (ntyapp-args in))))))
 
 ;;; The first equation that matches, if each before it can never match these
 ;;; arguments, or says the same where both do (GHC's compatible equations:

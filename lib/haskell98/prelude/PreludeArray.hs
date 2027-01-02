@@ -161,9 +161,9 @@ accumArray f z b@(bmin, bmax) ivs =
 {-# accumArray :: Inline #-}
 
 
--- This is a bit tricky.  We need to force the access to the array element
--- before the update, but not force the thunk that is the value of the
--- array element unless f is strict.
+-- We need to force the access to the array element before the update.  The
+-- new element is computed there and then, as base's accumArray and accum do
+-- (since 4.9; the Report's are lazy): no thunks pile up in the elements.
 
 accumArrayIvs f b v ivs =
   let g (i, x) next = 
@@ -171,8 +171,8 @@ accumArrayIvs f b v ivs =
 	    y = primVectorSel v j
 	in strict1
 	     y
-	     (strict1 (primVectorUpdate v j (MkBox (f (unBox y) x)))
-	              next)
+	     (let z = f (unBox y) x
+	      in strict1 z (strict1 (primVectorUpdate v j (MkBox z)) next))
   in foldr g v ivs
 {-# accumArrayIvs :: Inline #-}
 

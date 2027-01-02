@@ -284,15 +284,14 @@
    (else '())))
 
 (define (parse-decl-list)
-  (split-signed-patterns
+  (split-overloaded-patterns
    (start-layout/empty (function parse-decl-list-1))))
 
-;;; NoMonomorphismRestriction: a pattern whose variables have signatures
-;;; with a context,
-;;;	p, q :: Num a => a
-;;;	(p, q) = e
-;;; binds each variable at its own type, as GHC does: a hidden variable is
-;;; e, and each of the pattern's is a case on that one.
+;;; NoMonomorphismRestriction: a pattern's variables are overloaded, each
+;;; at its own type, as in GHC:
+;;;	(p, q) = (1, 2)
+;;; is a hidden variable, (1, 2), and p and q are a case each on that one.
+;;; (Not where signatures say that none of them is overloaded.)
 
 (define *split-pattern-count* 0)
 
@@ -300,26 +299,24 @@
 (predefine (shadow-pattern/names pat names))          ; in exp-parser.mumble
 (predefine (copy-pattern p env))                      ; in pattern-parser.mumble
 
-(define (split-signed-patterns decls)
+(define (split-overloaded-patterns decls)
   (if (and (language-extension? "NoMonomorphismRestriction")
 	   (some (function plain-pattern-binding?) decls))
-      (let ((signed '()))
+      (let ((plain '()))		; names with a signature without a context
 	(dolist (d decls)
 	  (when (and (is-type? 'signdecl d)
-		     (or (not (null? (signature-context (signdecl-signature d))))
-			 (not (null? (signature-mcontext (signdecl-signature d))))))
+		     (null? (signature-context (signdecl-signature d)))
+		     (null? (signature-mcontext (signdecl-signature d))))
 	    (dolist (v (signdecl-vars d))
-	      (push (var-ref-name v) signed))))
-	(if (null? signed)
-	    decls
-	    (lisp:mapcan
-	     (lambda (d)
-	       (if (and (plain-pattern-binding? d)
-			(some (lambda (v) (memq (var-ref-name v) signed))
-			      (collect-pattern-vars (valdef-lhs d))))
-		   (split-pattern-binding d)
-		   (list d)))
-	     decls)))
+	      (push (var-ref-name v) plain))))
+	(lisp:mapcan
+	 (lambda (d)
+	   (if (and (plain-pattern-binding? d)
+		    (some (lambda (v) (not (memq (var-ref-name v) plain)))
+			  (collect-pattern-vars (valdef-lhs d))))
+	       (split-pattern-binding d)
+	       (list d)))
+	 decls))
       decls))
 
 (define (plain-pattern-binding? d)

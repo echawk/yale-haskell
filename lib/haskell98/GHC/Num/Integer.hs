@@ -294,6 +294,7 @@ integerEncodeFloat# = encodeFloat
 
 integerGcde :: Integer -> Integer -> (Integer, Integer, Integer)
 -- (g, x, y) with a*x + b*y = g = gcd a b
+integerGcde 0 0 = (0, 0, 0)
 integerGcde a b = fix (go (abs a) (abs b) 1 0 0 1)
   where go r0 r1 s0 s1 t0 t1
           | r1 == 0 = (r0, s0, t0)

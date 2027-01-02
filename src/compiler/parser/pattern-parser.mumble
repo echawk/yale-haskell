@@ -336,6 +336,9 @@
    (\( (token-case
 	(\) '#t)
 	(\, (scan-tuple-con-commas))
+	;; ViewPatterns: (M.lookup k -> Just v, p), past the closing one
+	((no-advance satisfies view-pattern-follows?)
+	 (scan-past-closer 0))
 	(else
 	 (and (scan-pat)
 	      (token-case
@@ -359,7 +362,20 @@
    (quasi-quote '#t)
    (else '#f)))
 
+;;; Past the ) or ] that closes what the scanner is in.
+(define (scan-past-closer depth)
+  (token-case
+   ((\( \[ splice-paren typed-splice-paren) (scan-past-closer (1+ depth)))
+   ((\) \]) (or (eqv? depth 0) (scan-past-closer (1- depth))))
+   ((eof) '#f)
+   (else (advance-token) (scan-past-closer depth))))
+
 (define (scan-pat-list term)
+  (if (view-pattern-follows?)
+      (scan-past-closer 0)
+      (scan-pat-list-1 term)))
+
+(define (scan-pat-list-1 term)
   (and (scan-pat)
        (token-case
 	(\, (scan-pat-list term))

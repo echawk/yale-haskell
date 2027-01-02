@@ -160,10 +160,14 @@
       (format t "~a~%" (mumble-value "*HASKELL-COMPILER-VERSION*"))
       (uiop:quit 0))
     (flet ((dirs (key)
-             (mapcar (lambda (d) (namestring (merge-pathnames
-                                              (uiop:ensure-directory-pathname d)
-                                              (uiop:getcwd))))
-                     (clingon:getopt* cmd key))))
+             ;; (-i a:b is two directories, as with GHC)
+             (loop for dirs in (clingon:getopt* cmd key)
+                   nconc (loop for d in (uiop:split-string dirs :separator ":")
+                               unless (string= d "")
+                                 collect (namestring
+                                          (merge-pathnames
+                                           (uiop:ensure-directory-pathname d)
+                                           (uiop:getcwd)))))))
       (when (clingon:getopt* cmd :search-dir)
         (mumble-set "*MODULE-SEARCH-PATH*" (dirs :search-dir)))
       (when (clingon:getopt* cmd :package-db)

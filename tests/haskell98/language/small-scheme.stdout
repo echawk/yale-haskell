@@ -1,0 +1,15 @@
+3; 24; (a . (b c)); (1 . 2)  [14]
+2432902008176640000; 265252859812191058636308480000000  [65]
+(1 4 9); (lambda (f l) ...)  [26]
+1; 2; ()
+  | 3 "x"  [16]
+(#t #t)  [125]
+(1 (2 3)); 6  [16]
+error: expected pair, got 5
+error: unbound foo
+error: expected 1 args, got 
+error: not a function: 1
+error: expected number, got "a"
+error: parse: eof
+error: parse: unexpected )
+(lambda ( . x) ...)  [14]

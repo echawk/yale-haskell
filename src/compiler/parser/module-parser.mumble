@@ -648,7 +648,7 @@
 		(specs '()) (renamings '()) (qualified? '#t) (as-name '#f))
 	  (module-imports mod-ast)))
   (setf (module-decls mod-ast)
-	(split-signed-patterns (nreverse (module-decls mod-ast))))
+	(split-overloaded-patterns (nreverse (module-decls mod-ast))))
   ;; Haskell 98 allows an empty body (module M (x) where re-exporting
   ;; only the Prelude's names, or module Main where with nothing)
   (when (and (not (haskell98?))

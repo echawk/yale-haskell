@@ -1970,6 +1970,13 @@
 					    (placeholder-overloaded-var p))))
 		 (setf (placeholder-exp p) (mp-dict-use p d))
 		 (process-placeholder d deferred decls)))
+	      ((and (not (eq? found '#f))
+		    (inside-enclosing-decl? p decls)
+		    (closer-instance-could-match? class (tuple-2-1 found) types))
+	       ;; a local binding's, at a type variable that a closer instance
+	       ;; may be for (IArray UArray e): the enclosing binding's
+	       ;; signature may give it
+	       (cons p deferred))
 	      ((not (eq? found '#f))
 	       (resolve-mp-by-instance p (tuple-2-1 found) (tuple-2-2 found)
 				       deferred decls))

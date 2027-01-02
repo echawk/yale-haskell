@@ -274,7 +274,7 @@
 ;;; Core names that are not the Prelude's (Ix and its methods, Data.Array's
 ;;; Array): a module may define them (Data.Primitive.Array's Array).
 (define *ix-core-names*
-  (quote (|index| |range| |inRange| |rangeSize| |unsafeIndex| |Array| |Ix|
+  (quote (|index| |range| |inRange| |rangeSize| |unsafeIndex| |unsafeRangeSize| |Array| |Ix|
 	  |;:+| |Complex| |Ratio| |IOResult|)))
 
 ;;; Names the prelude modules define for the library but the Prelude
