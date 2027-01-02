@@ -10,6 +10,7 @@ module Data.Type.Equality (
   ) where
 
 import Data.Type.Bool (type (&&))
+import PreludeModern ()  -- what an equality in a context means (gcastWith)
 
 infix 4 :~:, :~~:
 infix 4 ==
