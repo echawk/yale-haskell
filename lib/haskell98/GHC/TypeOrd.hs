@@ -3,6 +3,8 @@
 -- types and what a run-time comparison found out.  (Not a module of base.)
 module GHC.TypeOrd (Compare, OrderingI(LTI, EQI, GTI)) where
 
+import PreludeModern ()  -- what an equality in a context means
+
 -- Computed by the compiler (util/type-utils.mumble's reduce-type-lits-app).
 type family Compare a b :: Ordering
 

@@ -129,8 +129,8 @@
 		   (con-signature (ast->gtype (append exist-context con-context)
 					      con-type exist-mcontext order)))
 	      (setf (con-signature con) con-signature)
-	      (when (and (pair? (constr-equalities constr))
-			 (prelude-modern-def '|TypeEquality|))
+	      (when (pair? (constr-equalities constr))
+		(check-type-equality-known constr)
 		(setf (con-gadt? con) '#t)
 		(setf (con-given-equalities con)
 		      (equality-gtypes (constr-equalities constr)
@@ -169,6 +169,17 @@
 	(when (not (eq? (module-type *module*) 'interface))
 	  (add-field-selectors def))
 	def))))
+
+;;; What an equality is is PreludeModern's class TypeEquality.  A program's
+;;; module has it by its extensions (csys/compiler-driver.mumble's
+;;; implicit-extension-imports), a library module by importing it: without,
+;;; what a match gives would depend on what was loaded before.
+(define (check-type-equality-known constr)
+  (when (not (prelude-modern-def '|TypeEquality|))
+    (remember-context constr
+      (phase-error 'equality-needs-prelude-modern
+	"The equality in ~A's context needs PreludeModern: import PreludeModern ()"
+	(con-ref-name (constr-constructor constr))))))
 
 ;;; EQUALITIES, (tuple left right), as gtypes numbered as the signature of
 ;;; the rest is: put in it as constraints of their own.
