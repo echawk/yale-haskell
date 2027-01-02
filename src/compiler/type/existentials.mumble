@@ -18,6 +18,8 @@
 ;;; That it is a type of its own, and does not get out of the match, is
 ;;; checked once the match's right-hand side is typed (check-opened-tyvars).
 
+(predefine (contains-family-app? type depth))   ; in type-decl.mumble
+
 ;;; The constructor patterns of the clause, alternative or lambda being
 ;;; checked that open an existential: (pcon type-variables *gadt-match-count*)
 ;;; ...
@@ -135,7 +137,8 @@
 	  (setf (ntyvar-existential? tv) '#t)
 	  (push (tuple (car (dynamic *enclosing-decls*)) (tuple-2-2 b))
 		(ntyvar-dict-params tv))))
-      (values type (reverse pats)))))
+      (values type (reverse pats) tyvars))))
+
 ;;; The constraints a match gives on the scrutinee's own type variables
 ;;; (a GADT-syntax constructor's NFData o, its result T o): (tyvar class
 ;;; dictionary-var decl) ..., consulted by unify.mumble's read-only check
@@ -189,7 +192,8 @@
 ;;; (those of a GADT constructor's fields are mostly exactly typed by the
 ;;; constructor, at no refined variable: eval (Add a b) = eval a + eval b)
 (define (gadt-pattern-vars pats)
-  (let ((refined (gadt-refined-tyvars)))
+  (let ((refined (gadt-refined-tyvars))
+	(families? (family-refinement?)))
     (lisp:remove-if-not
      ;; only those whose type has a variable the match refines (aeson's
      ;; m1 beside targs@(To1Args ..) keeps its type)
@@ -199,12 +203,20 @@
      (lambda (v)
        (let ((ty (var-type v)))
 	 (and ty
-	 (lisp:some (lambda (tv) (memq tv refined))
-		    (ntype-free-tyvars (if (gtype? ty) (gtype-type ty) ty))))))
+	 (or (lisp:some (lambda (tv) (memq tv refined))
+			(ntype-free-tyvars (if (gtype? ty) (gtype-type ty) ty)))
+	     ;; or an application of a family, which the constructor's
+	     ;; context says something of (F a ~ Int => ..)
+	     (and families? (not (gtype? ty)) (contains-family-app? ty 8))))))
      ;; (and beside a GADT constructor in the same pattern: g of Typed (SFun
      ;; p r) g, Typed :: STy t -> Tm t -> Typed)
      (map (function var-ref-var)
 	  (lisp:mapcan (function collect-pattern-vars) pats)))))
+
+;;; Whether a constructor matched around says what a type family's
+;;; application is.
+(define (family-refinement?)
+  (lisp:some (lambda (r) (family-app? (prune (car r)))) (dynamic *gadt-index-refinements*)))
 
 ;;; The argument patterns of the declaration being checked: a case in it may
 ;;; refine their types (f :: a -> Vector n a, n refined by the alternative).
@@ -354,9 +366,11 @@
 ;;; patterns of its hidden dictionary fields.
 
 (define (gadt-pcon con)
-  (mlet (((type hidden) (if (null? (con-existential con))
-			    (values (instantiate-gtype (con-signature con)) '())
-			    (existential-pcon con))))
+  (mlet (((type hidden tyvars)
+	  (if (null? (con-existential con))
+	      (mlet (((type tyvars) (instantiate-gtype/newvars (con-signature con))))
+		(values type '() tyvars))
+	      (existential-pcon con))))
     (setf (dynamic *gadt-match*) '#t)
     (incf *gadt-match-count*)
     (incf *local-givens-count*)
@@ -369,6 +383,13 @@
 	    (dynamic *gadt-refinements*))
       (push (cons scrutinee (con-type-result type))
 	    (dynamic *gadt-index-refinements*))
+      ;; its context's equalities of a type family's application (Compare
+      ;; a b ~ 'LT), the application first
+      (dolist (e (con-given-equalities con))
+	(let ((left  (copy-gtype (tuple-2-1 e) tyvars))
+	      (right (copy-gtype (tuple-2-2 e) tyvars)))
+	  (push (if (family-app? left) (cons left right) (cons right left))
+		(dynamic *gadt-index-refinements*))))
       ;; an index the result has as a plain variable is the scrutinee's
       ;; (profunctors' Prep :: x -> p x a -> Prep p a: p and a)
       (link-unrefined-indices type scrutinee)
@@ -389,7 +410,7 @@
     (dolist (r (dynamic *gadt-index-refinements*))
       (let ((s (prune (car r)))
 	    (res (prune (cdr r))))
-	(when (and (ntycon? s) (ntycon? res)
+	(when (and (ntycon? s) (ntycon? res) (not (family-app? s))
 		   (eqv? (length (ntycon-args s)) (length (ntycon-args res))))
 	  (dolist2 (a (ntycon-args s)) (b (ntycon-args res))
 	    (let ((a (prune a))
@@ -602,6 +623,11 @@
 		(dynamic *gadt-index-refinements*))
 	  (dynamic *gadt-cast-types*))))
 
+(predefine (signal-soft-clash object decl inner outer))
+(predefine (use-signature-names var))
+(predefine (decl-var-or-false decl))
+(define *soft-clash* '#f)
+
 (define (gadt-soft-unify var)
   (let ((keep '()))
     (dolist (entry (dynamic *gadt-cast-types*))
@@ -630,7 +656,10 @@
 					       (ntype-free-tyvars outer))))
 		       '#f)
 		      ((not (eq? (car entry) 'coerce))
-		       (soft-unify-refined inner outer))
+		       (setf *soft-clash* '#f)
+		       (soft-unify-refined inner outer)
+		       (when *soft-clash*
+			 (signal-soft-clash (car entry) decl inner outer)))
 		      ;; r <- newIORef (Age 1); .. (coerce r :: IORef Int): r's
 		      ;; type comes from around, the enclosing declaration's
 		      ((and (coercion-waits? inner outer) (outer-decl decl))
@@ -667,6 +696,8 @@
 (define (soft-unify-needs-refinement? t1 t2 env)
   (let ((bindings (could-unify-1 t1 t2 32 '())))
     (or (eq? bindings 'fail)
+	(and (lisp:some (lambda (b) (family-app? (car b))) env)
+	     (or (contains-family-app? t1 8) (contains-family-app? t2 8)))
 	(lisp:some (lambda (b)
 		     (let ((v (car b))
 			   (r (prune (cdr b))))
@@ -702,6 +733,10 @@
 				    (funcall bind y x)))
 			       ((ntyvar? x) (funcall bind x y))
 			       ((ntyvar? y) (funcall bind y x))
+			       ;; Compare a b ~ 'LT, the constructor's context's
+			       ((family-app? x)
+				(when (not (contains-family-app? y 8))
+				  (push (cons x y) env)))
 			       ((and (ntycon? x) (ntycon? y)
 				     (eq? (ntycon-tycon x) (ntycon-tycon y))
 				     (not (family-app? x))
@@ -792,6 +827,10 @@
 		(every (function same-ntype?) (ntyapp-args t1) (ntyapp-args t2))))
 	  (else '#f))))
 
+(define (refine-ntype-args type env)
+  (**ntycon (ntycon-tycon type)
+	    (map (lambda (a) (refine-ntype a env)) (ntycon-args type))))
+
 (define (refine-ntype type env)
   (let ((type (prune type)))
     (cond ((null? env) type)
@@ -799,8 +838,14 @@
 	   (let ((b (assq type env)))
 	     (if b (refine-ntype (cdr b) env) type)))
 	  ((ntycon? type)
-	   (**ntycon (ntycon-tycon type)
-		     (map (lambda (a) (refine-ntype a env)) (ntycon-args type))))
+	   (let* ((new (refine-ntype-args type env))
+		  (b   (and (family-app? new)
+			    (lisp:find-if
+			     (lambda (e)
+			       (and (family-app? (car e))
+				    (ntype-identical? (refine-ntype-args (car e) env) new)))
+			     env))))
+	     (if b (refine-ntype (cdr b) env) new)))
 	  ((ntyapp? type)
 	   (prune (**ntyapp (refine-ntype (ntyapp-fun type) env)
 			    (map (lambda (a) (refine-ntype a env)) (ntyapp-args type)))))
@@ -913,7 +958,31 @@
 	  ((and (ntyapp? t2) (ntycon? t1) (not (family-app? t1))
 		(>= (length (ntycon-args t1)) (length (ntyapp-args t2))))
 	   (soft-unify-app-parts t2 t1 depth))
+	  ((and (ntycon? t1) (ntycon? t2) (not (family-app? t1)) (not (family-app? t2)))
+	   (setf *soft-clash* (cons t1 t2)))
 	  (else '#f))))
+
+;;; Two types that soft-unify-parts found to be different constructors', at
+;;; the types that the matches around make equal: Bool and Int in f :: T a
+;;; -> a; f A = True, A :: T Int.  (*soft-clash*)
+
+(define (signal-soft-clash object decl inner outer)
+  (let* ((clash *soft-clash*)
+	 (env   (gadt-refinement-env))
+	 (var   (decl-var-or-false decl))
+	 (inner (expand-ntype-synonym (refine-ntype inner env)))
+	 (outer (expand-ntype-synonym (refine-ntype outer env))))
+    (when var (use-signature-names var))
+    (remember-context decl
+      (recover-type-error (lambda (return) (funcall return '#f))
+	(with-type-error-handler (soft-clash-lines object inner outer) ()
+	  (type-error/conflict (car clash) (cdr clash)))))))
+
+(define (soft-clash-lines object inner outer)
+  (describe-type-error (node-place (if (is-type? 'cast object) (cast-exp object) object)) '(all)
+    "This does not have the type that it needs here, where the match tells what the types are:"
+    (format '#f "  Expected: ~A" (type->string outer))
+    (format '#f "  Actual:   ~A" (type->string inner))))
 
 ;;; A type synonym's application expanded, a family's reduced if it can
 ;;; be (at the clause's GADT refinements: gadt-refined-family-reduction).

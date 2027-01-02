@@ -262,3 +262,41 @@ role-misspelt.hs:2:11: error: [BAD-ROLE]
   |
 2 | type role T nominl
   |           ^
+
+### gadt-branch-type --ghc2021
+{-# LANGUAGE GADTs, TypeFamilies #-}
+data T a where { A :: T Int; B :: T Bool }
+f :: T a -> a
+f A = 'x'
+f B = True
+
+type family F a
+data G a where { C :: F a ~ Int => G a; D :: G a }
+g :: G a -> F a
+g C = "no"
+g D = undefined
+
+h :: G a -> F a -> Int
+h C x = x
+h D x = x
+--- 1
+gadt-branch-type.hs:4:7: error: [TYPE-ERROR]
+    This does not have the type that it needs here, where the match tells what the types are:
+      Expected: Int
+      Actual:   Char
+  |
+4 | f A = 'x'
+  |       ^^^
+gadt-branch-type.hs:10:7: error: [TYPE-ERROR]
+    This does not have the type that it needs here, where the match tells what the types are:
+      Expected: Int
+      Actual:   String
+   |
+10 | g C = "no"
+   |       ^^^^
+gadt-branch-type.hs:14:1: error: [TYPE-ERROR]
+    The types F a and Int do not match:
+    nothing says what the type family's application is.
+   |
+14 | h C x = x
+   | ^

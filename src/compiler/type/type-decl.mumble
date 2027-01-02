@@ -458,7 +458,11 @@
 	  (let ((text (or (custom-type-error (car p)) (custom-type-error (cdr p)))))
 	    (when text
 	      (remember-context decl (type-error "~A" text)))))
-	(when (and no-local-givens? (not (rigid-checks-off?))
+	(when (not no-local-givens?)
+	  (setf pairs (lisp:remove-if
+		       (lambda (p) (lisp:gethash p *equalities-under-givens*))
+		       pairs)))
+	(when (and (pair? pairs) (not (rigid-checks-off?))
 		   (every (function var-signature) vars)
 		   (not (lisp:some (lambda (v)
 				     (or (memq v *vars-missing-equalities*)

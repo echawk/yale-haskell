@@ -68,6 +68,7 @@
   (setf *default-decls* '())
   ;; (another module's, compiled before in this process, are its own)
   (setf *deferred-family-equalities* '())
+  (lisp:clrhash *equalities-under-givens*)
   (setf *deferred-family-contexts* '())
   (dolist (m modules)
     (let ((default-types '()))

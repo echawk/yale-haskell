@@ -140,6 +140,10 @@
    ;; what a GADT's constructor calls the type's last parameter (its field
    ;; types say so), or |none| where its result has another type there
    (gadt-last-tyvar (type (maybe symbol)) (default '#f))
+   ;; equalities of a type family's application in its context (LTI :: Compare
+   ;; a b ~ 'LT => ..), which a match gives: (tuple left right), gtypes with
+   ;; the signature's variables
+   (given-equalities (type (list (tuple gtype gtype))) (default '()))
    ))
 
 
