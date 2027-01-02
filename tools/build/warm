@@ -39,9 +39,12 @@ bin/yale-haskell --ghc2021 -j "$jobs" "$tmp/Warm.hs" || {
   echo "warm: a module did not compile" >&2; exit 1; }
 
 # The library image (src/compiler/csys/unit-cache.mumble), on SBCL
-exe=$(readlink bin/yale-haskell) && exe=bin/$exe || exe=bin/yale-haskell
+exe=bin/$(readlink bin/yale-haskell || echo yale-haskell)
 if [ "$(head -c 2 "$exe")" != '#!' ]; then
-  YALE_HASKELL_BUILD_LIBRARY_IMAGE=1 bin/yale-haskell build --ghc2021 -o "$exe-library.new" "$tmp/Warm.hs" > /dev/null &&
-    mv "$exe-library.new" "$exe-library" ||
+  if YALE_HASKELL_BUILD_LIBRARY_IMAGE=1 bin/yale-haskell build --ghc2021 \
+       -o "$exe-library.new" "$tmp/Warm.hs" > /dev/null; then
+    mv "$exe-library.new" "$exe-library"
+  else
     echo "warm: no library image was made; programs load their modules from the cache" >&2
+  fi
 fi

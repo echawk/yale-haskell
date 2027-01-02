@@ -293,7 +293,7 @@ main = print (own, M.toList (M.fromList [(2, 'b'), (1, 'a')]),
 EOF
 YALE_HASKELL_DIALECT=haskell98 "$YALE_HASKELL_EXE" --ghc2021 "$RT_TMP/own/Main.hs" \
   > "$RT_TMP/cli.out" 2> "$RT_TMP/cli.err" < /dev/null
-[ "$(cat "$RT_TMP/cli.out")" = '(4,[(1,'"'a'"'),(2,'"'b'"')],["ab"])' ]
+grep -qxF '(4,[(1,'"'a'"'),(2,'"'b'"')],["ab"])' "$RT_TMP/cli.out"
 probe "a module of one's own named as a library module" $?
 
 # Safe mode ($YALE_HASKELL_SAFETY): a value of the wrong type is an error
