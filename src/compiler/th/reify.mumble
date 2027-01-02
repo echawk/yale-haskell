@@ -85,7 +85,12 @@
 			 (let ((def (reify-lookup ns modname occ)))
 			   (cond ((var? def) (var-fixity def))
 				 ((con? def) (con-fixity def))
-				 ((or (algdata? def) (synonym? def)) (tycon-def-fixity def))
+				 ((or (algdata? def) (synonym? def))
+				  (or (tycon-def-fixity def)
+				      ;; (infix 3 :*: of a type and its
+				      ;; constructor is kept with that)
+				      (let ((c (reify-lookup "d" modname occ)))
+					(and (con? c) (con-fixity c)))))
 				 ((class? def) (class-fixity def))
 				 (else '#f))))))
 	     (if f

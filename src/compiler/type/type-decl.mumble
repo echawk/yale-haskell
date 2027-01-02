@@ -445,7 +445,9 @@
 (define (finish-family-equalities decl vars no-local-givens?)
   (when (not (null? *deferred-family-equalities*))
     (setf *deferred-family-equalities*
-	  (lisp:remove-if (lambda (p) (mp-type-equal? (car p) (cdr p)))
+	  (lisp:remove-if (lambda (p)
+			    (or (mp-type-equal? (car p) (cdr p))
+				(equal-by-givens? (car p) (cdr p))))
 			  *deferred-family-equalities*))
     (when (null? (dynamic *enclosing-decls*))
       (let ((pairs *deferred-family-equalities*)

@@ -659,6 +659,7 @@
 (define (head-could-match? pattern type pvars)
   (let ((type (prune type)))
     (cond ((memq pattern pvars) '#t)
+	  ((and (family-app? pattern) (not (data-family-app? pattern))) '#t)
 	  ((ntyvar? type) (not (ntyvar-read-only? type)))
 	  ;; a family application not reduced yet may be anything ([Item
 	  ;; t] against [Char], Agda's toHtml (List1.toList s))
@@ -750,11 +751,22 @@
 	((null? (instance-head-args instance))
 	 (ntycon-args type))
 	(else
-      (let ((b (instance-head-bindings instance type)))
-	(map (lambda (v)
-	       (let ((x (and b (assq v b))))
-		 (if x (tuple-2-2 x) (**ntyvar))))
-	     (instance-tyvars instance))))))
+	 (let ((b (instance-head-bindings instance type)))
+	   (when (and b (lisp:some (function ast-family-app?) (instance-head-args instance)))
+	     (mlet (((head b1) (ast->ntype/bindings (make-instance-type instance) b)))
+	       (setf b b1)
+	       (unify head type)))
+	   (map (lambda (v)
+		  (let ((x (and b (assq v b))))
+		    (if x (tuple-2-2 x) (**ntyvar))))
+		(instance-tyvars instance))))))
+
+(define (ast-family-app? type)
+  (and (tycon? type)
+       (or (and (synonym? (tycon-def type))
+		(synonym-family? (tycon-def type))
+		(not (eq? (synonym-family? (tycon-def type)) 'data)))
+	   (lisp:some (function ast-family-app?) (tycon-args type)))))
 
 ;;; The routines which handle contexts (merge-contexts and context-implies?)
 ;;; are in type-utils.  The occurs check is also there.

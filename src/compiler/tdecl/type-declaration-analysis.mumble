@@ -80,6 +80,8 @@
 (define (process-instances modules interface?)
   (add-derived-instances modules)
   (walk-modules modules (function add-num-superclass-stubs))
+  (when (not interface?)
+    (reduce-instance-contexts modules))
   (walk-modules modules
    (lambda ()
      ;; newtype-derived instances first: their dictionary is the field

@@ -443,6 +443,12 @@
 		   ((mp-type-equal? (tuple-2-2 old) type) env)
 		   ((head-equality-match? (tuple-2-2 old) type) env)
 		   (else '#f))))
+	  ;; VarOf a in the head Q (VarOf a) a, which v ~ VarOf a => C (Q v a)
+	  ;; has become: any type is one that it may be, and instance-arg-types
+	  ;; makes the two equal
+	  ((and (family-app? pattern) (not (data-family-app? pattern))
+		(eq? (reduce-family-app pattern) 'stuck))
+	   env)
 	  ((ntycon? pattern)
 	   (let ((pattern (expand-ntype-synonym pattern))
 		 (type (if (ntycon? type) (expand-ntype-synonym type) type)))
@@ -652,6 +658,53 @@
 			   (class-equalities class)))))
        (dynamic *given-mp-constraints*))
       'stuck))
+
+;;; Whether the given equalities lead from T1 to T2, each taken either way:
+;;; V q ~ TV (TermOf q), a superclass's, and V q ~ S f make TV (TermOf q) and
+;;; S f equal, where each alone reduces V q.  TV (UTerm p) and TV (TermOf q)
+;;; are equal too where UTerm p and TermOf q are.
+(define (equal-by-givens? t1 t2)
+  (let ((edges (given-equality-pairs)))
+    (and (pair? edges)
+	 (pair? (cdr edges))
+	 (equal-by-pairs? t1 t2 edges 3))))
+
+(define (given-equality-pairs)
+  (let ((edges '()))
+    (dolist (g (dynamic *given-mp-constraints*))
+      (let ((class (car g)) (types (cdr g)))
+	(when (class? class)
+	  (when (type-equality-class? class)
+	    (push (cons (car types) (cadr types)) edges))
+	  (dolist (e (class-equalities class))
+	    (push (cons (instantiate-mp-template/ntype (car e) types)
+			(instantiate-mp-template/ntype (cdr e) types))
+		  edges)))))
+    edges))
+
+(define (equal-by-pairs? t1 t2 edges depth)
+  (let ((reached (list t1)) (todo (list t1)) (found '#f))
+    (do () ((or found (null? todo)) found)
+      (let ((from (pop todo)))
+	(if (equal-by-parts? from t2 edges depth)
+	    (setf found '#t)
+	    (dolist (e edges)
+	      (let ((to (cond ((equal-by-parts? from (car e) edges depth) (cdr e))
+			      ((equal-by-parts? from (cdr e) edges depth) (car e))
+			      (else '#f))))
+		(when (and to (not (lisp:some (lambda (r) (ntype-identical? r to)) reached)))
+		  (push to reached)
+		  (setf todo (append todo (list to)))))))))))
+
+(define (equal-by-parts? t1 t2 edges depth)
+  (let ((t1 (prune t1)) (t2 (prune t2)))
+    (or (ntype-identical? t1 t2)
+	(and (> depth 0)
+	     (ntycon? t1) (ntycon? t2)
+	     (eq? (ntycon-tycon t1) (ntycon-tycon t2))
+	     (eqv? (length (ntycon-args t1)) (length (ntycon-args t2)))
+	     (every (lambda (a b) (equal-by-pairs? a b edges (1- depth)))
+		    (ntycon-args t1) (ntycon-args t2))))))
 
 ;;; The constraints of SIG, a signature whose variables are TYVARS, that have
 ;;; equality superclasses of their own, or superclasses that have:

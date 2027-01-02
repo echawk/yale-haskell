@@ -1,0 +1,12 @@
+Identity 1 :* Identity "two" :* Identity 'c' :* Nil
+["1","\"two\"","'c'"]
+Just (Just 1 :* Just "two" :* Just 'c' :* Nil)
+Pair (Identity 1) [1,1] :* Pair (Identity "two") ["two","two"] :* Pair (Identity 'c') "cc" :* Nil
+(True,9)
+(Just 5,Just [1,2],Nothing)
+/1/2 s 5
+Expr:
+Lit(::Int
+Add(::Expr ::Expr
+Neg{unNeg::Expr
+["apple","fig","pear","zoo"]

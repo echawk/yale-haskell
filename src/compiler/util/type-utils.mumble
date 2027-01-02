@@ -89,6 +89,12 @@
 			   (signature-mcontext signature)
 			   (signature-foralls signature)))))
     (setf (gtype-scoped g) (signature-foralls signature))
+    (let ((e (and (pair? (signature-foralls signature))
+		  (assq signature *signature-equalities*))))
+      (when e
+	(dolist (eq (cadr e))
+	  (resolve-type-1 (tuple-2-2 eq) '() '#t))
+	(setf (gtype-equalities g) (cadr e))))
     g))
 
 (define (mcontext-env mcontext env)
@@ -603,24 +609,39 @@
 					 (list-head (tycon-args rhs) keep))))))))))
     res))
 
+;;; TYPE with the family applications that reduce reduced, in a type
+;;; constructor's arguments too: UTerm (AtomOf (L a), Int)'s argument is
+;;; (a, Int).
+(define (reduced-inside type)
+  (let ((a (prune type)))
+    (cond ((family-app? a)
+	   (if (eq? (reduce-family-app a) 'stuck) a (prune (expand-ntype-synonym a))))
+	  ((and (ntycon? a) (pair? (ntycon-args a))
+		(not (synonym? (ntycon-tycon a))))
+	   (let ((args (map (function reduced-inside) (ntycon-args a))))
+	     (if (every (lambda (x y) (eq? x (prune y))) args (ntycon-args a))
+		 a
+		 (**ntycon (ntycon-tycon a) args))))
+	  (else a))))
+
 ;;; TYPE, a stuck family application, reduced after its arguments that
 ;;; are family applications reducing are; else 'stuck.
 (define (reduce-with-reduced-args type)
   (let* ((changed '#f)
 	 (args (map (lambda (a)
-		      (let ((a (prune a)))
-			(if (and (family-app? a)
-				 (not (eq? (reduce-family-app a) 'stuck)))
-			    (let ((e (prune (expand-ntype-synonym a))))
-			      ;; (as it was where equations go round)
-			      (when (not (ntype-identical? e a))
-				(setf changed '#t))
-			      e)
-			    a)))
+		      (let ((e (reduced-inside a)))
+			;; (as it was where equations go round)
+			(when (not (or (eq? e a) (ntype-identical? e a)))
+			  (setf changed '#t))
+			e))
 		    (ntycon-args type))))
     (if changed
-	(let ((r (reduce-family-app (**ntycon (ntycon-tycon type) args))))
-	  r)
+	;; (a step further, also where that is as far as it goes: TermOf
+	;; (AtomOf (L (AtomOf q))) is TermOf (AtomOf q), which a given
+	;; constraint may be about)
+	(let* ((app (**ntycon (ntycon-tycon type) args))
+	       (r (reduce-family-app app)))
+	  (if (eq? r 'stuck) app r))
 	'stuck)))
 
 ;;; The first equation that matches, if each before it can never match these

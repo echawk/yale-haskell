@@ -460,7 +460,8 @@
 		(let ((d (table-entry *symbol-table* name)))
 		  (and d (not (def-prelude? d)))))
 	   ;; the Monad fail; PreludeModern's MonadFail(fail) replaces it
-	   (and (eq? name '|fail|) (monadfail-fail-module?))
+	   (and (eq? name '|fail|)
+		(or (monadfail-fail-module?) (monadfail-fail-imported?)))
 	   ;; the list foldr; PreludeModern's Foldable foldr replaces it
 	   (and (memq name *foldable-prelude-names*) (foldable-prelude-module?)))))
 
@@ -489,7 +490,9 @@
 	   ;; MonadFail's fail over the Haskell 98 Monad's, imported
 	   ;; explicitly (import Prelude hiding (...))
 	   (and (eq? name '|fail|) (monadfail-fail-module?)))
-       (foldable-prelude-module?)
+       ;; (fail in any module that imports it: the transformers' instances
+       ;; of MonadFail call it)
+       (or (eq? name '|fail|) (foldable-prelude-module?))
        (eq? (def-module def) '|PreludeModern|)
        (not (eq? (def-module old) '|PreludeModern|))
        (or (eq? old (table-entry *prelude-symbol-table* name))
@@ -505,6 +508,10 @@
 ;;; Modules where fail is MonadFail's (PreludeModern) rather than the
 ;;; Haskell 98 Monad method: user modules under --modern-prelude, and
 ;;; modules defining or importing it.
+
+(define (monadfail-fail-imported?)
+  (let ((d (table-entry *symbol-table* '|fail|)))
+    (and d (eq? (def-module d) '|PreludeModern|))))
 
 (define (monadfail-fail-module?)
   (or (modern-module?)
@@ -693,6 +700,7 @@
 		     (and (haskell2010?) (not (module-library? *module*))))))
        (not (and (memq name *foldable-prelude-names*)
 		 (foldable-prelude-module?)))
+       (not (and (eq? name '|fail|) (monadfail-fail-imported?)))
        (table-entry *prelude-symbol-table* name)))
 
 

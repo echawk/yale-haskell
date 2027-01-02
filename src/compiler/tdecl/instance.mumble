@@ -687,6 +687,46 @@
     "The type ~a has already been declared to be an instance of class ~a."
     alg-def class-def))
 
+;;; A constraint of an instance's at a type that another instance takes apart,
+;;; Show (Maybe a) in
+;;;	instance Show (Maybe a) => Sh (P a),
+;;; is what that one wants, Show a, once all the instances are known: the
+;;; dictionary's signature and the methods' say so (util/signature.mumble's
+;;; reduce-flexible-contexts), and each use passes what INST's contexts say.
+;;; (Again while there is a change: an instance with such a constraint left
+;;; takes no other's apart.)
+(define (reduce-instance-contexts modules)
+  (let ((changed? '#f))
+    (walk-modules modules
+      (lambda ()
+	(dolist (inst (module-instance-defs *module*))
+	  (when (and (instance-ok? inst)
+		     (not (instance-newtype-of inst))
+		     (not (null? (instance-mcontext inst)))
+		     (reduce-instance-context inst))
+	    (setf changed? '#t)))))
+    (when changed?
+      (reduce-instance-contexts modules))))
+
+(define (reduce-instance-context inst)
+  (let ((sig (**signature (instance-context inst)
+			  (**tuple-type/l (map (function **tyvar) (instance-tyvars inst)))))
+	(before (length (instance-mcontext inst))))
+    (setf (signature-mcontext sig) (instance-mcontext inst))
+    (reduce-flexible-contexts sig)
+    (and (< (length (signature-mcontext sig)) before)
+	 (let ((context '()))
+	   (dolist (c (signature-context sig))
+	     (when (not (lisp:some (lambda (d)
+				     (and (eq? (context-tyvar c) (context-tyvar d))
+					  (eq? (class-ref-class (context-class c))
+					       (class-ref-class (context-class d)))))
+				   context))
+	       (push c context)))
+	   (setf (instance-context inst) (reverse context))
+	   (setf (instance-mcontext inst) (signature-mcontext sig))
+	   '#t))))
+
 ;;; This generates the dictionary for each instance and makes a few final
 ;;; integrity checks in the instance context.  This happens after derived
 ;;; instances are inserted.
@@ -1456,13 +1496,36 @@
 	   (not (instance-context-gives? inst super))
 	   (let ((super-inst (lookup-instance (instance-algdata inst) super)))
 	     (and super-inst
-		  (not (null? (instance-mcontext super-inst)))
+		  (or (not (null? (instance-mcontext super-inst)))
+		      ;; ((Show a, Ord a) => Show (Poly a) beside Num a =>
+		      ;; Num (Poly a))
+		      (needs-more-context? super-inst inst))
 		  ;; (Num (f a) => Num (Alt f a), Data.Monoid's: Num gives
 		  ;; no Eq in modern modules, as in GHC)
 		  (every (lambda (c)
 			   (eq? (class-ref-class (mp-context-class c))
 				(core-symbol "Num")))
 			 (instance-mcontext inst)))))))
+
+;;; Whether SUPER-INST, at the same type as INST, has a class in its context
+;;; that INST's does not give.
+(define (needs-more-context? super-inst inst)
+  (and (null? (instance-head-args super-inst))
+       (null? (instance-head-args inst))
+       (eqv? (length (instance-tyvars super-inst)) (length (instance-tyvars inst)))
+       (lisp:some
+	(lambda (c)
+	  (let ((i (lisp:position (context-tyvar c) (instance-tyvars super-inst)))
+		(class (class-ref-class (context-class c))))
+	    (and i
+		 (not (lisp:some
+		       (lambda (c2)
+			 (let ((class2 (class-ref-class (context-class c2))))
+			   (and (eq? (context-tyvar c2) (list-ref (instance-tyvars inst) i))
+				(or (eq? class2 class)
+				    (memq class (class-super* class2))))))
+		       (instance-context inst))))))
+	(instance-context super-inst))))
 
 ;;; Whether a constraint of INST's context, or a superclass of one, is of
 ;;; class SUPER.

@@ -1,0 +1,18 @@
+[] ++ a,b,c
+a ++ b,c
+a,b ++ c
+a,b,c ++ []
+z
+_2,z
+_2,_5,z
+Validation (Left ("bad" :| ["worse"]))
+(Validation (Right ["1","2","3"]),Validation (Left ("-2" :| ["-3"])))
+Stats {lo = Min {getMin = 1}, hi = Max {getMax = 5}, total = Sum {getSum = 14}, seen = Any {getAny = True}}
+(12,6,10)
+(These 3 (-4),"1'x'",[These 1 'a',These 1 'b',These 2 'a',These 2 'b'])
+((Right 32,["at 3","at 2","at 1"]),(Right 117,["at 9","at 8","seven"]))
+("110",110,[4,7,-7])
+[v] hi
+ab      |  3.14|0042|ff|(1 :| [1]) :| [2 :| []]
+((15,[0,2,9,24,50]),(15,[14,24,27,20,0]))
+(["a","b","c"],("k","=v"),"...1 ..22","zyx")
