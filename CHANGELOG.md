@@ -76,7 +76,8 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   and `cmpChar`.
 - **Real programs** (YHS-1.37 to YHS-1.40), each compared with GHC on its own
   tests: fgl, atp-haskell, regex-tdfa, Earley, 214 Advent of Code programs,
-  the Scheme interpreter husk, c2hs, and the compiler of Koka, 59,000 lines
+  the Scheme interpreter husk, c2hs, and the compilers of Koka, 59,000 lines,
+  and of Elm, 35,000 (YHS-1.43)
   (doc/plans/REAL-WORLD-TARGETS.md).  Wrong code that they and programs in
   library styles showed is mended: a branch of a GADT match with another type
   than the match allows passed (YHS-1.33), a failed pattern in `do` ignored
@@ -87,6 +88,17 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   `-j N` or `$YALE_HASKELL_JOBS` says how many (YHS-1.42).  On four
   processors Koka compiles in 26 s, where one process
   takes 70, and the first use of State, Map and Text takes 6 s, from 12.
+- **Programs start faster:** `make` puts the common library modules into a
+  second executable, and programs run in it by themselves: one that uses
+  State, Map and Text starts in 0.1 s, from 0.5, and with half the memory
+  (YHS-1.44).  `make WARM=no` and `YALE_HASKELL_LIBRARY_IMAGE=no` leave it out.
+- **binary** is a port of the whole package, 0.8.9.1, and it, ByteString
+  builders and memory for small pieces (`mallocForeignPtrBytes`,
+  `newByteArray#`) no longer go byte by byte or piece by piece through the
+  host: the Elm compiler makes a small program in 0.5 s, from 6.7 (YHS-1.43).
+- **Mended:** `hGetBuf` and `hPutBuf` on a handle with a text encoding move
+  bytes; `unsafeInterleaveIO` does not evaluate its action at once (YHS-1.43);
+  a second load in the interactive system sees each instance once (YHS-1.44).
 - **Updates of records with many fields** are copies with a change: a module
   with a hundred updates of a record of 90 fields compiles in 3 s, from 25
   (YHS-1.41).
@@ -171,7 +183,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   not defined is now an error.
 - **`-fdefer-type-errors`** and `-fdefer-typed-holes`: a type error is a
   warning, and an error when the program comes to it.
-- **GHC's testsuite:** 916 of the 1,054 programs that
+- **GHC's testsuite:** 918 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**

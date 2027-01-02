@@ -272,6 +272,7 @@ was at the head of the default branch on 2026-12-24.
 | husk (justinethier/husk-scheme) | a Scheme interpreter, 11,000 lines | its tests: 895 passed, 1 failed in both; its examples | same |
 | c2hs (haskell/c2hs) | C bindings, 13,000 lines with language-c | its 86 `.chs` files | same |
 | koka (koka-lang/koka) | the compiler of Koka, 59,000 lines | its 694 test and sample programs, to JavaScript with types and core | 683 same; 11 word a syntax error differently (a newer parsec; notes/YHS-1.40.md) |
+| elm (elm/compiler 0.19.1) | the compiler of Elm, 35,700 lines | elm-lang.org's 27 examples, 104 programs of its packages and sites, 193 wrong programs made from the examples | same (notes/YHS-1.43.md says what was patched) |
 
 A message on standard error may differ: this compiler's uncaught error shows
 the line of the source.
