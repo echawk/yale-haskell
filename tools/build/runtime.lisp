@@ -107,6 +107,11 @@
 ;;; Text.Regex (src/base/base-runtime.lisp)
 (load-asdf-system :cl-ppcre)
 
+;;; Locks and finalizers (src/ffi/ffi-runtime.lisp's blocks of memory, and
+;;; the files after it)
+(load-asdf-system :bordeaux-threads)
+(load-asdf-system :trivial-garbage)
+
 ;;; CFFI needs JNA on ABCL; without it there is no foreign function
 ;;; interface, and the base runtime uses portable fallbacks (feature
 ;;; :yale-cffi).
@@ -130,9 +135,7 @@
 (load-plain-cl-file "src/base/posix-runtime.lisp")
 ;;; Threads, parallel evaluation and GHC's primops, over CFFI's memory and
 ;;; Bordeaux Threads (src/base/host-runtime.lisp).
-(load-asdf-system :bordeaux-threads)
 (load-asdf-system :lparallel)
-(load-asdf-system :trivial-garbage)
 (load-plain-cl-file "src/base/host-runtime.lisp")
 (load-plain-cl-file "src/base/parallel-runtime.lisp")
 (load-plain-cl-file "src/base/primops-runtime.lisp")
