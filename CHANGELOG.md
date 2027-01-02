@@ -33,7 +33,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   ImplicitParams, ApplicativeDo and QuantifiedConstraints work without the
   modern Prelude (YHS-1.14).
 - **Right programs that were refused** (YHS-1.15): of GHC's own programs that
-  are only compiled, 2,537 of 2,737 are accepted (2,349 before).  Polymorphic
+  are only compiled, 2,541 of 2,737 are accepted (2,349 before).  Polymorphic
   fields in GADT syntax, constraints and equalities in constructors' contexts,
   several standalone derivings of one type, `import Prelude hiding (Monad(..))`
   with the module's own `>>=`, superclasses that decide a type, pattern synonyms
@@ -74,6 +74,29 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   uses the family itself no longer sends the type checker round for ever;
   constraints may have sums beside `<=` (`i + 1 <= n`); `cmpNat`, `cmpSymbol`
   and `cmpChar`.
+- **Real programs** (YHS-1.37 to YHS-1.40), each compared with GHC on its own
+  tests: fgl, atp-haskell, regex-tdfa, Earley, 214 Advent of Code programs,
+  the Scheme interpreter husk, c2hs, and the compiler of Koka, 59,000 lines
+  (doc/plans/REAL-WORLD-TARGETS.md).  Wrong code that they and programs in
+  library styles showed is mended: a branch of a GADT match with another type
+  than the match allows passed (YHS-1.33), a failed pattern in `do` ignored
+  the monad's own `fail` (YHS-1.34), instances whose constraints another
+  instance takes apart, or whose superclass is at a larger type (YHS-1.37,
+  YHS-1.38).
+- **Modules compile in several processes:** one per processor, at most four;
+  `-j N` or `$YALE_HASKELL_JOBS` says how many (YHS-1.42).  On four
+  processors Koka compiles in 26 s, where one process
+  takes 70, and the first use of State, Map and Text takes 6 s, from 12.
+- **Updates of records with many fields** are copies with a change: a module
+  with a hundred updates of a record of 90 fields compiles in 3 s, from 25
+  (YHS-1.41).
+- **Text and ByteString** taken apart from the front (`uncons`, `tail`,
+  `splitAt`) share the original, where each step copied the rest (YHS-1.40).
+- **`UArray`** holds evaluated elements, as GHC's: an array updated again and
+  again no longer keeps every version (YHS-1.39).
+- **Exceptions:** `show` of a caught `error` has its call stack, and a failed
+  `assert` is an `AssertionFailed` (YHS-1.40).
+- **Template Haskell:** `reify` gives the kinds of type variables (YHS-1.36).
 - **Library:** run-time errors, small integers, `read` and `printf` agree with
   GHC in about 1,500 calls compared; reading a Double is about five times
   faster (YHS-1.25).
@@ -148,7 +171,7 @@ profunctors, monad-control, pretty 1.1.3.6: about 80 packages build).
   not defined is now an error.
 - **`-fdefer-type-errors`** and `-fdefer-typed-holes`: a type error is a
   warning, and an error when the program comes to it.
-- **GHC's testsuite:** 892 of the 1,054 programs that
+- **GHC's testsuite:** 916 of the 1,054 programs that
   tools/conformance/ghc_testsuite.py runs pass, from 599.  What fails is
   listed by cause in doc/plans/CONFORMANCE.md.
 - **Wrong results fixed:**

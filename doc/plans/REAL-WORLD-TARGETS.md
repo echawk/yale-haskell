@@ -264,10 +264,18 @@ was at the head of the default branch on 2026-12-24.
 | bsc (B-Lang-org/bsc) | the Bluespec compiler, 130,000 lines, with z3 for Yices | its library (128 files) and its test suite, whose expected outputs are its GHC build's (notes/YHS-3.28.md) | see notes/YHS-1.9.review.md |
 | lhs2TeX (kosmikus/lhs2tex) | literate Haskell to TeX | its examples in each style | same |
 | MicroHs (augustss/MicroHs) | a Haskell compiler | itself, and its 340 test programs | same combinators; itself in 1.6 times GHC's time |
+| fgl (haskell/fgl) | graphs, 28 modules | a driver of our own that uses most of it | same |
+| atp-haskell (seereason) | theorem provers, 9,300 lines | its 136 tests | same |
+| regex-tdfa (haskell-hvr) | regular expressions, 6,400 lines | its tests, 2,261 lines of output | same |
+| Earley (ollef/Earley) | a parser library | its 63 tests | same |
+| Advent of Code (glguy/advent) | puzzle programs | the 214 that GHC 9.4.7 builds here | 212 same; one prints its own name; one, 50 s with GHC, takes more than 100 s |
+| husk (justinethier/husk-scheme) | a Scheme interpreter, 11,000 lines | its tests: 895 passed, 1 failed in both; its examples | same |
+| c2hs (haskell/c2hs) | C bindings, 13,000 lines with language-c | its 86 `.chs` files | same |
+| koka (koka-lang/koka) | the compiler of Koka, 59,000 lines | its 694 test and sample programs, to JavaScript with types and core | 683 same; 11 word a syntax error differently (a newer parsec; notes/YHS-1.40.md) |
 
 A message on standard error may differ: this compiler's uncaught error shows
 the line of the source.
 
 Others stop on packages that they list and that are not here: ShellCheck
-(aeson, fgl, regex-tdfa, Diff), uuagc (uulib), Earley (ListLike), Tidal
+(aeson, Diff), uuagc (uulib), Tidal
 (colour), hasktags, fast-tags, hlint, hledger, pandoc.

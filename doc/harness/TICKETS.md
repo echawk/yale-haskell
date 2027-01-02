@@ -90,6 +90,16 @@ The live status of every ticket. Full specs are in [`roadmap.md`](roadmap.md) §
 | YHS-1.30 | withDict, and constraints on types without variables | YHS-1.29 | done | (2026-12-31) See `notes/YHS-1.30.md`, `notes/YHS-1.30.review.md`. |
 | YHS-1.31 | Temporary directories left by another process | YHS-1.30 | done | (2026-12-31) See `notes/YHS-1.31.md`, `notes/YHS-1.31.review.md`. |
 | YHS-1.32 | Library styles, fourth batch: Traversable of newtypes, families that use themselves, sums in constraints, cmpNat | YHS-1.31 | done | (2026-12-31) See `notes/YHS-1.32.md`, `notes/YHS-1.32.review.md`. |
+| YHS-1.33 | Equalities of families in constructors' contexts | YHS-1.32 | done | (2027-01-02) See `notes/YHS-1.33.md`, `notes/YHS-1.33.review.md`. |
+| YHS-1.34 | Library styles, fourth batch, second part | YHS-1.33 | done | (2027-01-02) See `notes/YHS-1.34.md`, `notes/YHS-1.34.review.md`. |
+| YHS-1.35 | GHC's tests that still fail, a fourth time | YHS-1.34 | done | (2027-01-02) See `notes/YHS-1.35.md`, `notes/YHS-1.35.review.md`. |
+| YHS-1.36 | The kinds of type variables in reify | YHS-1.35 | done | (2027-01-02) See `notes/YHS-1.36.md`, `notes/YHS-1.36.review.md`. |
+| YHS-1.37 | Library styles, fifth batch, with fgl and atp-haskell | YHS-1.36 | done | (2027-01-02) See `notes/YHS-1.37.md`, `notes/YHS-1.37.review.md`. |
+| YHS-1.38 | Programs around the faults of YHS-1.37 | YHS-1.37 | done | (2027-01-02) See `notes/YHS-1.38.md`, `notes/YHS-1.38.review.md`. |
+| YHS-1.39 | regex-tdfa, Earley and Advent of Code; unboxed arrays | YHS-1.38 | done | (2027-01-02) See `notes/YHS-1.39.md`, `notes/YHS-1.39.review.md`. |
+| YHS-1.40 | husk, c2hs and the Koka compiler; texts that share | YHS-1.39 | done | (2027-01-02) See `notes/YHS-1.40.md`, `notes/YHS-1.40.review.md`. |
+| YHS-1.41 | Updates of large records as copies | YHS-1.40 | done | (2027-01-02) See `notes/YHS-1.41.md`, `notes/YHS-1.41.review.md`. |
+| YHS-1.42 | Units compiled in several processes (`-j`) | YHS-1.41 | done | (2027-01-02) See `notes/YHS-1.42.md`, `notes/YHS-1.42.review.md`. |
 | YHS-3.28 | The Bluespec compiler; text encodings and newline modes on handles; Unicode character tests as GHC's | YHS-3.27 | done | See `notes/YHS-3.28.md`, `notes/YHS-1.9.review.md`. |
 | GATE-1 | Milestone 1 gate | YHS-1.1–1.6 | todo | |
 

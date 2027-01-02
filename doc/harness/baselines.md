@@ -25,6 +25,7 @@ Host unless noted: Linux x86-64, 4 cores, SBCL 2.6.10.
 | 2026-12-30 | GHC testsuite, with YHS-1.19 | 890 of 1,054 PASS; COMPILE 49, WRONG 84, RUNTIME 24, EXIT 6, TIMEOUT 1; SKIP 92; `unpack_sums_6` (a race of two timings) failed | the same | 10 min |
 | 2026-12-30 | GHC testsuite, with YHS-1.20 | 892 of 1,054 PASS; COMPILE 49, WRONG 83, RUNTIME 23, EXIT 6, TIMEOUT 1; SKIP 92; `threadstatus-9333` (timing, below) failed, as it does with YHS-1.19 on a loaded machine | the same | 5 min |
 | 2026-12-31 | GHC testsuite, with YHS-1.30 | 908 of 1,054 PASS; COMPILE 46, WRONG 73, RUNTIME 20, EXIT 6, TIMEOUT 1; SKIP 92 | the same | 5 min |
+| 2027-01-02 | GHC testsuite, with YHS-1.41 | 916 of 1,054 PASS; COMPILE 42, WRONG 72, RUNTIME 19, EXIT 4, TIMEOUT 1; SKIP 92; of those that passed in the run before, `threadstatus-9333` (timing, below) failed | the same | 3 min |
 | 2026-12-23 | haskell98 on ECL 21.2.1, with YHS-0.7 | 995 passed, 3 failed of 998, 1 skipped (`doc/plans/PORTABILITY.md`) | `make LISP=ecl test TESTFLAGS="-j 4 -t 300"`, haskell98 only, the library already in the unit cache | 14 min |
 
 ## The GHC testsuite
