@@ -172,7 +172,7 @@ primCopyMutArrToArray :: LispName("prim.copy-mut-arr-to-array"), Strictness("S,S
 primArrayToMutArr  :: LispName("prim.array-to-mut-arr"), Strictness("S")
 primCopyArrayToMutArr :: LispName("prim.copy-array-to-mut-arr"), Strictness("S,S")
 primUnsafePerformIO    :: LispName("prim.unsafe-perform-io")
-primUnsafeInterleaveIO :: LispName("prim.unsafe-interleave-io")
+primUnsafeInterleaveIO :: LispName("prim.unsafe-interleave-io"), Strictness("N,S")
 primCatchAny       :: LispName("prim.catch-any"), Strictness("N,S,S")
 primThrowExc       :: LispName("prim.throw-exc")
 primExcKind        :: LispName("prim.exc-kind")

@@ -11,18 +11,14 @@ module Data.ByteString.Short.Internal (
 import Prelude hiding (length)
 import qualified Prelude as P
 import Data.ByteString.Short (ShortByteString(SBS), toShort, fromShort, length)
-import Data.ByteString.Rep (unBS, bsFromString, c2w, w2c)
+import Data.ByteString.Rep (packCStringLen)
+import qualified Data.ByteString.Unsafe as B
 import Data.Word (Word8)
-import Foreign.Ptr (Ptr, plusPtr)
-import Foreign.Marshal.Array (peekArray)
-import GHC.Exts
+import Foreign.Ptr (Ptr, castPtr)
 
 -- | The LEN bytes at OFF from P.
 createFromPtr :: Ptr a -> Int -> IO ShortByteString
-createFromPtr p len = fmap (toShort . bsFromString . map w2c) (peekArray len (castW8 p))
-  where castW8 :: Ptr a -> Ptr Word8
-        castW8 q = q `plusPtr` 0
+createFromPtr p len = fmap toShort (packCStringLen (castPtr p, len))
 
 unsafeIndex :: ShortByteString -> Int -> Word8
-unsafeIndex bs i = c2w (unBS (fromShort bs) !! i)
-
+unsafeIndex = B.unsafeIndex . fromShort

@@ -13,6 +13,7 @@ module Data.ByteString.Builder.Extra (
 
 import PreludeModern (Monoid(mempty))
 import Data.ByteString.Builder
+import Data.ByteString.Builder.Rep (flush)
 import qualified Data.ByteString as S
 import qualified Data.ByteString.Lazy as L
 import Data.Int
@@ -50,9 +51,6 @@ lazyByteStringInsert = lazyByteString
 
 lazyByteStringThreshold :: Int -> L.ByteString -> Builder
 lazyByteStringThreshold _ = lazyByteString
-
-flush :: Builder
-flush = mempty
 
 type BufferWriter = Ptr Word8 -> Int -> IO (Int, Next)
 

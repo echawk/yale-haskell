@@ -82,7 +82,8 @@
 
 ;;; The action runs when its result is first demanded.
 (cl:defun prim.unsafe-interleave-io (action)
-  (delay (force (run-io-action action))))
+  ;; the action itself is worked out only then, as in GHC
+  (delay (force (run-io-action (force action)))))
 
 ;;; Exceptions.  An exception is a Lisp condition: haskell-io-error (an
 ;;; IOError, src/runtime/io-errors.mumble), haskell-error-call (error and

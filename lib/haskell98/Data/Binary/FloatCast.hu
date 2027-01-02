@@ -1,0 +1,4 @@
+:output $LIBRARYBIN/Data/Binary/
+:o= all
+:package
+FloatCast.hs

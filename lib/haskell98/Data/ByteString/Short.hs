@@ -23,10 +23,12 @@ import Prelude hiding (
     replicate, elem, null, length, concat)
 import qualified Prelude as P
 import qualified Data.ByteString as B
-import Data.ByteString (ByteString)
+
 import Data.ByteString.Short.Rep (ShortByteString(..))
 import Data.Word (Word8)
-import Data.ByteString.Rep (unBS, bsFromString, c2w, w2c)
+import Data.ByteString.Rep (ByteString(BS))
+import Data.Text.Rep (Text(Text))
+import GHC.PrimOps (primByteArrayToText, primTextToByteArray)
 import Foreign.C.String (CString, CStringLen)
 import GHC.Exts hiding (toList, fromList, fromListN)
 
@@ -72,18 +74,10 @@ pattern SBS arr <- (toByteArray -> ByteArrayBox arr)
 data ByteArrayBox = ByteArrayBox ByteArray#
 
 toByteArray :: ShortByteString -> ByteArrayBox
-toByteArray bs =
-  let ws = P.map c2w (unBS (fromShort bs))
-      n = P.length ws
-  in runRW# (\s -> case newByteArray# n s of
-       (# s1, mb #) -> case fill mb 0 ws s1 of
-         s2 -> case unsafeFreezeByteArray# mb s2 of (# _, b #) -> ByteArrayBox b)
-  where fill _ _ [] s = s
-        fill mb i (w : rest) s = fill mb (i + 1) rest (writeWord8Array# mb i (fromIntegral w) s)
+toByteArray (ShortByteString (BS (Text t))) = ByteArrayBox (primTextToByteArray t)
 
 fromByteArray :: ByteArray# -> ShortByteString
-fromByteArray b = toShort (bsFromString [ w2c (fromIntegral (indexWord8Array# b i))
-                                       | i <- [0 .. sizeofByteArray# b - 1] ])
+fromByteArray b = ShortByteString (BS (Text (primByteArrayToText b)))
 
 snoc :: ShortByteString -> Word8 -> ShortByteString
 snoc s w = toShort (B.snoc (fromShort s) w)

@@ -1,0 +1,4 @@
+:output $LIBRARYBIN/Data/Binary/Get/
+:o= all
+:package
+Internal.hs

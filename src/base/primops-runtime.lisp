@@ -15,9 +15,11 @@
 ;;;                       simple vectors of boxed values (freezing in place
 ;;;                       is the identity);
 ;;;   ByteArray#, MutableByteArray# s
-;;;                       a BYTES struct: memory from malloc (freed by a
-;;;                       finalizer), so that it never moves and its
-;;;                       contents have a stable Addr#;
+;;;                       a PRIM-BYTES struct: memory outside the Lisp
+;;;                       heap (cut-memory's for a small array, and
+;;;                       otherwise malloc's, freed by a finalizer), so that
+;;;                       it never moves and its contents have a stable
+;;;                       Addr#;
 ;;;   Addr#               a system-area pointer (as Ptr is, Foreign.Ptr);
 ;;;                       a literal "..."# is copied to memory once;
 ;;;   MutVar# s a         a one-element vector, as Data.IORef's cells;
@@ -56,8 +58,9 @@ operations are strict in it) and return the token."
          `(prim-bytes-sap ,b)
          `(checked-bytes-sap ,b ,off ,n)))
 
-(cl:defstruct (prim-bytes (:constructor %make-prim-bytes (sap size)))
-  sap size)
+(cl:defstruct (prim-bytes (:constructor %make-prim-bytes (sap size cl:&optional block)))
+  sap size
+  block)	; cut-memory's, for a small array, or NIL
 
 (cl:defun checked-bytes-sap (b off n)
   (cl:when (cl:and (cl:plusp n)
@@ -66,32 +69,52 @@ operations are strict in it) and return the token."
               off (cl:+ off n -1) (prim-bytes-size b)))
   (prim-bytes-sap b))
 
-(cl:defun make-bytes (n)
+(cl:defun make-pinned-bytes (n)
   (cl:let* ((sap (yale-host:allocate (cl:max n 1)))
             (b (%make-prim-bytes sap n)))
     (yale-host:finalize b (cl:lambda () (yale-host:release sap)) :dont-save cl:t)
     b))
 
+(cl:defun make-bytes (n)
+  (cl:if (cl:<= 0 n +small-memory+)
+         (cl:multiple-value-bind (sap block) (cut-memory n)
+           (%make-prim-bytes sap n block))
+         (make-pinned-bytes n)))
+
 (cl:defun prim.new-byte-array# (n s) (state-and s (make-bytes n)))
-(cl:defun prim.new-pinned-byte-array# (n s) (state-and s (make-bytes n)))
+(cl:defun prim.new-pinned-byte-array# (n s) (state-and s (make-pinned-bytes n)))
 (cl:defun prim.new-aligned-pinned-byte-array# (n align s)
   (cl:declare (cl:ignore align))
-  (state-and s (make-bytes n)))
+  (state-and s (make-pinned-bytes n)))
+
 ;;; Its address may outlive the array (a ForeignPtr made from it keeps
 ;;; nothing alive, GHC.ForeignPtr): an array whose contents are taken is
-;;; never freed.
-(cl:defun prim.byte-array-contents# (b)
-  (yale-host:cancel-finalization b)
+;;; never freed, nor the block that a small one is cut from.  (Only a pinned
+;;; array has an address in GHC, and a small one isn't: isByteArrayPinned#.)
+(cl:defvar *kept-blocks* '())
+(cl:defun keep-bytes (b)
+  (cl:let ((block (prim-bytes-block b)))
+    (cl:if block
+           (cl:pushnew block *kept-blocks* :test #'cl:eq)
+           (yale-host:cancel-finalization b)))
   (prim-bytes-sap b))
-(cl:defun prim.mutable-byte-array-contents# (b)
-  (yale-host:cancel-finalization b)
-  (prim-bytes-sap b))
+(cl:defun prim.byte-array-contents# (b) (keep-bytes b))
+(cl:defun prim.mutable-byte-array-contents# (b) (keep-bytes b))
+;;; A ShortByteString's bytes as a byte array, and back
+;;; (Data.ByteString.Short's SBS).
+(cl:defun prim.text-to-byte-array (text)
+  (cl:let ((b (make-bytes (prim.text-length text))))
+    (prim.bytes-to-memory text (prim-bytes-sap b))
+    b))
+(cl:defun prim.byte-array-to-text (b)
+  (prim.bytes-at (prim-bytes-sap b) (prim-bytes-size b)))
+
 (cl:defun prim.sizeof-byte-array# (b) (prim-bytes-size b))
 (cl:defun prim.sizeof-mutable-byte-array# (b) (prim-bytes-size b))
 (cl:defun prim.get-sizeof-mutable-byte-array# (b s) (state-and s (prim-bytes-size b)))
 (cl:defun prim.unsafe-freeze-byte-array# (b s) (state-and s b))
 (cl:defun prim.unsafe-thaw-byte-array# (b s) (state-and s b))
-(cl:defun prim.is-pinned# (b) (cl:declare (cl:ignore b)) 1)
+(cl:defun prim.is-pinned# (b) (cl:if (prim-bytes-block b) 0 1))
 (cl:defun prim.same-byte-array# (a b) (cl:if (cl:eq a b) 1 0))
 
 (cl:defun prim.shrink-mutable-byte-array# (b n s)

@@ -6,7 +6,7 @@
 -- module shows these as bytestring's: Data/ByteString/Internal.hs).
 module Data.ByteString.Rep (
     ByteString(BS), unBS, bsFromString, packChars, packSome, unpackBytes, c2w, w2c,
-    packCString, packCStringLen, useAsCString, useAsCStringLen
+    packCString, packCStringLen, useAsCString, useAsCStringLen, toMemory
   ) where
 
 import PreludeModern (Semigroup((<>)), Monoid(mempty))
@@ -18,10 +18,10 @@ import TextPrims (primBytesPackSome)
 import Unsafe.Coerce (unsafeCoerce)
 import ControlDeepSeqBase (NFData(rnf))
 import Foreign.C.String (CString, CStringLen)
-import Foreign.Ptr (Ptr, castPtr, plusPtr)
-import Foreign.Storable (peek, pokeByteOff)
-import Foreign.Marshal.Array (peekArray)
+import Foreign.Ptr (Ptr)
+import Foreign.Storable (pokeByteOff)
 import Foreign.Marshal.Alloc (allocaBytes)
+import ForeignPrims (primBytesAt, primBytesToMemory, primCStringBytes)
 
 newtype ByteString = BS Text
 
@@ -72,25 +72,24 @@ instance NFData ByteString where
 -- C strings (bytestring's): copies of the bytes (here for Data.ByteString
 -- and Data.ByteString.Char8 both)
 packCString :: CString -> IO ByteString
-packCString p = go (castPtr p) []
-  where go q acc = do w <- peek q
-                      if w == (0 :: Word8) then return (bsFromString (reverse acc))
-                        else go (q `plusPtr` 1) (w2c w : acc)
+packCString p = fmap (\b -> BS (Text b)) (primCStringBytes p)
 
 packCStringLen :: CStringLen -> IO ByteString
-packCStringLen (p, n) = fmap (bsFromString . map w2c) (peekArray n (castPtr p :: Ptr Word8))
+packCStringLen (p, n) = fmap (\b -> BS (Text b)) (primBytesAt p n)
 
 useAsCString :: ByteString -> (CString -> IO a) -> IO a
-useAsCString bs k = do
-  let ws = map c2w (unBS bs)
-  allocaBytes (length ws + 1) (\p -> do
-    mapM_ (\(i, w) -> pokeByteOff p i w) (zip [0 ..] (ws ++ [0]))
-    k p)
+useAsCString bs@(BS (Text b)) k =
+  allocaBytes (n + 1) (\p -> primBytesToMemory b p >> pokeByteOff p n (0 :: Word8) >> k p)
+  where n = bytesLength bs
 
 useAsCStringLen :: ByteString -> (CStringLen -> IO a) -> IO a
-useAsCStringLen bs k = do
-  let ws = map c2w (unBS bs)
-  allocaBytes (max 1 (length ws)) (\p -> do
-    mapM_ (\(i, w) -> pokeByteOff p i w) (zip [0 ..] ws)
-    k (p, length ws))
+useAsCStringLen bs@(BS (Text b)) k =
+  allocaBytes (max 1 n) (\p -> primBytesToMemory b p >> k (p, n))
+  where n = bytesLength bs
 
+bytesLength :: ByteString -> Int
+bytesLength (BS t) = T.length t
+
+-- its bytes, from an address on
+toMemory :: ByteString -> Ptr Word8 -> IO ()
+toMemory (BS (Text b)) = primBytesToMemory b

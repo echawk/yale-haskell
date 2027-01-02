@@ -64,7 +64,7 @@ import Data.Coerce (coerce, Coercible)
 import Data.Kind (Constraint)
 import Data.Proxy (Proxy(Proxy))
 import BasePrims (primPtrEq)
-import GHC.PrimOps
+import GHC.PrimOps hiding (primTextToByteArray, primByteArrayToText)
 import GHC.PrimOpsTyped
 import GHC.PrimOpsNum
 import GHC.PrimOpsConc

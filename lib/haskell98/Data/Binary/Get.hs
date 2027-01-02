@@ -1,246 +1,638 @@
--- Data.Binary.Get (binary): decoding bytes.  The input is the bytes of
--- a lazy ByteString as a String of Chars 0..255 (Yale Haskell's
--- ByteStrings are text); the incremental interface (runGetIncremental)
--- collects its input and then decodes it in one piece.
+-- binary 0.8.9.1 (BSD licence, Data/LICENSE.binary), for Yale Haskell: GHC 9.4's branches of its CPP.
+{-# LANGUAGE RankNTypes, MagicHash, BangPatterns #-}
+
+
+-----------------------------------------------------------------------------
+-- |
+-- Module      : Data.Binary.Get
+-- Copyright   : Lennart Kolmodin
+-- License     : BSD3-style (see LICENSE)
+--
+-- Maintainer  : Lennart Kolmodin <kolmodin@gmail.com>
+-- Stability   : experimental
+-- Portability : portable to Hugs and GHC.
+--
+-- The 'Get' monad. A monad for efficiently building structures from
+-- encoded lazy ByteStrings.
+--
+-- Primitives are available to decode words of various sizes, both big and
+-- little endian.
+--
+-- Let's decode binary data representing illustrated here.
+-- In this example the values are in little endian.
+--
+-- > +------------------+--------------+-----------------+
+-- > | 32 bit timestamp | 32 bit price | 16 bit quantity |
+-- > +------------------+--------------+-----------------+
+--
+-- A corresponding Haskell value looks like this:
+--
+-- @
+--data Trade = Trade
+--  { timestamp :: !'Word32'
+--  , price     :: !'Word32'
+--  , qty       :: !'Word16'
+--  } deriving ('Show')
+-- @
+--
+-- The fields in @Trade@ are marked as strict (using @!@) since we don't need
+-- laziness here. In practise, you would probably consider using the UNPACK
+-- pragma as well.
+-- <https://downloads.haskell.org/~ghc/latest/docs/html/users_guide/glasgow_exts.html#unpack-pragma>
+--
+-- Now, let's have a look at a decoder for this format.
+--
+-- @
+--getTrade :: 'Get' Trade
+--getTrade = do
+--  timestamp <- 'getWord32le'
+--  price     <- 'getWord32le'
+--  quantity  <- 'getWord16le'
+--  return '$!' Trade timestamp price quantity
+-- @
+--
+-- Or even simpler using applicative style:
+--
+-- @
+--getTrade' :: 'Get' Trade
+--getTrade' = Trade '<$>' 'getWord32le' '<*>' 'getWord32le' '<*>' 'getWord16le'
+-- @
+--
+-- There are two kinds of ways to execute this decoder, the lazy input
+-- method and the incremental input method. Here we will use the lazy
+-- input method.
+--
+-- Let's first define a function that decodes many @Trade@s.
+--
+-- @
+--getTrades :: Get [Trade]
+--getTrades = do
+--  empty <- 'isEmpty'
+--  if empty
+--    then return []
+--    else do trade <- getTrade
+--            trades <- getTrades
+--            return (trade:trades)
+-- @
+--
+-- Finally, we run the decoder:
+--
+-- @
+--lazyIOExample :: IO [Trade]
+--lazyIOExample = do
+--  input <- BL.readFile \"trades.bin\"
+--  return ('runGet' getTrades input)
+-- @
+--
+-- This decoder has the downside that it will need to read all the input before
+-- it can return. On the other hand, it will not return anything until
+-- it knows it could decode without any decoder errors.
+--
+-- You could also refactor to a left-fold, to decode in a more streaming fashion,
+-- and get the following decoder. It will start to return data without knowing
+-- that it can decode all input.
+--
+-- @
+--incrementalExample :: BL.ByteString -> [Trade]
+--incrementalExample input0 = go decoder input0
+--  where
+--    decoder = 'runGetIncremental' getTrade
+--    go :: 'Decoder' Trade -> BL.ByteString -> [Trade]
+--    go ('Done' leftover _consumed trade) input =
+--      trade : go decoder (BL.chunk leftover input)
+--    go ('Partial' k) input                     =
+--      go (k . takeHeadChunk $ input) (dropHeadChunk input)
+--    go ('Fail' _leftover _consumed msg) _input =
+--      error msg
+--
+--takeHeadChunk :: BL.ByteString -> Maybe BS.ByteString
+--takeHeadChunk lbs =
+--  case lbs of
+--    (BL.Chunk bs _) -> Just bs
+--    _ -> Nothing
+--
+--dropHeadChunk :: BL.ByteString -> BL.ByteString
+--dropHeadChunk lbs =
+--  case lbs of
+--    (BL.Chunk _ lbs') -> lbs'
+--    _ -> BL.Empty
+-- @
+--
+-- The @lazyIOExample@ uses lazy I/O to read the file from the disk, which is
+-- not suitable in all applications, and certainly not if you need to read
+-- from a socket which has higher likelihood to fail. To address these needs,
+-- use the incremental input method like in @incrementalExample@.
+-- For an example of how to read incrementally from a Handle,
+-- see the implementation of 'Data.Binary.decodeFileOrFail'.
+-----------------------------------------------------------------------------
+
+
 module Data.Binary.Get (
-    Get, runGet, runGetOrFail, ByteOffset, Decoder(..), runGetIncremental,
-    pushChunk, pushChunks, pushEndOfInput,
-    skip, isEmpty, remaining, bytesRead, lookAhead, lookAheadM, lookAheadE, label,
-    getByteString, getBytes, getLazyByteString, getLazyByteStringNul,
-    getRemainingLazyByteString,
-    getWord8, getWord16be, getWord16le, getWord16host, getWord32be,
-    getWord32le, getWord32host, getWord64be, getWord64le, getWord64host,
-    getWordhost, getInt8, getInt16be, getInt16le, getInt16host, getInt32be,
-    getInt32le, getInt32host, getInt64be, getInt64le, getInt64host,
-    isolate, getInthost, getFloatbe, getFloatle, getFloathost, getDoublebe,
-    getDoublele, getDoublehost,
-    -- for Data.Binary.Put and Data.Binary
-    word32ToFloat, word64ToDouble, getBytesString
-  ) where
 
-import PreludeModern (MonadFail(fail))
-import Control.Applicative (Applicative(pure, (<*>)), Alternative(empty, (<|>)))
-import Control.Monad (MonadPlus(mzero, mplus))
-import qualified Data.ByteString as S
+    -- * The Get monad
+      Get
+
+    -- * The lazy input interface
+    -- $lazyinterface
+    , runGet
+    , runGetOrFail
+    , ByteOffset
+
+    -- * The incremental input interface
+    -- $incrementalinterface
+    , Decoder(..)
+    , runGetIncremental
+
+    -- ** Providing input
+    , pushChunk
+    , pushChunks
+    , pushEndOfInput
+
+    -- * Decoding
+    , skip
+    , isEmpty
+    , bytesRead
+    , isolate
+    , lookAhead
+    , lookAheadM
+    , lookAheadE
+    , label
+
+    -- ** ByteStrings
+    , getByteString
+    , getLazyByteString
+    , getLazyByteStringNul
+    , getRemainingLazyByteString
+
+    -- ** Decoding Words
+    , getWord8
+
+    -- *** Big-endian decoding
+    , getWord16be
+    , getWord32be
+    , getWord64be
+
+    -- *** Little-endian decoding
+    , getWord16le
+    , getWord32le
+    , getWord64le
+
+    -- *** Host-endian, unaligned decoding
+    , getWordhost
+    , getWord16host
+    , getWord32host
+    , getWord64host
+
+    -- ** Decoding Ints
+    , getInt8
+
+    -- *** Big-endian decoding
+    , getInt16be
+    , getInt32be
+    , getInt64be
+
+    -- *** Little-endian decoding
+    , getInt16le
+    , getInt32le
+    , getInt64le
+
+    -- *** Host-endian, unaligned decoding
+    , getInthost
+    , getInt16host
+    , getInt32host
+    , getInt64host
+
+    -- ** Decoding Floats/Doubles
+    , getFloatbe
+    , getFloatle
+    , getFloathost
+    , getDoublebe
+    , getDoublele
+    , getDoublehost
+
+    -- * Deprecated functions
+    , runGetState -- DEPRECATED
+    , remaining -- DEPRECATED
+    , getBytes -- DEPRECATED
+    ) where
+
+import Foreign
+import qualified Data.ByteString as B
+import qualified Data.ByteString.Unsafe as B
 import qualified Data.ByteString.Lazy as L
-import Data.ByteString.Rep (unBS, bsFromString)
-import qualified Data.ByteString.Lazy.Internal as LI
-import Data.Int
-import Data.Word
-import Data.Char (ord)
+import qualified Data.ByteString.Lazy.Internal as L
 
-type ByteOffset = Int64
+import Data.Binary.Get.Internal hiding ( Decoder(..), runGetIncremental )
+import qualified Data.Binary.Get.Internal as I
 
--- the rest of the input and its offset, to a result or an error
-newtype Get a = Get (String -> Int64 -> Either (String, Int64, String) (a, String, Int64))
+-- needed for casting words to float/double
+import Data.Binary.FloatCast (wordToFloat, wordToDouble)
 
-unGet :: Get a -> String -> Int64 -> Either (String, Int64, String) (a, String, Int64)
-unGet (Get f) = f
+-- $lazyinterface
+-- The lazy interface consumes a single lazy 'L.ByteString'. It's the easiest
+-- interface to get started with, but it doesn't support interleaving I\/O and
+-- parsing, unless lazy I/O is used.
+--
+-- There is no way to provide more input other than the initial data. To be
+-- able to incrementally give more data, see the incremental input interface.
 
-instance Functor Get where
-  fmap f (Get g) = Get (\s n -> case g s n of
-                                  Right (a, s', n') -> Right (f a, s', n')
-                                  Left e -> Left e)
+-- $incrementalinterface
+-- The incremental interface gives you more control over how input is
+-- provided during parsing. This lets you e.g. interleave parsing and
+-- I\/O.
+--
+-- The incremental interface consumes a strict 'B.ByteString' at a time, each
+-- being part of the total amount of input. If your decoder needs more input to
+-- finish it will return a 'Partial' with a continuation.
+-- If there is no more input, provide it 'Nothing'.
+--
+-- 'Fail' will be returned if it runs into an error, together with a message,
+-- the position and the remaining input.
+-- If it succeeds it will return 'Done' with the resulting value,
+-- the position and the remaining input.
 
-instance Applicative Get where
-  pure a = Get (\s n -> Right (a, s, n))
-  mf <*> ma = mf >>= \f -> fmap f ma
+-- | A decoder procuced by running a 'Get' monad.
+data Decoder a = Fail !B.ByteString {-# UNPACK #-} !ByteOffset String
+              -- ^ The decoder ran into an error. The decoder either used
+              -- 'fail' or was not provided enough input. Contains any
+              -- unconsumed input and the number of bytes consumed.
+              | Partial (Maybe B.ByteString -> Decoder a)
+              -- ^ The decoder has consumed the available input and needs
+              -- more to continue. Provide 'Just' if more input is available
+              -- and 'Nothing' otherwise, and you will get a new 'Decoder'.
+              | Done !B.ByteString {-# UNPACK #-} !ByteOffset a
+              -- ^ The decoder has successfully finished. Except for the
+              -- output value you also get any unused input as well as the
+              -- number of bytes consumed.
 
-instance Monad Get where
-  return = pure
-  Get g >>= k = Get (\s n -> case g s n of
-                               Right (a, s', n') -> unGet (k a) s' n'
-                               Left e -> Left e)
+-- | Run a 'Get' monad. See 'Decoder' for what to do next, like providing
+-- input, handling decoder errors and to get the output value.
+-- Hint: Use the helper functions 'pushChunk', 'pushChunks' and
+-- 'pushEndOfInput'.
+runGetIncremental :: Get a -> Decoder a
+runGetIncremental = calculateOffset . I.runGetIncremental
 
-instance MonadFail Get where
-  fail msg = Get (\s n -> Left (s, n, msg))
+calculateOffset :: I.Decoder a -> Decoder a
+calculateOffset r0 = go r0 0
+  where
+  go r !acc = case r of
+                I.Done inp a -> Done inp (acc - fromIntegral (B.length inp)) a
+                I.Fail inp s -> Fail inp (acc - fromIntegral (B.length inp)) s
+                I.Partial k ->
+                    Partial $ \ms ->
+                      case ms of
+                        Nothing -> go (k Nothing) acc
+                        Just i -> go (k ms) (acc + fromIntegral (B.length i))
+                I.BytesRead unused k ->
+                    go (k $! (acc - unused)) acc
 
-instance Alternative Get where
-  empty = fail "Data.Binary.Get(Alternative).empty"
-  Get f <|> Get g = Get (\s n -> case f s n of
-                                   Left _ -> g s n
-                                   r -> r)
+-- | DEPRECATED. Provides compatibility with previous versions of this library.
+-- Run a 'Get' monad and return a tuple with three values.
+-- The first value is the result of the decoder. The second and third are the
+-- unused input, and the number of consumed bytes.
+{-# DEPRECATED runGetState "Use runGetIncremental instead. This function will be removed." #-}
+runGetState :: Get a -> L.ByteString -> ByteOffset -> (a, L.ByteString, ByteOffset)
+runGetState g lbs0 pos' = go (runGetIncremental g) lbs0
+  where
+  go (Done s pos a) lbs = (a, L.chunk s lbs, pos+pos')
+  go (Partial k) lbs = go (k (takeHeadChunk lbs)) (dropHeadChunk lbs)
+  go (Fail _ pos msg) _ =
+    error ("Data.Binary.Get.runGetState at position " ++ show pos ++ ": " ++ msg)
 
-instance MonadPlus Get where
-  mzero = empty
-  mplus = (<|>)
+takeHeadChunk :: L.ByteString -> Maybe B.ByteString
+takeHeadChunk lbs =
+  case lbs of
+    (L.Chunk bs _) -> Just bs
+    _ -> Nothing
 
-input :: L.ByteString -> String
-input = LI.unpackChars
+dropHeadChunk :: L.ByteString -> L.ByteString
+dropHeadChunk lbs =
+  case lbs of
+    (L.Chunk _ lbs') -> lbs'
+    _ -> L.Empty
 
+-- | Run a 'Get' monad and return 'Left' on failure and 'Right' on
+-- success. In both cases any unconsumed input and the number of bytes
+-- consumed is returned. In the case of failure, a human-readable
+-- error message is included as well.
+--
+-- @since 0.6.4.0
 runGetOrFail :: Get a -> L.ByteString
              -> Either (L.ByteString, ByteOffset, String) (L.ByteString, ByteOffset, a)
-runGetOrFail g lbs = case unGet g (input lbs) 0 of
-  Right (a, rest, n) -> Right (lazy rest, n, a)
-  Left (rest, n, msg) -> Left (lazy rest, n, msg)
+runGetOrFail g lbs0 = feedAll (runGetIncremental g) lbs0
+  where
+  feedAll (Done bs pos x) lbs = Right (L.chunk bs lbs, pos, x)
+  feedAll (Partial k) lbs = feedAll (k (takeHeadChunk lbs)) (dropHeadChunk lbs)
+  feedAll (Fail x pos msg) xs = Left (L.chunk x xs, pos, msg)
 
-lazy :: String -> L.ByteString
-lazy = LI.packChars
+-- | An offset, counted in bytes.
+type ByteOffset = Int64
 
+-- | The simplest interface to run a 'Get' decoder. If the decoder runs into
+-- an error, calls 'fail', or runs out of input, it will call 'error'.
 runGet :: Get a -> L.ByteString -> a
-runGet g lbs = case runGetOrFail g lbs of
-  Right (_, _, a) -> a
-  Left (_, n, msg) -> error ("Data.Binary.Get.runGet at position " ++ show n ++ ": " ++ msg)
+runGet g lbs0 = feedAll (runGetIncremental g) lbs0
+  where
+  feedAll (Done _ _ x) _ = x
+  feedAll (Partial k) lbs = feedAll (k (takeHeadChunk lbs)) (dropHeadChunk lbs)
+  feedAll (Fail _ pos msg) _ =
+    error ("Data.Binary.Get.runGet at position " ++ show pos ++ ": " ++ msg)
 
-data Decoder a = Fail S.ByteString ByteOffset String
-               | Partial (Maybe S.ByteString -> Decoder a)
-               | Done S.ByteString ByteOffset a
 
-runGetIncremental :: Get a -> Decoder a
-runGetIncremental g = collect []
-  where collect acc = Partial (\m -> case m of
-          Just c -> collect (unBS c : acc)
-          Nothing -> case unGet g (concat (reverse acc)) 0 of
-            Right (a, rest, n) -> Done (bsFromString rest) n a
-            Left (rest, n, msg) -> Fail (bsFromString rest) n msg)
+-- | Feed a 'Decoder' with more input. If the 'Decoder' is 'Done' or 'Fail' it
+-- will add the input to 'B.ByteString' of unconsumed input.
+--
+-- @
+--    'runGetIncremental' myParser \`pushChunk\` myInput1 \`pushChunk\` myInput2
+-- @
+pushChunk :: Decoder a -> B.ByteString -> Decoder a
+pushChunk r inp =
+  case r of
+    Done inp0 p a -> Done (inp0 `B.append` inp) p a
+    Partial k -> k (Just inp)
+    Fail inp0 p s -> Fail (inp0 `B.append` inp) p s
 
-pushChunk :: Decoder a -> S.ByteString -> Decoder a
-pushChunk (Partial k) c = k (Just c)
-pushChunk d _ = d
 
+-- | Feed a 'Decoder' with more input. If the 'Decoder' is 'Done' or 'Fail' it
+-- will add the input to 'L.ByteString' of unconsumed input.
+--
+-- @
+--    'runGetIncremental' myParser \`pushChunks\` myLazyByteString
+-- @
 pushChunks :: Decoder a -> L.ByteString -> Decoder a
-pushChunks d b = LI.foldlChunks pushChunk d b
+pushChunks r0 = go r0 . L.toChunks
+  where
+  go r [] = r
+  go (Done inp pos a) xs = Done (B.concat (inp:xs)) pos a
+  go (Fail inp pos s) xs = Fail (B.concat (inp:xs)) pos s
+  go (Partial k) (x:xs) = go (k (Just x)) xs
 
+-- | Tell a 'Decoder' that there is no more input. This passes 'Nothing' to a
+-- 'Partial' decoder, otherwise returns the decoder unchanged.
 pushEndOfInput :: Decoder a -> Decoder a
-pushEndOfInput (Partial k) = k Nothing
-pushEndOfInput d = d
+pushEndOfInput r =
+  case r of
+    Done _ _ _ -> r
+    Partial k -> k Nothing
+    Fail _ _ _ -> r
 
--- n bytes as a String
-getBytesString :: Int -> Get String
-getBytesString k = Get (\s n -> let (a, b) = splitAt k s in
-                                  if length a < k
-                                    then Left (s, n, "not enough bytes")
-                                    else Right (a, b, n + fromIntegral k))
-
+-- | Skip ahead @n@ bytes. Fails if fewer than @n@ bytes are available.
 skip :: Int -> Get ()
-skip k = fmap (const ()) (getBytesString k)
+skip n = withInputChunks (fromIntegral n) consumeBytes (const ()) failOnEOF
 
-isEmpty :: Get Bool
-isEmpty = Get (\s n -> Right (null s, s, n))
-
--- the bytes left in the input (binary's, which reads it all to count them)
-remaining :: Get Int64
-remaining = Get (\s n -> Right (fromIntegral (length s), s, n))
-
-bytesRead :: Get Int64
-bytesRead = Get (\s n -> Right (n, s, n))
-
-lookAhead :: Get a -> Get a
-lookAhead g = Get (\s n -> case unGet g s n of
-                             Right (a, _, _) -> Right (a, s, n)
-                             Left e -> Left e)
-
-lookAheadM :: Get (Maybe a) -> Get (Maybe a)
-lookAheadM g = Get (\s n -> case unGet g s n of
-                              Right (Nothing, _, _) -> Right (Nothing, s, n)
-                              r -> r)
-
-lookAheadE :: Get (Either a b) -> Get (Either a b)
-lookAheadE g = Get (\s n -> case unGet g s n of
-                              Right (Left a, _, _) -> Right (Left a, s, n)
-                              r -> r)
-
-label :: String -> Get a -> Get a
-label l g = Get (\s n -> case unGet g s n of
-                           Left (s', n', msg) -> Left (s', n', l ++ "\n" ++ msg)
-                           r -> r)
-
-getByteString :: Int -> Get S.ByteString
-getByteString k = fmap bsFromString (getBytesString k)
-
+-- | An efficient get method for lazy ByteStrings. Fails if fewer than @n@
+-- bytes are left in the input.
 getLazyByteString :: Int64 -> Get L.ByteString
-getLazyByteString k = fmap lazy (getBytesString (fromIntegral k))
+getLazyByteString n0 = withInputChunks n0 consumeBytes L.fromChunks failOnEOF
 
+consumeBytes :: Consume Int64
+consumeBytes n str
+  | fromIntegral (B.length str) >= n = Right (B.splitAt (fromIntegral n) str)
+  | otherwise = Left (n - fromIntegral (B.length str))
+
+consumeUntilNul :: Consume ()
+consumeUntilNul _ str =
+  case B.break (==0) str of
+    (want, rest) | B.null rest -> Left ()
+                 | otherwise -> Right (want, B.drop 1 rest)
+
+consumeAll :: Consume ()
+consumeAll _ _ = Left ()
+
+resumeOnEOF :: [B.ByteString] -> Get L.ByteString
+resumeOnEOF = return . L.fromChunks
+
+-- | Get a lazy ByteString that is terminated with a NUL byte.
+-- The returned string does not contain the NUL byte. Fails
+-- if it reaches the end of input without finding a NUL.
 getLazyByteStringNul :: Get L.ByteString
-getLazyByteStringNul = Get (\s n -> case break (== '\0') s of
-  (a, _ : b) -> Right (lazy a, b, n + fromIntegral (length a) + 1)
-  _ -> Left (s, n, "getLazyByteStringNul: no NUL"))
+getLazyByteStringNul = withInputChunks () consumeUntilNul L.fromChunks failOnEOF
 
+-- | Get the remaining bytes as a lazy ByteString.
+-- Note that this can be an expensive function to use as it forces reading
+-- all input and keeping the string in-memory.
 getRemainingLazyByteString :: Get L.ByteString
-getRemainingLazyByteString = Get (\s n -> Right (lazy s, [], n + fromIntegral (length s)))
+getRemainingLazyByteString = withInputChunks () consumeAll L.fromChunks resumeOnEOF
 
--- the value of k bytes, most significant first
-bigEndian :: Int -> Get Integer
-bigEndian k = fmap (foldl (\acc c -> acc * 256 + toInteger (ord c)) 0) (getBytesString k)
+------------------------------------------------------------------------
+-- Primtives
 
-littleEndian :: Int -> Get Integer
-littleEndian k = fmap (foldr (\c acc -> acc * 256 + toInteger (ord c)) 0) (getBytesString k)
+-- helper, get a raw Ptr onto a strict ByteString copied out of the
+-- underlying lazy byteString.
 
+
+-- | Read a Word8 from the monad state
 getWord8 :: Get Word8
-getWord8 = fmap fromInteger (bigEndian 1)
-getWord16be, getWord16le, getWord16host :: Get Word16
-getWord16be = fmap fromInteger (bigEndian 2)
-getWord16le = fmap fromInteger (littleEndian 2)
-getWord16host = getWord16le
-getWord32be, getWord32le, getWord32host :: Get Word32
-getWord32be = fmap fromInteger (bigEndian 4)
-getWord32le = fmap fromInteger (littleEndian 4)
-getWord32host = getWord32le
-getWord64be, getWord64le, getWord64host :: Get Word64
-getWord64be = fmap fromInteger (bigEndian 8)
-getWord64le = fmap fromInteger (littleEndian 8)
-getWord64host = getWord64le
-getWordhost :: Get Word
-getWordhost = fmap fromIntegral getWord64host
+getWord8 = readN 1 B.unsafeHead
+{-# INLINE[2] getWord8 #-}
 
+-- | Read an Int8 from the monad state
 getInt8 :: Get Int8
-getInt8 = fmap fromIntegral getWord8
-getInt16be, getInt16le, getInt16host :: Get Int16
-getInt16be = fmap fromIntegral getWord16be
-getInt16le = fmap fromIntegral getWord16le
-getInt16host = getInt16le
-getInt32be, getInt32le, getInt32host :: Get Int32
-getInt32be = fmap fromIntegral getWord32be
-getInt32le = fmap fromIntegral getWord32le
-getInt32host = getInt32le
-getInt64be, getInt64le, getInt64host :: Get Int64
-getInt64be = fmap fromIntegral getWord64be
-getInt64le = fmap fromIntegral getWord64le
-getInt64host = getInt64le
+getInt8 = fromIntegral <$> getWord8
+{-# INLINE getInt8 #-}
+
+
+-- force GHC to inline getWordXX
+{-# RULES
+"getWord8/readN" getWord8 = readN 1 B.unsafeHead
+"getWord16be/readN" getWord16be = readN 2 word16be
+"getWord16le/readN" getWord16le = readN 2 word16le
+"getWord32be/readN" getWord32be = readN 4 word32be
+"getWord32le/readN" getWord32le = readN 4 word32le
+"getWord64be/readN" getWord64be = readN 8 word64be
+"getWord64le/readN" getWord64le = readN 8 word64le #-}
+
+-- | Read a Word16 in big endian format
+getWord16be :: Get Word16
+getWord16be = readN 2 word16be
+
+word16be :: B.ByteString -> Word16
+word16be = \s ->
+        (fromIntegral (s `B.unsafeIndex` 0) `unsafeShiftL` 8) .|.
+        (fromIntegral (s `B.unsafeIndex` 1))
+{-# INLINE[2] getWord16be #-}
+{-# INLINE word16be #-}
+
+-- | Read a Word16 in little endian format
+getWord16le :: Get Word16
+getWord16le = readN 2 word16le
+
+word16le :: B.ByteString -> Word16
+word16le = \s ->
+              (fromIntegral (s `B.unsafeIndex` 1) `unsafeShiftL` 8) .|.
+              (fromIntegral (s `B.unsafeIndex` 0) )
+{-# INLINE[2] getWord16le #-}
+{-# INLINE word16le #-}
+
+-- | Read a Word32 in big endian format
+getWord32be :: Get Word32
+getWord32be = readN 4 word32be
+
+word32be :: B.ByteString -> Word32
+word32be = \s ->
+              (fromIntegral (s `B.unsafeIndex` 0) `unsafeShiftL` 24) .|.
+              (fromIntegral (s `B.unsafeIndex` 1) `unsafeShiftL` 16) .|.
+              (fromIntegral (s `B.unsafeIndex` 2) `unsafeShiftL`  8) .|.
+              (fromIntegral (s `B.unsafeIndex` 3) )
+{-# INLINE[2] getWord32be #-}
+{-# INLINE word32be #-}
+
+-- | Read a Word32 in little endian format
+getWord32le :: Get Word32
+getWord32le = readN 4 word32le
+
+word32le :: B.ByteString -> Word32
+word32le = \s ->
+              (fromIntegral (s `B.unsafeIndex` 3) `unsafeShiftL` 24) .|.
+              (fromIntegral (s `B.unsafeIndex` 2) `unsafeShiftL` 16) .|.
+              (fromIntegral (s `B.unsafeIndex` 1) `unsafeShiftL`  8) .|.
+              (fromIntegral (s `B.unsafeIndex` 0) )
+{-# INLINE[2] getWord32le #-}
+{-# INLINE word32le #-}
+
+-- | Read a Word64 in big endian format
+getWord64be :: Get Word64
+getWord64be = readN 8 word64be
+
+word64be :: B.ByteString -> Word64
+word64be = \s ->
+              (fromIntegral (s `B.unsafeIndex` 0) `unsafeShiftL` 56) .|.
+              (fromIntegral (s `B.unsafeIndex` 1) `unsafeShiftL` 48) .|.
+              (fromIntegral (s `B.unsafeIndex` 2) `unsafeShiftL` 40) .|.
+              (fromIntegral (s `B.unsafeIndex` 3) `unsafeShiftL` 32) .|.
+              (fromIntegral (s `B.unsafeIndex` 4) `unsafeShiftL` 24) .|.
+              (fromIntegral (s `B.unsafeIndex` 5) `unsafeShiftL` 16) .|.
+              (fromIntegral (s `B.unsafeIndex` 6) `unsafeShiftL`  8) .|.
+              (fromIntegral (s `B.unsafeIndex` 7) )
+{-# INLINE[2] getWord64be #-}
+{-# INLINE word64be #-}
+
+-- | Read a Word64 in little endian format
+getWord64le :: Get Word64
+getWord64le = readN 8 word64le
+
+word64le :: B.ByteString -> Word64
+word64le = \s ->
+              (fromIntegral (s `B.unsafeIndex` 7) `unsafeShiftL` 56) .|.
+              (fromIntegral (s `B.unsafeIndex` 6) `unsafeShiftL` 48) .|.
+              (fromIntegral (s `B.unsafeIndex` 5) `unsafeShiftL` 40) .|.
+              (fromIntegral (s `B.unsafeIndex` 4) `unsafeShiftL` 32) .|.
+              (fromIntegral (s `B.unsafeIndex` 3) `unsafeShiftL` 24) .|.
+              (fromIntegral (s `B.unsafeIndex` 2) `unsafeShiftL` 16) .|.
+              (fromIntegral (s `B.unsafeIndex` 1) `unsafeShiftL`  8) .|.
+              (fromIntegral (s `B.unsafeIndex` 0) )
+{-# INLINE[2] getWord64le #-}
+{-# INLINE word64le #-}
+
+
+-- | Read an Int16 in big endian format.
+getInt16be :: Get Int16
+getInt16be = fromIntegral <$> getWord16be
+{-# INLINE getInt16be #-}
+
+-- | Read an Int32 in big endian format.
+getInt32be :: Get Int32
+getInt32be =  fromIntegral <$> getWord32be
+{-# INLINE getInt32be #-}
+
+-- | Read an Int64 in big endian format.
+getInt64be :: Get Int64
+getInt64be = fromIntegral <$> getWord64be
+{-# INLINE getInt64be #-}
+
+
+-- | Read an Int16 in little endian format.
+getInt16le :: Get Int16
+getInt16le = fromIntegral <$> getWord16le
+{-# INLINE getInt16le #-}
+
+-- | Read an Int32 in little endian format.
+getInt32le :: Get Int32
+getInt32le =  fromIntegral <$> getWord32le
+{-# INLINE getInt32le #-}
+
+-- | Read an Int64 in little endian format.
+getInt64le :: Get Int64
+getInt64le = fromIntegral <$> getWord64le
+{-# INLINE getInt64le #-}
+
+
+------------------------------------------------------------------------
+-- Host-endian reads
+
+-- | /O(1)./ Read a single native machine word. The word is read in
+-- host order, host endian form, for the machine you're on. On a 64 bit
+-- machine the Word is an 8 byte value, on a 32 bit machine, 4 bytes.
+getWordhost :: Get Word
+getWordhost = fromIntegral <$> getWord64le -- (every host is little-endian)
+{-# INLINE getWordhost #-}
+
+-- | /O(1)./ Read a 2 byte Word16 in native host order and host endianness.
+getWord16host :: Get Word16
+getWord16host = fromIntegral <$> getWord16le -- (every host is little-endian)
+{-# INLINE getWord16host #-}
+
+-- | /O(1)./ Read a Word32 in native host order and host endianness.
+getWord32host :: Get Word32
+getWord32host = fromIntegral <$> getWord32le -- (every host is little-endian)
+{-# INLINE getWord32host #-}
+
+-- | /O(1)./ Read a Word64 in native host order and host endianess.
+getWord64host   :: Get Word64
+getWord64host = fromIntegral <$> getWord64le -- (every host is little-endian)
+{-# INLINE getWord64host #-}
+
+-- | /O(1)./ Read a single native machine word in native host
+-- order. It works in the same way as 'getWordhost'.
 getInthost :: Get Int
-getInthost = fmap fromIntegral getInt64host
+getInthost = fromIntegral <$> getWord64le -- (every host is little-endian)
+{-# INLINE getInthost #-}
 
--- IEEE 754 bits to a value
-word32ToFloat :: Word32 -> Float
-word32ToFloat w = fromBits 23 8 127 (toInteger w)
+-- | /O(1)./ Read a 2 byte Int16 in native host order and host endianness.
+getInt16host :: Get Int16
+getInt16host = fromIntegral <$> getWord16le -- (every host is little-endian)
+{-# INLINE getInt16host #-}
 
-word64ToDouble :: Word64 -> Double
-word64ToDouble w = fromBits 52 11 1023 (toInteger w)
+-- | /O(1)./ Read an Int32 in native host order and host endianness.
+getInt32host :: Get Int32
+getInt32host = fromIntegral <$> getWord32le -- (every host is little-endian)
+{-# INLINE getInt32host #-}
 
-fromBits :: RealFloat a => Int -> Int -> Int -> Integer -> a
-fromBits mbits ebits bias w =
-  let m = w `mod` (2 ^ mbits)
-      e = fromInteger ((w `div` (2 ^ mbits)) `mod` (2 ^ ebits))
-      neg = w >= 2 ^ (mbits + ebits)
-      emax = 2 ^ ebits - 1
-      mag | e == emax = if m == 0 then 1 / 0 else 0 / 0
-          | e == 0 = encodeFloat m (1 - bias - mbits)
-          | otherwise = encodeFloat (m + 2 ^ mbits) (e - bias - mbits)
-  in if neg then negate mag else mag
+-- | /O(1)./ Read an Int64 in native host order and host endianess.
+getInt64host   :: Get Int64
+getInt64host = fromIntegral <$> getWord64le -- (every host is little-endian)
+{-# INLINE getInt64host #-}
 
-getFloatbe, getFloatle, getFloathost :: Get Float
-getFloatbe = fmap word32ToFloat getWord32be
-getFloatle = fmap word32ToFloat getWord32le
-getFloathost = getFloatle
-getDoublebe, getDoublele, getDoublehost :: Get Double
-getDoublebe = fmap word64ToDouble getWord64be
-getDoublele = fmap word64ToDouble getWord64le
-getDoublehost = getDoublele
 
--- | binary's old name for getByteString (JHC's).
-getBytes :: Int -> Get S.ByteString
-getBytes = getByteString
+------------------------------------------------------------------------
+-- Double/Float reads
 
--- | The parser run on the next N bytes alone, which it must use up.
-isolate :: Int -> Get a -> Get a
-isolate n0 act
-  | n0 < 0 = fail "isolate: negative size"
-  | otherwise = Get (\s n ->
-      let (a, b) = splitAt n0 s
-          short = length a < n0
-      in case unGet act a n of
-           Left (r, n', msg) -> Left (r ++ b, n', if short then "demandInput: not enough bytes" else msg)
-           Right (x, r, n')
-             | n' - n == fromIntegral n0 -> Right (x, b, n')
-             | otherwise -> Left (r ++ b, n', "isolate: the decoder consumed " ++ show (n' - n)
-                                  ++ " bytes which is less than the expected " ++ show n0 ++ " bytes"))
+-- | Read a 'Float' in big endian IEEE-754 format.
+getFloatbe :: Get Float
+getFloatbe = wordToFloat <$> getWord32be
+{-# INLINE getFloatbe #-}
+
+-- | Read a 'Float' in little endian IEEE-754 format.
+getFloatle :: Get Float
+getFloatle = wordToFloat <$> getWord32le
+{-# INLINE getFloatle #-}
+
+-- | Read a 'Float' in IEEE-754 format and host endian.
+getFloathost :: Get Float
+getFloathost = wordToFloat <$> getWord32host
+{-# INLINE getFloathost #-}
+
+-- | Read a 'Double' in big endian IEEE-754 format.
+getDoublebe :: Get Double
+getDoublebe = wordToDouble <$> getWord64be
+{-# INLINE getDoublebe #-}
+
+-- | Read a 'Double' in little endian IEEE-754 format.
+getDoublele :: Get Double
+getDoublele = wordToDouble <$> getWord64le
+{-# INLINE getDoublele #-}
+
+-- | Read a 'Double' in IEEE-754 format and host endian.
+getDoublehost :: Get Double
+getDoublehost = wordToDouble <$> getWord64host
+{-# INLINE getDoublehost #-}

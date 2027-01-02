@@ -160,12 +160,15 @@
   (cl:or (cffi:foreign-symbol-pointer name) (cffi:null-pointer)))
 
 ;;; Foreign.ForeignPtr.  A ForeignPtr is the pointer and an FPState: a
-;;; cell #(finalizers finalized? pointer), registered with the host's GC
-;;; so that the finalizers (FunPtrs, (FunPtr . env) pairs, or #(action)
-;;; for a Haskell IO action, newest
+;;; cell #(finalizers finalized? pointer owner).  The finalizers (FunPtrs,
+;;; (FunPtr . env) pairs, or #(action) for a Haskell IO action, newest
 ;;; first) run once the ForeignPtr is unreachable, or when
-;;; finalizeForeignPtr runs them.  The GC finalizer closes over the cell,
-;;; not the state it watches.
+;;; finalizeForeignPtr runs them.  The first one registers the state with
+;;; the host's GC: most ForeignPtrs never have any, and a registration
+;;; costs more than all else here.  The GC finalizer closes over the cell,
+;;; not the state it watches.  The owner is the state that the pointer's
+;;; memory belongs to (prim.new-memory), which thus outlives the
+;;; finalizers, or NIL.
 
 (cl:defstruct (fp-state (:constructor make-fp-state (cell))) cell)
 
@@ -184,44 +187,77 @@
 		  (cffi:foreign-funcall-pointer f () :pointer p :void)))))))
 
 (cl:defun prim.new-fp-state (p)
-  (cl:let* ((cell (cl:vector '() cl:nil p))
-	    (state (make-fp-state cell)))
-    #+sbcl (sb-ext:finalize state (cl:lambda () (run-fp-finalizers cell))
-			    :dont-save cl:t)
-    #+ecl (ext:set-finalizer state (cl:lambda (o) (cl:declare (cl:ignore o))
-				     (run-fp-finalizers cell)))
+  (make-fp-state (cl:vector '() cl:nil p cl:nil)))
+
+(cl:defun add-fp-finalizer (state f)
+  (cl:let ((cell (fp-state-cell state)))
+    (cl:unless (cl:svref cell 0)
+      #+sbcl (sb-ext:finalize state (cl:lambda () (run-fp-finalizers cell))
+			      :dont-save cl:t)
+      #+ecl (ext:set-finalizer state (cl:lambda (o) (cl:declare (cl:ignore o))
+				       (run-fp-finalizers cell)))
+      #-(or sbcl ecl) (trivial-garbage:finalize
+		       state (cl:lambda () (run-fp-finalizers cell))))
+    (cl:push f (cl:svref cell 0))
+    0))
+
+(cl:defun prim.add-fp-finalizer (state fn) (add-fp-finalizer state fn))
+(cl:defun prim.add-fp-finalizer-env (state fn env)
+  (add-fp-finalizer state (cl:cons fn env)))
+(cl:defun prim.add-fp-finalizer-io (state action)
+  (add-fp-finalizer state (cl:vector action)))
+
+;;; Memory that the garbage collector frees: mallocForeignPtrBytes, and
+;;; GHC's byte arrays (primops-runtime.lisp).  Pieces of at most
+;;; +SMALL-MEMORY+ bytes (GHC's own limit for an array that may move) are cut
+;;; from blocks of +MEMORY-BLOCK+ bytes, each freed when nothing refers to
+;;; its state any more: a program that looks at many short ByteStrings
+;;; through their addresses makes millions, and a finalizer for each would
+;;; cost more than all else it does.
+
+(cl:eval-when (:compile-toplevel :load-toplevel :execute)
+  (cl:defconstant +memory-block+ 65536)
+  (cl:defconstant +small-memory+ 3276))
+(cl:defvar *memory-lock* (bt2:make-lock :name "memory blocks"))
+(cl:defvar *memory-block* cl:nil "The state of the block being cut, or NIL.")
+(cl:defvar *memory-used* 0)
+
+(cl:defun new-memory-block (n)
+  (cl:let ((state (prim.new-fp-state (prim.malloc n))))
+    (add-fp-finalizer state (cffi:foreign-symbol-pointer "free"))
     state))
 
-(cl:defun prim.add-fp-finalizer (state fn)
-  (cl:push fn (cl:svref (fp-state-cell state) 0)) 0)
-(cl:defun prim.add-fp-finalizer-env (state fn env)
-  (cl:push (cl:cons fn env) (cl:svref (fp-state-cell state) 0)) 0)
-(cl:defun prim.add-fp-finalizer-io (state action)
-  (cl:push (cl:vector action) (cl:svref (fp-state-cell state) 0)) 0)
+;;; The address of N bytes (at most +SMALL-MEMORY+), aligned for any C type,
+;;; and the state of their block, for the caller to hold on to.
+(cl:defun cut-memory (n)
+  (cl:declare (cl:type (cl:integer 0 #.+small-memory+) n))
+  (cl:let ((size (cl:logandc2 (cl:+ (cl:max n 1) 15) 15))
+	   block start)
+    (bt2:with-lock-held (*memory-lock*)
+      (cl:when (cl:or (cl:null *memory-block*)
+		      (cl:> (cl:+ *memory-used* size) +memory-block+))
+	(cl:setf *memory-block* (new-memory-block +memory-block+)
+		 *memory-used* 0))
+      (cl:setf block *memory-block* start *memory-used*)
+      (cl:incf *memory-used* size))
+    (cl:values (cffi:inc-pointer (cl:svref (fp-state-cell block) 2) start)
+	       block)))
+
+;;; mallocForeignPtrBytes: memory for N bytes that lasts as long as its
+;;; ForeignPtr.
+(cl:defun prim.new-memory (n)
+  (cl:if (cl:> n +small-memory+)
+      (new-memory-block n)
+      (cl:multiple-value-bind (p block) (cut-memory n)
+	(make-fp-state (cl:vector '() cl:nil p block)))))
+
+(cl:defun prim.fp-pointer (state) (cl:svref (fp-state-cell state) 2))
+
 (cl:defun prim.finalize-fp (state)
   (run-fp-finalizers (fp-state-cell state)) 0)
 ;;; touchForeignPtr: keeps STATE reachable until here
 (cl:defun prim.touch-fp (state)
   (cl:if (fp-state-p state) 0 1))
-
-;;; System.IO's hPutBuf and hGetBuf: N bytes between memory at P and the
-;;; handle H, one Char per byte, as a binary handle (openBinaryFile,
-;;; hSetBinaryMode) reads and writes them; on a text handle a byte over
-;;; 127 is written as that code point.  hGetBuf returns the count read,
-;;; less than N only at the end of the input.
-(cl:defun prim.h-put-buf (h p n)
-  (cl:let ((s (handle-stream h)))
-    (cl:dotimes (i n)
-      (cl:write-char (cl:code-char (cffi:mem-aref p :uint8 i)) s))
-    (after-output h cl:nil))
-  0)
-
-(cl:defun prim.h-get-buf (h p n)
-  (cl:let ((s (handle-stream h)))
-    (cl:dotimes (i n n)
-      (cl:let ((c (cl:read-char s cl:nil cl:nil)))
-	(cl:unless c (cl:return i))
-	(cl:setf (cffi:mem-aref p :uint8 i) (cl:logand (cl:char-code c) 255))))))
 
 ;;; Foreign.StablePtr: values kept in a table, known by their number
 ;;; (never 0, which would be the null pointer).

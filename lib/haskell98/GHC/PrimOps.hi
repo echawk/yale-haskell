@@ -6,6 +6,7 @@
 interface GHC.PrimOps where
 
 import PreludeCore(Char, Int, Float, Double)
+import TextPrims(TextRep)
 
 
 data State# s
@@ -32,6 +33,9 @@ getSizeofMutableByteArray# :: MutableByteArray# s -> State# s -> (State# s, Int)
 unsafeFreezeByteArray# :: MutableByteArray# s -> State# s -> (State# s, ByteArray#)
 unsafeThawByteArray# :: ByteArray# -> State# s -> (State# s, MutableByteArray# s)
 isByteArrayPinned# :: ByteArray# -> Int
+-- not GHC's: a ShortByteString's bytes (Data.ByteString.Short)
+primTextToByteArray :: TextRep -> ByteArray#
+primByteArrayToText :: ByteArray# -> TextRep
 isMutableByteArrayPinned# :: MutableByteArray# s -> Int
 sameMutableByteArray# :: MutableByteArray# s -> MutableByteArray# s -> Int
 sameByteArray# :: ByteArray# -> ByteArray# -> Int
@@ -366,6 +370,8 @@ sizeofMutableByteArray# :: LispName("prim.sizeof-mutable-byte-array#"), Strictne
 getSizeofMutableByteArray# :: LispName("prim.get-sizeof-mutable-byte-array#"), Strictness("S,S")
 unsafeFreezeByteArray# :: LispName("prim.unsafe-freeze-byte-array#"), Strictness("S,S")
 unsafeThawByteArray# :: LispName("prim.unsafe-thaw-byte-array#"), Strictness("S,S")
+primTextToByteArray :: LispName("prim.text-to-byte-array"), Strictness("S")
+primByteArrayToText :: LispName("prim.byte-array-to-text"), Strictness("S")
 isByteArrayPinned# :: LispName("prim.is-pinned#"), Strictness("S")
 isMutableByteArrayPinned# :: LispName("prim.is-pinned#"), Strictness("S")
 sameMutableByteArray# :: LispName("prim.same-byte-array#"), Strictness("S,S")
